@@ -46,6 +46,7 @@ import Data.Kind (Type)
 import PageElements.Structure (PageElement, SomePageElement (..))
 import Atlas.Morphism.Equality.Internal (AtlasEquality (..))
 import Data.Type.Equality ((:~:) (Refl))
+import Consolidation.Core (composeFunctions)
 import Control.Category (Category (..))
 import Prelude hiding ((.), id)
 
@@ -349,10 +350,10 @@ homTargetOwner witness (CompositeAtlasHom second first) =
 {-@ opaque-reflect identityAtlasMorphismAction @-}
 {-@ reflect mapAtlasMorphismObject @-}
 mapAtlasMorphismObject :: AtlasMorphism sa ta ss ts sd td -> SomePageElement ss -> SomePageElement ts
-mapAtlasMorphismObject (PrimitiveAtlasMorphism action) source = mapAtlasMorphismActionElement action source
-mapAtlasMorphismObject (IdentityAtlasMorphism owner) source = normalizeSomeAtlasElement owner source
-mapAtlasMorphismObject (CompositeAtlasMorphism second first) source =
-  mapAtlasMorphismObject second (mapAtlasMorphismObject first source)
+mapAtlasMorphismObject (PrimitiveAtlasMorphism action) = mapAtlasMorphismActionElement action
+mapAtlasMorphismObject (IdentityAtlasMorphism owner) = normalizeSomeAtlasElement owner
+mapAtlasMorphismObject (CompositeAtlasMorphism second first) =
+  composeFunctions (mapAtlasMorphismObject second) (mapAtlasMorphismObject first)
 
 -- | The canonical retained interpreter serves both object and data elimination.
 type role CompleteAtlasMorphismAction nominal nominal nominal nominal nominal nominal

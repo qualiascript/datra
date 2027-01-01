@@ -136,17 +136,16 @@ theorem rankedComponentLeftInverse {Source : Type} (owner : RetainedAtlas Owner 
   change insertion.preimage (rankedCoalitionValue owner element.val) = some value
   rw [rankedDominionCoalitionElement_value, insertion.leftInverse]
 
--- ALIGN: RANKED-INSERTION-TRAVERSAL.
-def rankedDominionInsertionTraversal {Source : Type} (source : Dominion Source)
+def rankedValueTraversal {Source : Type} (source : Dominion Source)
     (owner : RetainedAtlas Owner A) (insertion : DomanialInsertion Source A) :
     Atlas.StableTransversal (DomanialInclusion.dominionAtlas source) (rankedDominionAtlas owner).toAtlas :=
   DomanialInclusion.coaToDomInc source (rankedDominionAtlas owner).toAtlas
     (rankedValueInsertion owner insertion) (rankedComponentBackward owner insertion)
     (rankedComponentLeftInverse owner insertion)
 
-theorem rankedDominionInsertionTraversal_interpretation {Source : Type} (source : Dominion Source)
+theorem rankedValueTraversal_interpretation {Source : Type} (source : Dominion Source)
     (owner : RetainedAtlas Owner A) (insertion : DomanialInsertion Source A) :
-    (rankedDominionInsertionTraversal source owner insertion).toSemantics.val.val =
+    (rankedValueTraversal source owner insertion).toSemantics.val.val =
       DomanialInclusion.interpretationHom source ≫
         (Datra.Semantics.coaToDomInc
           (DomanialInclusion.coalitionInsertionToSemantics source (rankedDominionAtlas owner).toAtlas

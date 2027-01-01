@@ -9,6 +9,7 @@
 -- | A page chain whose carrier consists of its canonical transport traces.
 module PageElements.TraceChain
   ( pageTraceChain
+  , pageTraceLookup
   , pageTraceContains
   , pageTraceOrigin
   , traceHead
@@ -28,34 +29,35 @@ module PageElements.TraceChain
   , previousPageTrace
   ) where
 
-import Chain.Order (chainPrecedes)
-import Chain (Chain, chain, chainOrdinalLT, chainIndex, chainObjectAt, chainPosition, chainOrderType, positionMatches)
+#ifdef DATRA_LIQUID
+import Chain (chainLookup, chainOrderType, positionMatches)
+import Consolidation.Core (applyConsolidation, consolidationPreimage)
+import Consolidation.Ordered (orderedTarget)
+import PageElements.Internal (prefixTraceLookup, prependCopies)
+import PageElements.Structure (traceStartsWith, traceSuffix)
+#endif
+import Chain (Chain, chain, chainOrdinalLT, chainIndex, chainObjectAt, chainPosition)
 import DatraOrdinal (Ordinal, finiteOrdinal)
 import DatraOrdinal.Laws (ordinalLTIrreflexive)
 import Folio (Folio, folioLength, lastChain)
-import Consolidation.Core (Consolidation, applyConsolidation, consolidationPreimage, restrictedConsolidation)
-import Consolidation.Ordered (OrderedConsolidation, orderedSource, orderedTarget, orderedApply, orderedPreimage, orderedPreimageProof, orderedMonotone, orderedConsolidation)
-import Folio.Presentation (FolioData (..), FolioStep (..), stepSource
-  , SingletonOrigin (..))
+import Consolidation.Core (Consolidation, restrictedConsolidation)
+import Consolidation.Ordered (OrderedConsolidation, orderedSource, orderedApply, orderedPreimage, orderedPreimageProof, orderedMonotone, orderedConsolidation)
+import Folio.Presentation (FolioData (..), FolioStep (..), stepSource)
 import Numeric.Natural (Natural)
 import PageElements.Internal
   ( folioTraceLookup
   , folioTraceLookupHead
   , folioFinalPrefixLookup
   , finalPageTraceLookup
-  , prefixTraceLookupPosition
-  , prefixTraceLookup
-  , prependCopies
   , folioTraceLengthPositive
   , folioOriginTrace
   , folioOriginTraceLookup
   , genuinePageElementTrace
   , pageElementTraceAt
-  , traceLookupPresent
   , folioPageOrderType
   , folioTraceLookupBounded
   )
-import PageElements.Structure (traceStartsWith, traceSuffix, traceSuffixSameLength)
+import PageElements.Structure (traceSuffixSameLength)
 
 {-@ embed Natural as int @-}
 {-@ invariant {value:Natural | value >= 0} @-}
@@ -82,30 +84,28 @@ pageTraceContains pages page positions =
 pageTraceOrigin :: Folio origin final -> [Ordinal]
 pageTraceOrigin pages = folioOriginTraceLookup pages `seq` folioOriginTrace pages
 
+-- | Return the native trace or the same absence observed by folioTraceLookup.
+-- The head proof is lazy so a lookup only traverses the folio once.
+-- ALIGN: PE-TRACE-LOOKUP-VALUE.
 {-@ reflect pageTraceLookup @-}
 {-@ pageTraceLookup :: pages:Folio origin final -> page:Natural
-      -> lookupTrace:(position:Ordinal -> {result:Maybe [Ordinal] |
-           result == folioTraceLookup pages page position})
       -> position:Ordinal
       -> {result:Maybe ({positions:[Ordinal] | pageTraceContains pages page positions
-           && traceHead positions == position}) | result == lookupTrace position} @-}
+           && traceHead positions == position}) | result == folioTraceLookup pages page position} @-}
 pageTraceLookup
-  :: Folio origin final -> Natural -> (Ordinal -> Maybe [Ordinal]) -> Ordinal -> Maybe [Ordinal]
-pageTraceLookup pages page lookupTrace position =
-  folioTraceLookupHead pages page position `seq`
-    case lookupTrace position of
+  :: Folio origin final -> Natural -> Ordinal -> Maybe [Ordinal]
+pageTraceLookup pages page position =
+  const () (folioTraceLookupHead pages page position) `seq`
+    case folioTraceLookup pages page position of
       Nothing -> Nothing
       Just positions -> traceHeadMatches position positions `seq` Just positions
 
-{-@ pageTracePositionBelow :: pages:Folio origin final -> page:Natural -> order:Ordinal
-      -> lookupTrace:(position:Ordinal -> {result:Maybe [Ordinal] |
-           result == folioTraceLookup pages page position
-           && traceLookupPresent result == chainOrdinalLT position order})
+{-@ pageTracePositionBelow :: pages:Folio origin final -> page:Natural
       -> positions:{[Ordinal] | pageTraceContains pages page positions}
-      -> {chainOrdinalLT (traceHead positions) order} @-}
-pageTracePositionBelow
-  :: Folio origin final -> Natural -> Ordinal -> (Ordinal -> Maybe [Ordinal]) -> [Ordinal] -> ()
-pageTracePositionBelow _ _ _ lookupTrace positions = lookupTrace (traceHead positions) `seq` ()
+      -> {chainOrdinalLT (traceHead positions) (folioPageOrderType pages page)} @-}
+pageTracePositionBelow :: Folio origin final -> Natural -> [Ordinal] -> ()
+pageTracePositionBelow pages page positions =
+  folioTraceLookupBounded pages page (traceHead positions)
 
 {-@ pageTracePositionInjective :: pages:Folio origin final -> page:Natural
       -> first:{[Ordinal] | pageTraceContains pages page first}
@@ -114,52 +114,30 @@ pageTracePositionBelow _ _ _ lookupTrace positions = lookupTrace (traceHead posi
 pageTracePositionInjective :: Folio origin final -> Natural -> [Ordinal] -> [Ordinal] -> ()
 pageTracePositionInjective _ _ _ _ = ()
 
-{-@ pageTracePositionSurjective :: pages:Folio origin final -> page:Natural -> order:Ordinal
-      -> lookupTrace:(position:Ordinal -> {result:Maybe [Ordinal] |
-           result == folioTraceLookup pages page position
-           && traceLookupPresent result == chainOrdinalLT position order})
+{-@ pageTracePositionSurjective :: pages:Folio origin final -> page:Natural
       -> position:Ordinal
-      -> {chainOrdinalLT position order =>
-           positionMatches traceHead position (pageTraceLookup pages page lookupTrace position)} @-}
-pageTracePositionSurjective
-  :: Folio origin final -> Natural -> Ordinal -> (Ordinal -> Maybe [Ordinal]) -> Ordinal -> ()
-pageTracePositionSurjective pages page _ lookupTrace position =
-  lookupTrace position `seq`
-    case pageTraceLookup pages page lookupTrace position of
+      -> {chainOrdinalLT position (folioPageOrderType pages page) =>
+           positionMatches traceHead position (pageTraceLookup pages page position)} @-}
+pageTracePositionSurjective :: Folio origin final -> Natural -> Ordinal -> ()
+pageTracePositionSurjective pages page position =
+  folioTraceLookupBounded pages page position `seq`
+    case pageTraceLookup pages page position of
       Nothing -> ()
       Just _ -> ()
 
 -- | Restrict the carrier before passing it to the proof-bearing Chain constructor.
 -- ALIGN: PE-TRACE-CHAIN.
+-- ALIGN: PE-TRACE-CHAIN-LOOKUP.
 {-@ pageTraceChain :: pages:Folio origin final -> page:Natural
       -> {result:Chain {positions:[Ordinal] | pageTraceContains pages page positions} |
-           chainPosition result == traceHead && chainOrderType result == folioPageOrderType pages page} @-}
+           chainPosition result == traceHead && chainOrderType result == folioPageOrderType pages page
+           && chainLookup result == pageTraceLookup pages page} @-}
 pageTraceChain :: Folio origin final -> Natural -> Chain [Ordinal]
 pageTraceChain pages page =
-  pageTraceChainAtOrder pages page (folioPageOrderType pages page) (boundedFolioTraceLookup pages page)
-
-{-@ boundedFolioTraceLookup :: pages:Folio origin final -> page:Natural -> position:Ordinal
-      -> {result:Maybe [Ordinal] | result == folioTraceLookup pages page position
-           && traceLookupPresent result == chainOrdinalLT position (folioPageOrderType pages page)} @-}
-boundedFolioTraceLookup :: Folio origin final -> Natural -> Ordinal -> Maybe [Ordinal]
-boundedFolioTraceLookup pages page position =
-  folioTraceLookupBounded pages page position `seq` folioTraceLookup pages page position
-
-{-@ pageTraceChainAtOrder :: pages:Folio origin final -> page:Natural -> order:Ordinal
-      -> lookupTrace:(position:Ordinal -> {result:Maybe [Ordinal] |
-           result == folioTraceLookup pages page position
-           && traceLookupPresent result == chainOrdinalLT position order})
-      -> {result:Chain {positions:[Ordinal] | pageTraceContains pages page positions} |
-           chainPosition result == traceHead && chainOrderType result == order} @-}
-pageTraceChainAtOrder :: Folio origin final -> Natural -> Ordinal -> (Ordinal -> Maybe [Ordinal]) -> Chain [Ordinal]
-pageTraceChainAtOrder pages page order lookupTrace =
-    chain
-      order
-      traceHead
-      (pageTraceLookup pages page lookupTrace)
-      (pageTracePositionBelow pages page order lookupTrace)
-      (pageTracePositionInjective pages page)
-      (pageTracePositionSurjective pages page order lookupTrace)
+  chain (folioPageOrderType pages page) traceHead (pageTraceLookup pages page)
+    (pageTracePositionBelow pages page)
+    (pageTracePositionInjective pages page)
+    (pageTracePositionSurjective pages page)
 
 -- | Drop one transport step, leaving a singleton origin trace fixed.
 {-@ reflect previousTrace @-}
@@ -188,10 +166,12 @@ genuineTraceNative pages value =
   finalPageTraceLookup pages value `seq`
     genuineTraceHead pages value
 
+#ifdef DATRA_LIQUID
 {-@ reflect previousLookup @-}
 previousLookup :: Maybe [Ordinal] -> Maybe [Ordinal]
 previousLookup Nothing = Nothing
 previousLookup (Just positions) = Just (previousTrace positions)
+#endif
 
 {-@ prefixLookupPrevious :: prefix:Folio origin current -> padding:{Natural | padding > 0} -> position:Ordinal
       -> {previousLookup (prefixTraceLookup prefix padding position)
@@ -254,10 +234,12 @@ folioPageOrderTypePadded :: Folio origin final -> Natural -> ()
 folioPageOrderTypePadded (OriginFolio {}) _ = ()
 folioPageOrderTypePadded (SnocPage (FolioStep _ _ _)) _ = ()
 
+#ifdef DATRA_LIQUID
 {-@ reflect previousLookupValid @-}
 previousLookupValid :: Folio origin final -> Natural -> Maybe [Ordinal] -> Bool
 previousLookupValid _ _ Nothing = True
 previousLookupValid pages page (Just positions) = pageTraceContains pages page (previousTrace positions)
+#endif
 
 {-@ paddedLookupPreviousValid :: pages:Folio origin final
       -> page:{Natural | page >= folioLength pages} -> position:Ordinal
@@ -375,6 +357,7 @@ originTraceUnique (SnocPage (FolioStep _ previous _)) positions =
   folioTraceLengthPositive previous `seq` originTraceUnique previous positions
 
 -- | Choose the next value while the preceding page's carrier is still known.
+{-@ reflect prefixNextLookup @-}
 {-@ prefixNextLookup :: prefix:Folio origin current -> nextChain:Chain next
       -> transition:{OrderedConsolidation next current |
            orderedSource transition == nextChain && orderedTarget transition == lastChain prefix} -> position:Ordinal
@@ -399,6 +382,7 @@ prefixNextLookup prefix nextChain transition position =
           genuineTraceNative nextPages nextValue `seq`
           Just positions
 
+{-@ reflect genuineNextLookup @-}
 {-@ genuineNextLookup :: prefix:Folio origin current -> nextChain:Chain next
       -> transition:{OrderedConsolidation next current |
            orderedSource transition == nextChain && orderedTarget transition == lastChain prefix} -> position:Ordinal
@@ -412,6 +396,7 @@ genuineNextLookup prefix nextChain transition position =
   folioFinalPrefixLookup prefix position `seq`
     prefixNextLookup prefix nextChain transition position
 
+{-@ reflect paddedNextLookup @-}
 {-@ paddedNextLookup :: pages:Folio origin final
       -> page:{Natural | page + 1 >= folioLength pages} -> position:Ordinal
       -> {result:Maybe {positions:[Ordinal] | pageTraceContains pages (page + 1) positions} |
@@ -424,6 +409,8 @@ paddedNextLookup pages page position =
         Nothing -> Nothing
         Just positions -> traceHeadMatches position positions `seq` Just positions
 
+-- ALIGN: PE-TRACE-NATIVE-NEXT-LOOKUP.
+{-@ reflect folioNextLookup @-}
 {-@ folioNextLookup :: pages:Folio origin final -> page:Natural -> position:Ordinal
       -> {result:Maybe {positions:[Ordinal] | pageTraceContains pages (page + 1) positions} |
             previousLookup result == folioTraceLookup pages page position} @-}
@@ -439,11 +426,13 @@ folioNextLookup pages@(SnocPage (FolioStep _ previous transition)) page position
 -- | Canonical traces retain the stored choice of preimage and its right inverse.
 -- ALIGN: PE-TRACE-NEXT-VALID.
 -- ALIGN: PE-TRACE-NEXT-INVERSE.
+-- ALIGN: PE-TRACE-NEXT-COMPLETE.
 {-@ reflect pageTraceNext @-}
 {-@ pageTraceNext :: pages:Folio origin final -> page:Natural
       -> positions:{[Ordinal] | pageTraceContains pages page positions}
       -> {result:[Ordinal] | pageTraceContains pages (page + 1) result
-            && previousTrace result == positions} @-}
+            && previousTrace result == positions
+            && folioNextLookup pages page (traceHead positions) == Just result} @-}
 pageTraceNext :: Folio origin final -> Natural -> [Ordinal] -> [Ordinal]
 pageTraceNext pages page positions =
   case folioNextLookup pages page (traceHead positions) of

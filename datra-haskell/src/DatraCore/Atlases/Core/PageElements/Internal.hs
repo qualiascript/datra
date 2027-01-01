@@ -117,6 +117,7 @@ import DatraOrdinal (Ordinal, finiteOrdinal)
 import Data.Kind (Type)
 import Folio
   ( Folio
+  , folioPageOrderType
   , folioLength
   , lastChain
   , originChain
@@ -128,6 +129,7 @@ import Folio.Presentation (FolioData (..), FolioStep (..), SingletonOrigin (..),
 import Numeric.Natural (Natural)
 import PageElements.Structure
   ( PageElement (..)
+  , somePageElementCell
   , PageElementCell (..)
   , PageElementArrow
   , SomePageElement (..)
@@ -393,14 +395,6 @@ prefixTraceLookupBounded prefix _ position
           Just _ -> ()
   | otherwise = ()
 
--- | The ordinal of the actual page selected from the owning finite folio.
-{-@ reflect folioPageOrderType @-}
-folioPageOrderType :: Folio origin final -> Natural -> Ordinal
-folioPageOrderType pages@(OriginFolio _ _ _) _ = chainOrderType (lastChain pages)
-folioPageOrderType (SnocPage step@(FolioStep _ previous _)) page
-  | page >= folioLength previous = chainOrderType (stepSource step)
-  | otherwise = folioPageOrderType previous page
-
 -- ALIGN: PE-NATIVE-LOOKUP-BOUNDS.
 {-@ folioTraceLookupBounded :: pages:Folio origin final -> page:Natural -> position:Ordinal
       -> {traceLookupPresent (folioTraceLookup pages page position)
@@ -619,10 +613,6 @@ pageElementIndexTrace (PageElementIndex index) = indexedTrace index
 pageElementIndexCell :: PageElementIndex scope -> PageElementCell
 pageElementIndexCell (PageElementIndex index) =
   prefixValueCell (indexedPrefix index) (indexedValue index)
-
-{-@ reflect somePageElementCell @-}
-somePageElementCell :: SomePageElement scope -> PageElementCell
-somePageElementCell (SomePageElement source) = pageElementCell source
 
 -- | Observe success and failure without exposing either hidden carrier type.
 {-@ reflect pageElementIndexTraceResult @-}
@@ -931,7 +921,8 @@ prependCopies count value values =
       -> (forall object. occurrence:{PageElement scope object | SomePageElement occurrence == selected
            && pageElementPage occurrence == Trace.somePageElementPage selected
            && pageElementPosition occurrence == Trace.somePageElementPosition selected
-           && pageElementTrace occurrence == Trace.somePageElementTrace selected} -> result)
+           && pageElementTrace occurrence == Trace.somePageElementTrace selected
+           && pageElementCell occurrence == somePageElementCell selected} -> result)
       -> result @-}
 withPageElement
   :: SomePageElement scope
@@ -941,6 +932,12 @@ withPageElement (SomePageElement element) useElement = useElement element
 
 -- | Recover the existential page carrier and cell value represented by a page
 -- element for the duration of a rank-2 callback.
+-- ALIGN: PE-VALUE-ELIMINATION.
+{-@ withPageElementValue :: occurrence:PageElement scope object
+      -> (forall cell. page:Chain cell
+            -> {value:cell | PageElementCell page value == pageElementCell occurrence}
+            -> result)
+      -> result @-}
 withPageElementValue
   :: PageElement scope object
   -> (forall cell. Chain cell -> cell -> result)
@@ -958,7 +955,10 @@ withPageElementValue
       -> {result:PageElement scope object |
            pageElementPage result <= folioLength (pageElementsFolio category) - 1
            && pageElementPage result == Trace.clampPage (pageElementPage occurrence) (folioLength (pageElementsFolio category) - 1)
-           && pageElementPosition result == pageElementPosition occurrence} @-}
+           && pageElementPosition result == pageElementPosition occurrence
+           && pageElementCell result == pageElementCell occurrence
+           && pageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (pageElementTrace occurrence)} @-}
 normalizePageElement
   :: PageElements scope origin final
   -> PageElement scope object
@@ -970,6 +970,14 @@ normalizePageElement category occurrence =
        (fromIntegral (folioLength pages)) occurrence
 
 -- | Normalize an existential page element.
+{-@ normalizeSomePageElement :: category:PageElements scope origin final
+      -> occurrence:SomePageElement scope -> {result:SomePageElement scope |
+           Trace.somePageElementPage result == Trace.clampPage (Trace.somePageElementPage occurrence)
+             (folioLength (pageElementsFolio category) - 1)
+           && Trace.somePageElementPosition result == Trace.somePageElementPosition occurrence
+           && somePageElementCell result == somePageElementCell occurrence
+           && Trace.somePageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (Trace.somePageElementTrace occurrence)} @-}
 normalizeSomePageElement
   :: PageElements scope origin final
   -> SomePageElement scope
@@ -996,6 +1004,11 @@ normalizePageElementArrow (PageElements pages) =
     (fromIntegral (folioLength pages))
 
 -- | Pointwise witness that page-element normalization is idempotent.
+-- ALIGN: PE-PUBLIC-IDEMPOTENT.
+{-@ normalizePageElementIdempotent :: category:PageElements scope origin final
+      -> x:PageElement scope object
+      -> {normalizePageElement category (normalizePageElement category x)
+           == normalizePageElement category x} @-}
 normalizePageElementIdempotent
   :: PageElements scope origin final
   -> PageElement scope object

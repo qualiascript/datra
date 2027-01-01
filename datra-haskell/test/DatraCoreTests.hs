@@ -60,6 +60,7 @@ import qualified Consolidation.Ordered as Ordered
 import Consolidation
 import qualified Control.Category as Category
 import qualified Control.Exception as Exception
+import Data.Kind (Type)
 import DataTransformation
 import DataTransformationMap
 import DataTransversal
@@ -114,6 +115,7 @@ testTree =
         [ testCase "identity insertion" testIdentityInsertion
         , testCase "ordinal enumeration" testDatraOrdinalEnumeration
         , testCase "chained dominion atlas" testChainedDominionAtlas
+        , testCase "canonical chained dominion atlas" testCanonicalChainedAtlas
         , testCase "ranked dominion atlas" testRankedDominionAtlas
         , testCase "ranked dominion rejects off-image decoding" testRankedDominionOffImage
         , testCase "spine" testSpine
@@ -241,6 +243,18 @@ testDatraOrdinalEnumeration = do
           >>= naturalRankOfOrdinal width) == Just code
   assert "bounded ordinal enumeration round-trips natural ranks"
     (and [roundTrips width code | width <- [1 .. 4], code <- codes])
+  assert "width zero admits exactly code zero and the zero ordinal"
+    ( ordinalAtNaturalRank 0 0 == Just (finiteOrdinal 0)
+      && ordinalAtNaturalRank 0 1 == Nothing
+      && naturalRankOfOrdinal 0 (finiteOrdinal 0) == Just 0
+    )
+  assert "fixed-width enumeration rejects its first excluded ordinal"
+    (all (\width -> isNothing (naturalRankOfOrdinal width (omegaPower width))) [0 .. 4])
+  let increasing = zip [0 :: Int ..] [[], [1], [1000], [1, 0], [1, 1], [1, 10], [2, 0], [1, 0, 0]]
+  assert "Ord and strict comparison use canonical width before lexicographic order"
+    (and [ compare left right == compare i j && ordinalLT left right == (i < j)
+         | (i, xs) <- increasing, (j, ys) <- increasing
+         , let left = ordinal (0 : xs), let right = ordinal ys ])
   assert "omegaPower constructs the expected finite hierarchy"
     ( omegaPower 0 == finiteOrdinal 1
       && omegaPower 1 == omega
@@ -444,6 +458,11 @@ testRankedDominionOffImage =
           index <- pageElementIndex (atlasPageElements valueAtlas) 1 (finiteOrdinal position)
           pure $ withPageElement (pageElement index) $ \region ->
             isJust (unrank (atlasDataAt valueAtlas region) 0)
+    assert "enumeration preserves decoder aliases while checked lookup rejects them"
+      (map (elementAt (embed sparse)) [2, 3] == [Just 1, Just 1]
+        && map (lookupRank sparse) [2, 3] == [Just 1, Nothing])
+    assert "enumeration and checked lookup preserve missing candidates"
+      (isNothing (elementAt (embed strict) 3) && isNothing (lookupRank strict 3))
     assert "a ranked region accepts only a candidate at its forward rank"
       (map occupied [0, 1, 2, 3, 4] == map Just [True, False, True, False, True])
     assert "ranked coverage keeps the source ranking after decoder validation"
@@ -451,6 +470,36 @@ testRankedDominionOffImage =
   where
     sparse :: Dominion Natural
     sparse = dominion (* 2) (Just . (`div` 2)) (const ())
+    strict :: Dominion Natural
+    strict = dominion (* 2) (\n -> if even n then Just (n `div` 2) else Nothing) (const ())
+
+-- Rank and chain order deliberately disagree. The fixed recipe must preserve both.
+data ChainedSample = FirstInChain | FirstInDominion deriving Eq
+
+instance CanonicalChainedDominion ChainedSample where
+  canonicalChainedDominion _ =
+    (FirstInChain, reindexChain (const True) boolChain atPosition (== FirstInDominion)
+       (const ()) (const ()), dominion sampleRank byRank (const ()))
+    where
+      atPosition False = FirstInChain
+      atPosition True = FirstInDominion
+      sampleRank FirstInDominion = 0
+      sampleRank FirstInChain = 1
+      byRank 0 = Just FirstInDominion
+      byRank 1 = Just FirstInChain
+      byRank _ = Nothing
+
+testCanonicalChainedAtlas :: IO ()
+testCanonicalChainedAtlas = do
+  let owner = canonicalChainedDominionAtlas @ChainedSample
+      final = lastChain (atlasFolio (chainedDominionAtlas owner))
+  assert "the canonical final page follows the supplied chain"
+    (map (chainLookup final . finiteOrdinal) [0, 1, 2] ==
+      [Just FirstInChain, Just FirstInDominion, Nothing])
+  withAtlasMapExtent (chainedDominionAtlasMap owner) $ \_ _ extent covers ->
+    assert "the canonical map covers each datum in Dominion rank order"
+      (map (fmap (\datum -> covers datum `seq` ChainedData.cellValue datum) . unrank extent) [0, 1, 2] ==
+        [Just FirstInDominion, Just FirstInChain, Nothing])
 
 testChainedDominionAtlas :: IO ()
 testChainedDominionAtlas = do
@@ -503,10 +552,16 @@ testChainedDominionAtlas = do
       let selectedInsertion = domanialInsertion (const 3)
             (\value -> if value == 3 then Just () else Nothing) (const ())
           coalitionInsertion = ChainedCoalition.chainedCoalitionInsertion owner selectedInsertion
+          permissiveInsertion = domanialInsertion (const 3) (const (Just ())) (const ())
+          permissiveCoalition = ChainedCoalition.chainedCoalitionInsertion owner permissiveInsertion
+          offImage = chainedDominionCoalitionElement owner 4
       assert "chained coalition insertion preserves successful and failed inverse lookups"
         (ChainedCoalition.chainedCoalitionValue (applyInsertion coalitionInsertion ()) == 3
           && preimage coalitionInsertion (chainedDominionCoalitionElement owner 3) == Just ()
-          && isNothing (preimage coalitionInsertion (chainedDominionCoalitionElement owner 4)))
+          && isNothing (preimage coalitionInsertion offImage))
+      assert "equal forward maps can carry different off-image inverses"
+        (ChainedCoalition.chainedCoalitionValue (applyInsertion permissiveCoalition ()) == 3
+          && preimage permissiveCoalition offImage == Just ())
       mapM_ (\(page, position, selected, other) ->
         case pageElementIndex (atlasPageElements valueAtlas) page (finiteOrdinal position) of
           Nothing -> assert "the selected chained occurrence exists" False
@@ -665,6 +720,27 @@ testConsolidation = do
             (Consolidation.op halve))))
       values
       == map (applyConsolidation doubledHalve) values)
+  let direct = composeConsolidations nonzero halve
+      alternate = composeConsolidations chooseSeven halve
+      opposite = Consolidation.composeCoconsolidations (Consolidation.op halve) (Consolidation.op chooseSeven)
+      reverseOrder = Consolidation.op halve Category.. Consolidation.op chooseSeven
+      carrier = consolidationTransport chooseSeven Category.. consolidationTransport halve
+      observe f = (map (applyConsolidation f) values, map (consolidationPreimage f) [False, True])
+  assert "the same forward map can retain two different composite sections"
+    (map (applyConsolidation direct) values == map (applyConsolidation alternate) values
+      && consolidationPreimage direct True == 2
+      && consolidationPreimage alternate True == 14)
+  assert "opposite composition reverses the arrows and preserves the selected section"
+    (observe (Consolidation.unop opposite) == observe alternate
+      && observe (Consolidation.unop reverseOrder) == observe alternate
+      && observe (chooseSeven Category.. halve) == observe alternate)
+  assert "opposite transport follows the underlying forward map"
+    (map (runConsolidationTransport carrier) values == map (> 1) values
+      && map (runConsolidationTransport (transportCoconsolidation reverseOrder)) values == map (> 1) values)
+  assert "the three Category identities retain their observable functions"
+    (observe (Category.id Category.. alternate) == observe alternate
+      && observe (Consolidation.unop (reverseOrder Category.. Category.id)) == observe alternate
+      && map (runConsolidationTransport (Category.id Category.. carrier)) values == map (> 1) values)
 
 testConsolidationSum :: IO ()
 testConsolidationSum = do
@@ -822,6 +898,25 @@ testFolio =
                   Ordered.orderedApply pageMap value
             pure (chainPosition sourcePage transported == finiteOrdinal 1))
           == Just True)
+      let (_, alternative) = chosenPreimageFolios
+          choices = [threePageFolio, alternative]
+          fromOrigin pages =
+            consolidationPreimage (Consolidation.unop (folioOriginToFinal pages)) ()
+          selected pages interval position =
+            withFolioMap pages interval $ \source target transition -> do
+              index <- chainIndex source (finiteOrdinal position)
+              let value = chainObjectAt index
+                  chosen = Ordered.orderedPreimage transition value
+                  returned = Ordered.orderedApply transition chosen
+              pure (chainPosition target chosen, chainPosition source returned)
+          positions x y = Just (finiteOrdinal x, finiteOrdinal y)
+      assert "origin transport retains the whole sequence of chosen preimages"
+        (map fromOrigin choices == [0, 7]
+          && map (\pages -> selected pages zeroToTwo 0) choices == [positions 0 0, positions 7 0])
+      assert "padded targets preserve the stored choice for the same forward map"
+        (map (\pages -> selected pages oneToHundred 1) choices == [positions 1 1, positions 7 1])
+      assert "intervals beyond the last page use identity in both directions"
+        ((pageOrder 100 101 >>= \interval -> selected alternative interval 5) == positions 5 5)
       assert "folio rejects an interval against the spine order"
         (isNothing (pageOrder 2 1))
     _ -> fail "test setup failed: valid page order was rejected"
@@ -890,8 +985,34 @@ testPageElements =
                     (fiveToOrigin == directFiveToOrigin)
       _ -> fail "test setup failed: expected cell occurrences"
 
+-- Raw equality ignores the existential payload, so observe its chain and value.
+testPageElementPayload :: IO ()
+testPageElementPayload = do
+  let zero = finiteOrdinal 0
+      build cell = RawPageElement.pageElementAt 2 [zero, zero] cell :: PageElement () ()
+      narrow = build (RawPageElement.PageElementCell unitChain ())
+      wide = build (RawPageElement.PageElementCell spine 0)
+      normalize = RawPageElement.normalizePageElementAt 0 1
+      atOrigin = normalize narrow
+      packed = RawPageElement.somePageElementArrow
+        (RawPageElement.somePageElement wide) (RawPageElement.somePageElement atOrigin)
+  assert "scalar equality cannot distinguish chains at the same position"
+    (narrow == wide && cellObservation narrow == (finiteOrdinal 1, zero)
+      && cellObservation wide == (omega, zero))
+  assert "normalization trims traces while retaining the stored cell"
+    (all (\x -> cellObservation (normalize x) == cellObservation x
+      && RawPageElement.pageElementTrace (normalize x) == [zero]
+      && null (RawPageElement.pageElementTrace (RawPageElement.normalizePageElementAt 0 (-1) x)))
+      [narrow, wide])
+  RawPageElement.withPageElementArrow packed $ \edge -> do
+    let reduced = RawPageElement.normalizePageElementArrowAt 0 1 edge
+    assert "the hidden arrow retains both original payloads after normalization"
+      (cellObservation (arrowSource reduced) == cellObservation wide
+        && cellObservation (arrowTarget reduced) == cellObservation narrow)
+
 testStoredFolioConvention :: IO ()
 testStoredFolioConvention = do
+  testPageElementPayload
   let onePage = singletonFolio unitChain
       twoPages = appendPage onePage unitChain
         (Consolidation.op (identityConsolidation :: Consolidation () ()))
@@ -994,6 +1115,29 @@ testAtlasOwnedElements =
             (\owned -> inspect (AtlasOwnership.atlasOwnedElement owner
               (AtlasOwnership.normalizeAtlasOwnedElement owner owned))) ==
             (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0)))
+
+        let elements = atlasPageElements owner
+        case (pageElementIndex elements 100 (finiteOrdinal 5),
+              pageElementIndex elements 1 (finiteOrdinal 1)) of
+          (Just high, Just low) ->
+            withPageElement (pageElement high) $ \padded ->
+            withPageElement (pageElement low) $ \intermediate -> do
+              let witness = atlasWitness owner
+                  morphism = identityAtlasMorphism owner
+                  edge = pageElementArrow padded intermediate
+                  normalized = normalizeAtlasElement owner padded
+                  agrees packed = withPageElementArrow packed $ \mapped ->
+                    sameOccurrenceObservations (arrowSource mapped) normalized
+                      && sameOccurrenceObservations (arrowTarget mapped) intermediate
+              assert "Atlas identity evaluates a padded arrow on the full spine"
+                ( agrees (mapAtlasMorphismArrow morphism edge)
+                  && agrees (mapPaginationArrow (atlasMorphismPagination morphism) edge)
+                )
+              assert "symbolic identity evaluates both endpoints at the witnessed owner"
+                ( agrees (mapAtlasHomArrow witness Category.id edge)
+                  && agrees (mapPaginationArrow (atlasHomPagination witness Category.id) edge)
+                )
+          _ -> fail "expected a padded occurrence over the intermediate Boolean page"
 
 testOwnedTransposalElements :: IO ()
 testOwnedTransposalElements = do
@@ -1177,6 +1321,30 @@ testPagination =
                         ( pageElementPage mapped == pageElementPage five
                           && pageElementPosition mapped == pageElementPosition five
                         )
+                withPageElementArrow
+                  (mapPaginationArrow Category.id paddedToFinal) $ \mapped ->
+                    assert "category identity keeps both pagination occurrences"
+                      ( sameOccurrenceObservations (arrowSource mapped) paddedFive
+                        && sameOccurrenceObservations (arrowTarget mapped) five
+                      )
+                let keepPadding =
+                      paginationMorphism
+                        (const somePaddedFive)
+                        (\_ _ -> somePageElementTransportedReflexive somePaddedFive)
+                    coherence = paginationCoherence sourcePagination
+                    reduced = coherence Category.. keepPadding
+                    delayed = keepPadding Category.. coherence
+                withPageElement (mapPaginationObject reduced someFive) $ \actual ->
+                  assert "coherence after padding returns the genuine occurrence"
+                    (sameOccurrenceObservations actual five)
+                withPageElement (mapPaginationObject delayed someFive) $ \actual ->
+                  assert "padding after coherence retains the padded occurrence"
+                    (sameOccurrenceObservations actual paddedFive)
+                withPageElementArrow (mapPaginationArrow reduced paddedToFinal) $ \mapped ->
+                  assert "category composition maps both pagination endpoints in order"
+                    ( sameOccurrenceObservations (arrowSource mapped) five
+                      && sameOccurrenceObservations (arrowTarget mapped) five
+                    )
                 let composed =
                       composePaginationMorphisms
                         identityPaginationMorphism
@@ -2691,7 +2859,17 @@ testNativeTraceConsolidation =
                 mapped = map (Ordered.orderedApply mapping) samples
             assert "native consolidation preserves page order"
               (and (zipWith TraceChain.tracePrecedes mapped (drop 1 mapped)))
-  in mapM_ check [(0, 0, 1), (1, 0, 0), (1, 1, 7), (2, 7, 7), (8, 7, 7)]
+      checkLookup page position = do
+        let expected = folioTraceLookup pages page position
+            traceChain = TraceChain.pageTraceChain pages page
+        assert "trace lookup and the stored chain agree with native hits and misses"
+          (TraceChain.pageTraceLookup pages page position == expected
+            && chainLookup traceChain position == expected
+            && chainOrderType traceChain == folioPageOrderType pages page)
+  in do
+    mapM_ check [(0, 0, 1), (1, 0, 0), (1, 1, 7), (2, 7, 7), (8, 7, 7)]
+    forM_ [0, 1, 2, 9] $ \page ->
+      mapM_ (checkLookup page) [finiteOrdinal 0, finiteOrdinal 1, finiteOrdinal 7, omega]
 
 testAtlasMergeChosenPreimages :: IO ()
 testAtlasMergeChosenPreimages =
@@ -3088,6 +3266,23 @@ testAtlasConfederation =
                         [ composeAtlasConfederationComponentHoms step same
                         , composeAtlasConfederationComponentHoms same step
                         ]
+                    )
+                  -- Two occurrences of the same Atlas have indistinguishable owners.
+                  -- The inner tag and path length must still follow the chosen branch.
+                  let twice = mergeAtlasConfederations leftAtom leftAtom
+                      twiceWitness = atlasConfederationWitness twice
+                      includeLeft = leftAtlasConfederationInclusion leftAtom leftAtom
+                      includeRight = rightAtlasConfederationInclusion leftAtom leftAtom
+                      paired = mergeAtlasConfederationHoms leftAtom leftAtom twice twice
+                        (includeRight Category.. composedHom) includeLeft
+                      observe tag =
+                        ( mapAtlasConfederationIndex twiceWitness paired tag
+                        , componentPrimitiveCount
+                            (mapAtlasConfederationComponent twiceWitness paired tag)
+                        )
+                  assert "paired arrows preserve nested tags and paths for repeated Atlas values"
+                    ( observe (Left ()) == (Left (Right ()), 2)
+                      && observe (Right ()) == (Right (Left ()), 0)
                     )
                   let merged = atlasHorizontalSum leftAtom rightAtom
                       lemmaResult = horizontalLemma leftAtom rightAtom
@@ -3937,6 +4132,82 @@ testCharterCanonicalCodes =
                 && rank chartedDom recovered == firstCode)
         _ -> fail "test setup failed: expected two decoder codes for one datum"
 
+-- On a singleton folio the object action is identity. The insertion can
+-- still distinguish the two orders of transversal composition on data.
+onePageTransversal
+  :: Atlas a s TestCellData () ()
+  -> (forall (cell :: Type). DomanialInsertion (TestCellData cell) (TestCellData cell))
+  -> AtlasTransversal (AtlasObject a s TestCellData) (AtlasObject a s TestCellData)
+onePageTransversal owner component =
+  let action = atlasMorphismAction identityAtlasObjectMap owner owner id
+        (const component) (\_ _ -> ()) (\_ _ -> ())
+      hom = atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism action)
+      native = atlasTransposal (atlasWitness owner) hom Just id Just (const ())
+      ordered = orderedAtlasTransposal native (\_ _ -> ())
+  in atlasTransversal owner owner ordered $ \covered ->
+       withTransversalImage owner ordered covered $ \cell datum ->
+         atlasCoverageWitness owner cell datum cell datum ()
+
+checkCartographyLaws
+  :: Atlas a s TestCellData () () -> AtlasMap (AtlasObject a s TestCellData)
+  -> PageElement s cell -> IO ()
+checkCartographyLaws owner valueMap source = do
+  let witness = atlasWitness owner
+      input = TransversalPayload.TransversalImage source (TestCellData 0)
+      first = onePageTransversal owner (domanialInsertion
+        (\(TestCellData n) -> TestCellData (n + 1))
+        (\(TestCellData n) -> if n == 0 then Nothing else Just (TestCellData (n - 1)))
+        (const ()))
+      second = onePageTransversal owner doubleTestCellData
+      composed = composeAtlasTransversals second first
+      liftArrow = chartHomEquivTo valueMap witness
+      lifted = liftArrow composed
+      lowered = chartHomEquivFrom owner (onePageChartInverse owner) (\_ _ -> ()) lifted
+      mapped = charterFunctorHom witness witness second (onePageChartInverse owner) (\_ _ -> ())
+      chartedOwner = chartAtlas owner
+      image arrow = MaterializedImage.mapMaterializedTransversalImage owner chartedOwner
+        (materializeAtlasHom witness (atlasTransversalHom arrow)) input
+      observe arrow = case image arrow of
+        result@(TransversalPayload.TransversalImage occurrence datum) ->
+          ( TransversalPayload.transversalImageValid chartedOwner result
+          , sameOccurrenceObservations occurrence source
+          , let TestCellData n = chartedCellDataValue datum in n
+          , rank (atlasDataAt chartedOwner occurrence) datum
+          )
+      expected = observe (atlasTransversalMapTransversal lifted)
+      left = composeAtlasTransversals (atlasTransversalMapTransversal (liftArrow second)) first
+      right = composeAtlasTransversals (atlasTransversalMapTransversal mapped)
+        (atlasTransversalMapTransversal (liftArrow first))
+      exercise laws = do
+        cartographyLeftInverseLaw laws valueMap witness composed
+          AtlasObjectEquality owner AtlasObjectEquality owner
+          (onePageChartInverse owner) (\_ _ -> ()) input `seq` pure ()
+        cartographyRightInverseLaw laws valueMap witness
+          AtlasObjectEquality owner AtlasObjectEquality owner lifted
+          (onePageChartInverse owner) (\_ _ -> ()) input `seq` pure ()
+        cartographyNaturalityLeftLaw laws valueMap valueMap witness
+          AtlasObjectEquality owner AtlasObjectEquality owner AtlasObjectEquality owner
+          (atlasTransversalMap first) second input `seq` pure ()
+        cartographyNaturalityRightLaw laws valueMap witness witness
+          AtlasObjectEquality owner AtlasObjectEquality owner AtlasObjectEquality owner
+          first second (onePageChartInverse owner) (\_ _ -> ()) input `seq` pure ()
+  mapM_ exercise [cartographyAdjunction, cartographyLemma]
+  case MaterializedImage.mapMaterializedTransversalImage owner owner
+         (materializeAtlasHom witness (atlasTransversalHom lowered)) input of
+    result@(TransversalPayload.TransversalImage occurrence (TestCellData n)) ->
+      assert "lowering the lifted composite returns the original action"
+        (n == 2 && sameOccurrenceObservations occurrence source
+          && TransversalPayload.transversalImageValid owner result)
+  let (valid, same, value, _) = expected
+      (_, _, reversed, _) = observe (atlasTransversalMapTransversal
+        (liftArrow (composeAtlasTransversals first second)))
+  assert "the lifted composite adds one before doubling"
+    (valid && same && value == 2 && reversed == 1)
+  assert "lifting after lowering recovers the charted datum and its rank"
+    (observe (atlasTransversalMapTransversal (liftArrow lowered)) == expected)
+  assert "Charter is natural on the source and target actions"
+    (observe left == expected && observe right == expected)
+
 testCharter :: IO ()
 testCharter =
   pagination (singletonFolio unitChain) $ \valuePagination ->
@@ -3975,6 +4246,7 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              checkCartographyLaws valueAtlas valueMap extent
               assert "charted map owner inspection leaves the arrow and inverse callbacks unevaluated"
                 (isJust (atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal deferredMap))
                   && isJust (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal deferredMap)))
@@ -4346,27 +4618,42 @@ testCharterMapUncoveredInverse =
                 Just paddedCellIndex -> withPageElement (pageElement paddedCellIndex) $ \padded ->
                   case partialChartInverse sourceAtlas padded (TestCellData 1) of
                     Nothing -> fail "missing covered padded datum"
-                    Just paddedDatum ->
-                      let projections =
+                    Just paddedDatum -> do
+                      let restricted = atlasTransversalMapAtlasMapHom mapped
+                          pages = atlasMapHomPagination sourceChart restricted
+                          toOrigin = pageElementArrow padded origin
+                          projections =
                             [ ("transversal map", mapAtlasTransversalMapData sourceChart mapped padded)
-                            , ("Atlas-map Hom", mapAtlasMapHomData sourceChart
-                                (atlasTransversalMapAtlasMapHom mapped) padded)
+                            , ("Atlas-map Hom", mapAtlasMapHomData sourceChart restricted padded)
                             , ("Atlas Hom", mapAtlasHomData (atlasMapAtlas sourceChart)
                                 (atlasTransversalMapHom mapped) padded)
                             ]
-                      in mapM_ (\(route, image) -> withAtlasMorphismImage image $ \paddedImage -> do
+                      withPageElement (mapAtlasMapHomElement sourceChart restricted padded) $ \projected -> do
+                        withPageElement (mapPaginationElement pages padded) $ \cell ->
+                          assert "the included pagination retains the padded cell image"
+                            (sameOccurrenceObservations cell projected)
+                        withPageElement (mapAtlasMorphismElement (materializeAtlasMapHom sourceChart restricted) padded) $ \cell ->
+                          assert "Atlas-map materialization retains the complete occurrence"
+                            (sameOccurrenceObservations cell projected)
+                        forM_ [ ("Atlas-map Hom", mapAtlasMapHomArrow sourceChart restricted toOrigin)
+                              , ("pagination", mapPaginationArrow pages toOrigin)
+                              ] $ \(route, edge) -> withPageElementArrow edge $ \result ->
+                          assert (route ++ " retains both endpoints from the padded cell to the origin")
+                            (sameOccurrenceObservations (arrowSource result) projected
+                              && sameOccurrenceObservations (arrowTarget result) target)
+                        forM_ projections $ \(route, image) -> withAtlasMorphismImage image $ \paddedImage -> do
                           let paddedTarget = ownedInsertionTarget paddedImage
                               paddedComponent = ownedInsertionMapping paddedImage
                               oddTarget = chartCellData targetAtlas paddedTarget (TestCellData 3)
                                 (wideCoverageWitness targetAtlas paddedTarget (TestCellData 3)) ()
                           assert (route ++ " normalizes padding and doubles the accepted datum")
-                            (pageElementPage paddedTarget == 2
+                            (sameOccurrenceObservations paddedTarget projected
+                              && pageElementPage paddedTarget == 2
                               && chartedCellDataValue (applyInsertion paddedComponent paddedDatum) == TestCellData 2)
                           assert (route ++ " recovers padded data and rejects an off-image odd datum")
                             (fmap chartedCellDataValue
                               (preimage paddedComponent (applyInsertion paddedComponent paddedDatum)) == Just (TestCellData 1)
                               && isNothing (preimage paddedComponent oddTarget))
-                        ) projections
 
 testCharterPartialInverse :: IO ()
 testCharterPartialInverse =
@@ -5054,29 +5341,7 @@ testCoalition =
             stable =
               stableAtlasTransversal
                 valueAtlas valueAtlas transversal () Just (const ())
-            doublingAction =
-              atlasMorphismAction
-                identityAtlasObjectMap
-                valueAtlas
-                valueAtlas
-                id
-                (const doubleTestCellData)
-                (\_ _ -> ())
-                (\_ _ -> ())
-            doublingTransposal =
-              atlasTransposal
-                witness
-                (atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism doublingAction))
-                Just id Just
-                (const ())
-            doublingOrdered = orderedAtlasTransposal doublingTransposal (\_ _ -> ())
-            doublingTransversal =
-              atlasTransversal
-                valueAtlas
-                valueAtlas
-                doublingOrdered
-                (\covered -> withTransversalImage valueAtlas doublingOrdered covered $
-                  \occurrence datum -> atlasCoverageWitness valueAtlas occurrence datum occurrence datum ())
+            doublingTransversal = onePageTransversal valueAtlas doubleTestCellData
             doublingStable =
               stableAtlasTransversal
                 valueAtlas valueAtlas doublingTransversal ()

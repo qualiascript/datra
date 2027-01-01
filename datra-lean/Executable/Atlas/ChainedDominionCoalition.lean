@@ -1,5 +1,5 @@
 import Executable.Atlas.ChainedDominionCoverage
-import Executable.Atlas.Coalition
+import Executable.Atlas.RawCoalition
 
 namespace Datra.Executable.ChainedDominionAtlas
 variable {A Owner : Type}
@@ -160,5 +160,56 @@ theorem chainedCoalitionInsertion_reindex {Source : Type} (owner : RetainedAtlas
   simp [chainedCoalitionInsertion, chainedCoalitionBackward,
     DomanialInsertion.reindex, chainedCoalitionEquiv]
   rfl
+
+/-- The raw lookup reads only the stored datum. It is defined even for
+an invalid occurrence, a non-origin input or a record with stale caches. -/
+def rawCoalitionValue (owner : RetainedAtlas Owner A)
+    (raw : Atlas.RawCoalitionData (chainedDominionAtlas owner)) : A :=
+  cellValue (cast (congrFun (chainedDominionAtlas_cellData owner) raw.source.cell) raw.datum)
+
+theorem rawCoalitionValue_ofElement (owner : RetainedAtlas Owner A)
+    (element : (chainedDominionAtlas owner).toAtlas.CoalitionElement) :
+    rawCoalitionValue owner (Atlas.RawCoalitionData.ofElement _ element) =
+      chainedCoalitionValue owner element := rfl
+
+/-- Reconstruction, unlike lookup, uses validity of the complete original
+record. In particular it restores both caches. -/
+theorem rawCoalition_reconstruct (owner : RetainedAtlas Owner A)
+    (raw : Atlas.RawCoalitionData (chainedDominionAtlas owner)) (valid : raw.Valid) :
+    Atlas.RawCoalitionData.ofElement _
+      (chainedDominionCoalitionElement owner (rawCoalitionValue owner raw)).val = raw := by
+  have stored : Atlas.RawCoalitionData.ofElement _ (raw.toCanonical valid).val = raw :=
+    raw.ofElement_toElement (Atlas.RawCoalitionData.validCarrier valid)
+  have value := rawCoalitionValue_ofElement owner (raw.toCanonical valid).val
+  rw [stored] at value
+  rw [value, chainedCoalitionReconstruct, stored]
+
+variable {Source : Type}
+
+/-- Only forward results are required to be canonical. The original
+partial inverse is applied to the value in every raw target. -/
+def rawCoalitionInsertion (owner : RetainedAtlas Owner A)
+    (i : DomanialInsertion Source A) :
+    DomanialInsertion Source (Atlas.RawCoalitionData (chainedDominionAtlas owner)) where
+  map x := Atlas.RawCoalitionData.ofElement _ (chainedCoalitionForward owner i x).val
+  preimage raw := i.preimage (rawCoalitionValue owner raw)
+  leftInverse x := chainedCoalitionRoundTrip owner i x
+
+theorem rawCoalitionInsertion_valid (owner : RetainedAtlas Owner A)
+    (i : DomanialInsertion Source A) :
+    (rawCoalitionInsertion owner i).HasRange Atlas.RawCoalitionData.Valid :=
+  fun x => Atlas.RawCoalitionData.ofCanonical_valid (chainedCoalitionForward owner i x)
+
+theorem rawCoalitionInsertion_canonical (owner : RetainedAtlas Owner A)
+    (i : DomanialInsertion Source A) :
+    Atlas.RawCoalitionData.canonicalInsertion (rawCoalitionInsertion owner i)
+      (rawCoalitionInsertion_valid owner i) = chainedCoalitionInsertion owner i := by
+  apply DomanialInsertion.ext
+  · funext x
+    apply Subtype.ext
+    apply Atlas.RawCoalitionData.ofElement_injective
+    exact Atlas.RawCoalitionData.canonicalInsertion_map _ (rawCoalitionInsertion_valid owner i) x
+  · funext target
+    exact Atlas.RawCoalitionData.canonicalInsertion_preimage _ (rawCoalitionInsertion_valid owner i) target
 
 end Datra.Executable.ChainedDominionAtlas

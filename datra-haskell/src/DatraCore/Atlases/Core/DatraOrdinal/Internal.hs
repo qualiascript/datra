@@ -106,9 +106,18 @@ consCoefficient :: Natural -> [Natural] -> [Natural]
 consCoefficient value values = value : values
 
 instance Ord Ordinal where
-  compare (Ordinal left) (Ordinal right) =
-    compare (length left) (length right)
-      <> compare left right
+  compare = compareOrdinal
+
+-- Use the same width and lexicographic comparisons as the reflected order.
+-- ALIGN: ORDINAL-COMPARE-RESULT.
+{-@ reflect compareOrdinal @-}
+{-@ compareOrdinal :: left:Ordinal -> right:Ordinal
+      -> {result:Ordering | result == (if ordinalLT left right then LT else if left == right then EQ else GT)} @-}
+compareOrdinal :: Ordinal -> Ordinal -> Ordering
+compareOrdinal left right
+  | ordinalLT left right = LT
+  | left == right = EQ
+  | otherwise = GT
 
 -- | A reflected strict comparison that agrees with the 'Ord' instance.
 -- ALIGN: ORDINAL-COMPARE.
@@ -135,8 +144,8 @@ coefficientsLT left right =
     || listLength left == listLength right && lexicographicLT left right
 
 {-@ reflect listLength @-}
-{-@ listLength :: values:[a] -> { result:Int | result == len values } @-}
-listLength :: [a] -> Int
+{-@ listLength :: values:[a] -> { result:Natural | result == len values } @-}
+listLength :: [a] -> Natural
 listLength [] = 0
 listLength (_ : values) = 1 + listLength values
 
@@ -206,6 +215,8 @@ subtractCoefficients _ _ = Nothing
       result == Nothing <=> len (coefficients value) > 1} @-}
 {-@ ple naturalAtOrdinal @-}
 -- ALIGN: ORDINAL-NATURAL-LOOKUP.
+-- ALIGN: ORDINAL-NATURAL-MISSING.
+-- ALIGN: ORDINAL-NATURAL-EXACT.
 naturalAtOrdinal :: Ordinal -> Maybe Natural
 naturalAtOrdinal (Ordinal []) = Just 0
 naturalAtOrdinal (Ordinal [value]) = Just value
@@ -219,6 +230,7 @@ naturalAtOrdinal _ = Nothing
 {-@ ordinalAtNaturalRank :: width:Natural -> code:Natural
       -> {result:Maybe ({value:Ordinal | len (coefficients value) <= width}) |
            (result == Nothing <=> width == 0 && code /= 0)} @-}
+-- ALIGN: ORDINAL-ENUMERATION-DECODE-DOMAIN.
 ordinalAtNaturalRank :: Natural -> Natural -> Maybe Ordinal
 ordinalAtNaturalRank width code = case coefficientTuple width code of
   Nothing -> Nothing
@@ -230,11 +242,13 @@ ordinalAtNaturalRank width code = case coefficientTuple width code of
 {-@ reflect naturalRankOfOrdinal @-}
 {-@ naturalRankOfOrdinal :: width:Natural -> value:Ordinal
       -> {result:Maybe Natural | result == Nothing <=> not (ordinalLT value (omegaPower width))} @-}
+-- ALIGN: ORDINAL-ENUMERATION-ENCODE-DOMAIN.
 naturalRankOfOrdinal :: Natural -> Ordinal -> Maybe Natural
 naturalRankOfOrdinal width value@(Ordinal values)
   | not (ordinalLT value (omegaPower width)) = Nothing
   | otherwise = encodeTuple (padCoefficients width (values `withProof` belowPowerWidth width values))
 
+{-@ reflect belowPowerWidth @-}
 {-@ belowPowerWidth :: width:Natural -> values:CanonicalCoefficients
       -> {coefficientsLT values (coefficients (omegaPower width)) => len values <= width} @-}
 {-@ ple belowPowerWidth @-}
@@ -245,6 +259,7 @@ belowPowerWidth width values@(leading : rest) =
   lexicographicLT values (consCoefficient 1 (prependZeros width [])) `seq`
   if leading == 1 then notBelowZeros width rest else ()
 
+{-@ reflect notBelowZeros @-}
 {-@ notBelowZeros :: width:Natural -> values:[Natural]
       -> {not (lexicographicLT values (prependZeros width []))} / [width] @-}
 {-@ ple notBelowZeros @-}
@@ -273,13 +288,7 @@ coefficientTuple width code =
 {-@ padCoefficients :: width:Natural -> values:{[Natural] | len values <= width}
       -> {xs:[Natural] | len xs == width} @-}
 padCoefficients :: Natural -> [Natural] -> [Natural]
-padCoefficients width values = prependZeros (width - listNaturalLength values) values
-
-{-@ reflect listNaturalLength @-}
-{-@ listNaturalLength :: values:[a] -> {result:Natural | result == len values} @-}
-listNaturalLength :: [value] -> Natural
-listNaturalLength [] = 0
-listNaturalLength (_ : values) = 1 + listNaturalLength values
+padCoefficients width values = prependZeros (width - listLength values) values
 
 {-@ reflect prependZeros @-}
 {-@ prependZeros :: count:Natural -> values:[Natural]

@@ -19,25 +19,46 @@ local. Do not push.
 
 ## Audit and immediate priority
 
-Prioritize the sections closest to completion. Among areas with partial
-modules, start with the fewest remaining partial modules. Include the
-prerequisites of each checked constructor. Within an area prefer an
-operation whose supporting laws already pass and whose public observations
-can be checked together. Run `python3 scripts/audit_alignment.py --remaining`
-after closing a module. Count pending models separately.
+Choose the easiest complete change across **all open modules**. Use the
+[remaining module audit](#remaining-module-audit) in order, skipping a row
+only when a prerequisite is still missing or a closer inspection changes
+the estimate. Judge the work from the implementation, the Lean model,
+the checked contracts and the public tests. A small wrapper can depend
+on a missing proof about its underlying action. Count that proof in the
+effort to close the wrapper.
 
-`AtlasConfederations` has 34 of 37 modules aligned. Start with the component
-owners of the four canonical arrows in `AtlasConfederation.Internal`.
-The two other open modules need models. All twelve `AtlasSequence`
-modules are aligned.
-Next come the four partial modules in `AtlasTransposals`. Its public ordered
-wrapper depends on the internal pagination and arrow projections.
-`AtlasDerived` has all six modules aligned. `DataTransformations` has eleven
-pending models and no partial modules.
-The [module audit](#remaining-module-audit) records the proof required for
-each worker. Shared public clients still gate all of their contributing
-workers. Module counts give no estimate of the effort needed to resolve a
-representation gap.
+For similar changes, prefer one that reuses a verified interface or lets
+several obligations share a public client. Check the focused compiler
+plan before editing a widely imported module. Use area and family totals
+to report coverage. They do not determine which module comes next.
+After a closure, remove its row, reconsider the cost of its dependents
+and run `python3 scripts/audit_alignment.py --remaining` again.
+
+All three `Pagination` modules, the six projections of
+`Atlas.Morphism.Evaluation.Internal` and all 45 `AtlasTransposals` modules
+are aligned. Check the three Charter modules next. They share the
+`chartMap` and `charterFunctorHom` implementation and a public adjunction
+client. Start at `Charter.Map.Witness`, then check `Charter.Adjunction`
+and `Charter.Internal` through `Charter`. Keep the supplied inverse on
+off-image successes. Verify both Hom inverses and both naturalities on
+the same record.
+
+All 117 modules needed by `Charter.Map.Witness` also occur in the
+167-module public `Charter` build. The intervening roots
+`Charter.Adjunction` and `Charter.Internal` need 160 and 166 modules.
+Each Dominion constructor shares 84 dependencies with the witness.
+Keep a single proof cache and plan each root again before its next
+batch of at most four uncached modules.
+
+Cache timings elsewhere in this plan describe repeat runs on the same
+inputs. Use the focused planner to check which certificates still match
+before choosing the next batch.
+
+`AtlasConfederations` has 35 of 37 modules aligned. The two pending models
+cover horizontal sum coherence and federation separation. All twelve
+`AtlasSequence` modules and all six `AtlasDerived` modules are aligned.
+`DataTransformations` has eleven pending models and no partial modules.
+Each contributing worker still needs its public evidence before closure.
 
 The owning coalition factory and Domanial producer have full proof and
 public observation checks. The combined hom boundary passes all 1,319
@@ -495,30 +516,40 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,895 registered correspondences and zero
+The inventory check passes with 1,980 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 229 are marked aligned,
-45 partial and 13 pending. Of the partial modules, 31 need proof or observation
-coverage, 13 need construction or contract work and one needs a representation
-change. The 13 pending modules all need executable models. Four of them also need changes to the representation,
-six need construction or contract work and three need proof coverage.
+Of 287 inventoried modules, 263 are marked aligned,
+11 partial and 13 pending. Of the partial modules, one needs proof or observation
+coverage and ten need construction or contract work. All 13 pending modules
+need executable models. Four also need representation changes, six need
+construction or contract work and three need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,872 distinct qualified Lean names in the
-manifest. It checks the axioms of 681 declarations, including 209 in
-`AtlasMerge`, 20 in `Charter`, 49 in `AtlasConfederation`, 46 in
-`DataTransformation`, 33 in `AtlasExtent`, 52 in `AtlasCoveredPageElement`
-and 228 in `AtlasSequence` plus four in `AtlasInclusionTrace`,
-five in `AtlasOrderedInclusion`, two in `AtlasTransposal.Element.Order`,
-ten in `OwnedTransposalElement`, five in `OwnedPageElement`, two in `FolioData`,
-eight in `ChainSequence`, four in `Ordinal` and four
-coalization results in `Datra.Semantics`. Of the audited declarations, 49 require
-no axioms. The other 632 use only `propext`,
-`Classical.choice` and `Quot.sound`.
+The native audit resolves all 1,958 distinct qualified Lean names in the
+manifest and checks the axioms of 1,415 declarations. Its selection covers
+Atlas merge, inclusion, transposal, sequence, confederation and extent
+operations, Charter, data transformations, covered page elements, ordinal
+arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
+interval lookup, native trace chains, raw page elements and hidden arrows,
+public page operations, page and Atlas construction, morphisms,
+materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
+and coalization.
+Of these declarations, 125 require no axioms. The other 1,290 use only
+`propext`, `Classical.choice` and `Quot.sound`.
+
+The [manifest](../../datra-lean/lean-correspondence.json) holds the module
+families and extra declarations in `axiom_audit`. For a routine check,
+`--lean shared` resolves each name and runs Lean's axiom collector with
+one visited set. It reports the union across all selected declarations.
+Use `--lean individual` for attribution and counts per declaration.
+Both modes used the same 1,415 roots and 685 other name checks. The shared
+run took 6.0 seconds. Individual reports took 131 seconds including
+22 seconds of cooling. With `--module`, either mode selects just those
+families and still resolves all other names in the correspondence list.
 
 The native Lean build passes, including the shared inverse
 interpreter, full raw composition, owning coalition factory, actual Domanial
@@ -729,7 +760,7 @@ still available. `ownedTransposalLookup` recovers the entire raw source
 for any normalized owning input. The
 [Lean lookup](../../datra-lean/Executable/Atlas/TransposalLookup.lean)
 commutes with erasure and preserves absence as well as success.
-The full checks pass 392 constraints in `PageElements.Internal`, 66 in
+The full checks pass 406 constraints in `PageElements.Internal`, 62 in
 `PageElements.Ownership` and 65 in `AtlasTransposal.Element.Ownership`.
 The page-element client checks 19 altered claims and four rejected
 constructor or role uses. The transposal client rejects all 17 altered
@@ -948,8 +979,8 @@ At input 29, `testDataTransformationMap` distinguishes increment then
 double (60) from double then increment (59). Both identities preserve the
 result. `testAtlas` exercises `yonedaMapComponent` on the actual Atlas arrow.
 
-The 50 selected core tests include ordinals, chain sums, owning transposal
-elements, Charter, binary merge, sequence, confederations, federations, Atlas
+The 65 selected core tests include ordinals, chain sums, Folios, public page
+elements, pagination, owning-folio lookup, owning transposal elements, Charter, binary merge, sequence, confederations, federations, Atlas
 maps, stable confederal restriction and the two survey lookups. The merge
 test uses the same Atlas twice. At ranks 0 through 8 it compares each
 inclusion's inverse with the original lookup and rejects the opposite tag.
@@ -981,7 +1012,11 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 50 selected tests take about two seconds after compilation. The Lean axiom
+The 65 selected tests take 0.85 seconds in the built test executable.
+The pagination and Atlas evaluation clients reuse all 11 checks for
+57 guards in 0.5 seconds.
+Measure build and cooling time separately.
+The Lean axiom
 audit of 27 declarations covers both public insertion observations,
 `materialized_image`, both functor laws, both inverse and naturality laws,
 the malformed-rank counterexample, `dominionAdjunction` and `dominionLemma`.
@@ -1218,14 +1253,14 @@ all four results in 0.215 seconds with zero compiler calls.
 | Raw coalition inverse | `DomanialInclusion.Coalition` owns the named raw-inverse boundary and passes its full check with 528 constraints. The public client passes its positive baseline and all eight rejection cases in two compiler calls. `coalitionInsertionPreimage` retains failed and successful lookups at every raw target and reconstructs the complete canonical source under the original owner. `coalitionInsertionLeftInverse` requires the actual forward image and recovers the entire canonical source. Both executable Lean counterparts build through the production Domanial target. The native callback consumes these contracts. |
 | Indexed and ordered transposals | The native action package and exact component packet pass the full `OrderedAtlasTransposal.Action` check (94 constraints) and interface export. The packet client passes its positive baseline and all 13 rejection cases, including the entire chosen inverse. Its indexed action client passes its positive baseline and all 27 rejection cases. The indexed native and ordered constructor clients pass their two baselines and reject 20 and seven weakened contracts respectively. The ordered data-image client has 13 cases. The Domanial ordered constructor additionally has 17 one-page/order/construction cases. Preserve the entire action and original inverse at every genuine target. |
 | Complete coalition image | `Coalition.Element.Data` passes 336 constraints, `Coalition.Action` 82, `Coalition.Element.Image` 43, and the public `Coalition.Element` facade 13. `coalitionTransversalImage` observes the complete input pair; the owning image elimination retains its actual target, materialized image and exact `mapCoalitionElement` result. Reconstruction requires a witness for that same normalized image. The complete-image client passes its baseline and 21 rejection cases, including the three owner checks. The coalition-action baseline and all 13 rejections pass. The focused driver schedules them in two compiler calls. `observedCoveredCoalition` permits conversion at another presentation only with equality to the retained target owner. Removing this equality fails, as does using one owner’s validity proof for another owner’s conversion. The native and indexed Domanial constructors and both public observation laws pass their full checks, and the indexed client passes its baseline plus 22 cases. The indexed client needs a rerun after the public facade is current. |
-| Indexed primitive materialization | `Atlas.Materialization.Primitive` passes its full check (eight constraints), its public client baseline and all three rejection cases. `indexedMorphismMaterialization` retains the complete primitive morphism across object indices. `materializeIndexedPrimitive` uses the actual symbolic hom's stored primitive to identify the entire raw materialization with the original action, including its component inverses. Both Lean counterparts build through the production Domanial target. Use this equality with `materializedApplicationImage` and the original coverage witness in the Domanial consumer. |
+| Indexed primitive materialization | `Atlas.Materialization.Primitive` passes its full check (eight constraints). The shared materialization client passes its baseline and all 16 rejection cases. `indexedMorphismMaterialization` retains the complete primitive morphism across object indices. `materializeIndexedPrimitive` uses the actual symbolic hom's stored primitive to identify the entire raw materialization with the original action, including its component inverses. Both Lean counterparts build through the production Domanial target. Use this equality with `materializedApplicationImage` and the original coverage witness in the Domanial consumer. |
 | Materialized covered application | `AtlasTransversal.Image.Materialized.Application` passes its full check (25 constraints), its public client baseline and all three rejection cases. `materializedApplicationImage` identifies the complete materialized occurrence/datum pair with `applicationImage` at the same certified input and retains its accepted-data validity. `coalitionForwardImage` consumes this equality with the original source datum and coverage witness. |
 | Canonical owner transfer | `coalitionFromCoveredOwners` in `Coalition.Element.Image` passes in the full 43-constraint module check; its public client baseline and all three rejection cases pass. Equality of complete Atlas owners retains both covered validity and the entire canonical result for the same covered record. The public `Coalition.Element` facade also passes its 13-constraint refresh. |
 | Actual coalition-map reconstruction | `Coalition.Action.Image` passes its full check (44 constraints), its public client baseline and all seven rejection cases in two client compiler calls. `mappedCoalitionFromImage` observes the actual public map and reconstructs the expected canonical result from a witness for its complete materialized image. Its contract requires the actual raw morphism, retained target owner, canonical source and expected result, full-image coverage and expected witness rank. `coalitionForwardImage` supplies the original Domanial component witness; its use in the complete native assembly passes the full 322-constraint check. |
 | Owning image and coalition interfaces | The shared image interfaces have full-check evidence; use the cost table to identify required refreshes. The owning-image client passes its baseline and all 14 rejection cases. `Coalition.Element.Witness` has a 41-constraint full check and interface export, plus its refreshed public baseline and all 11 rejection cases. It exposes complete validity-predicate equality through `coalitionWitnessValidityAt`, alongside pointwise validity, origin and transported-datum observations. `witnessValidityAt` preserves the validity function. `witnessTarget_iff` and `witnessOrigin_view` tie the actual origin and transported datum to the abstract input. `witnessRange` and `componentLeftInverseAtWitness` consume this owner evidence in the public adapter. `coaToDomInc` consumes those checked contracts in its passing 156-constraint check. Refresh the coalition unit/counit and one-page coverage client against the complete-image dependencies. |
 | Stable transversals | `StableAtlasTransversal.Core` passes its 347-constraint check and interface export. The constructor retains its original raw callback; `stableCoalitionRawPreimage` observes the same stored inverse at unrestricted targets. `.Index` passes its 31-constraint check and interface export; `stableCoalitionWitnessPreimage` retains the complete raw lookup, and `restoreStableTarget` retains the entire arrow through target-index restoration. Its executable projection and restoration models build; the indexed public client passes its baseline and all 22 cases. The Lean raw interpreter, canonical-view agreement and whole-packet normalization laws build through the production Domanial target. `.Coalition` passes its 408-constraint check and interface export. `.Normalization` passes its 528-constraint check and interface export. Both public clients pass their baselines and reject all 30 invalid composition and insertion claims. The constructor client passes its baseline and 22 rejection cases, including a competing callback with its own valid left-inverse proof. The native tree supplies the original transposal owners, chosen preimage and compatible Hom. The coverage projection identifies the same target even on an identity path. |
 | Coalizing functor | [The allocation-indexed Lean model](../../datra-lean/Executable/Atlas/CoalitionFunctor.lean) transports the charted rank, optional decoder, forward action and original lookup. `hom_comp` proves equality of entire insertions, and `hom_interpretation` identifies the action with `Coa.map`. `domIncToCoa_scoped` composes that insertion with the unit. `Coalition.Internal` passes 239 constraints and interface export in 147.2 seconds. The public `Coalition` re-export passes in 121.6 seconds. The public client passes its baseline and rejects all 16 false owner, code, identity and composition claims in two compiler calls. |
-| Stored convention and production behavior | All 50 selected core tests pass against the current indexed constructor, public hom exports and normalization. The direct and staged inverses recover the same complete source from the malformed rank fixture and both propagate an inner miss. The tests cover stored folio occurrences and cardinality, chain sums under fair traversal, sparse confederation tags, singleton restriction of a represented Atlas map, Domanial/ranked/chained producers, transposal action composition, Atlas transversals and stable Atlas transversals. They exercise off-image decoding, both rejecting and successful supplied component lookups on uncovered data, and failed and successful lookup through the actual Domanial hom maps at a raw coalition with mismatched cached rank. The approved stored-occurrence/page-count convention is retained. Parsing and interpreting tests remain excluded. |
+| Stored convention and production behavior | All 65 selected core tests pass against the current indexed constructor, public hom exports and normalization. The direct and staged inverses recover the same complete source from the malformed rank fixture and both propagate an inner miss. The tests cover stored folio occurrences and cardinality, chain sums under fair traversal, sparse confederation tags, singleton restriction of a represented Atlas map, Domanial/ranked/chained producers, transposal action composition, Atlas transversals and stable Atlas transversals. They exercise off-image decoding, both rejecting and successful supplied component lookups on uncovered data, and failed and successful lookup through the actual Domanial hom maps at a raw coalition with mismatched cached rank. The approved stored-occurrence/page-count convention is retained. Parsing and interpreting tests remain excluded. |
 | Adjunctions | `Charter.Map.Witness` and its client pass. `Charter.Adjunction` and `Charter.Internal` need current-source checks and the combined public client. Both Domanial clients pass, including all four tuple projections, the stronger canonical inverse and both functor laws. |
 
 At a fixed Atlas, `OwnedTransposalElement.elementEquiv` identifies genuine native
@@ -1243,7 +1278,14 @@ reflections including `transportObjectApplication`, `stableActionCoalitionInvers
 `leftMergeForward`, `rightMergeForward`, `leftMergeAt`, `rightMergeAt`,
 `memberForward`, `sequenceMemberAt`, `sequenceMemberObjectPreimage`,
 `sequenceMemberOrderedAction`, `leftOrderedAction`, `rightOrderedAction` and the opaque hom
-helpers. The indexed check also leaves two default branches unexpanded
+helpers. The same warning applies to `atlasMorphism`,
+`identityAtlasMorphismAction`, `normalizeAtlasMorphismAction`,
+`composeAtlasMorphismComponents`, `composeAtlasMorphismActions`,
+`atlasMorphismPagination`, `mapAtlasMorphismElement`, `mapAtlasMorphismArrow`,
+the opaque Hom witnesses and evaluators, `atlasDataAt`, `atlasTerritoryChain`,
+`atlasTerritoryElement`, `coverageRegionWitness` and `transportAtlasMapData`.
+`symbolicHomComposeOwned` has an unexpanded default branch at depth four.
+The indexed check also leaves two default branches unexpanded
 at depth three. `AtlasSequence.Transport` reports unexpanded default
 branches at depths three and four in `sequenceFullCellLookup` and
 `sequenceLookupNative`. `AtlasSequence.MemberAction` and `AtlasSequence.Order`
@@ -1314,7 +1356,8 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasMerge` | 0 / 87 | — | 0 |
 | `AtlasConfederation.Presentation` | 0 / 42 | — | 0 |
 | `AtlasConfederation.Result` | 0 / 60 | — | 0 |
-| `AtlasConfederation.Internal` | 22 / 93 | 1,664 s | 0 |
+| `AtlasConfederation.Internal` | 0 / 93 | — | 0 |
+| `AtlasConfederation` | 0 / 109 | — | 0 |
 | `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 36 / 103 | 1,386 s | 15 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`. Its focused
@@ -1465,8 +1508,8 @@ The category instance delegates directly to the checked identity and composition
 workers. The Lean interpretation proves the corresponding syntax and semantic
 equations. Core tests exercise both operations through `Control.Category`.
 
-A source edit to `PageElements.Internal` reaches 62 other unfinished modules.
-`Atlas.Internal` reaches 55 and `DatraOrdinal` reaches 68. Review required
+A source edit to `PageElements.Internal` reaches 23 other unfinished modules.
+`Atlas.Internal` reaches 21 and `DatraOrdinal` reaches 24. Review required
 foundational contract changes together, then reuse current certificates and
 finish consumers before opening unrelated proof work.
 [Proof planner](../../scripts/check_liquid_modules.py)
@@ -1599,7 +1642,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 
 | Mathematical boundary | Current implementation gap | Completion consequence |
 | --- | --- | --- |
-| Chains below `ω^ω`, finite folios and normalized page elements | Public `DatraOrdinal` arithmetic and enumeration have executable proofs. `Consolidation.Internal` still needs category dispatch laws. Stored count and normalized occurrence semantics are agreed and regression-tested. | Review necessary public contracts before broad recompilation; no further folio convention decision is pending. |
+| Chains below `ω^ω`, finite folios and normalized page elements | Public `DatraOrdinal` arithmetic and enumeration have executable proofs. `Consolidation.Internal` checks all three public category instances. Stored count and normalized occurrence semantics are agreed and regression-tested. | Review necessary public contracts before broad recompilation; no further folio convention decision is pending. |
 | Atlas functors, dependent data and covered images | The owning path and whole-pair image laws are available. Raw scalar validity does not certify the heterogeneous cell: `Eq PageElementCell` ignores its payload. | Use original owning witnesses in production constructors. Keep generic raw-to-semantic interpretation hypotheses explicit; no fabricated-payload equality may close an ownership obligation. |
 | `DomInc ⊣ Coa` and the Cartography adjunction | Lean supplies both semantic adjunctions. Both the native Domanial worker and indexed `coaToDomInc` adapter pass their full checks. The raw assembly and its production semantic bridge build; the abstract forward carrier is modeled by `Produced` and the indexed public client passes. The public hom client verifies both inverses and naturalities on the assembled maps. | Check the corresponding Charter bundle through its public maps. Semantic arrow equality does not identify all native choices of partial inverse. |
 | Confederations and the Atlas tensor | `StableAtlasFamily` requires a tag-to-leaf equivalence and exact component equality. The indexed tree selects the components. The component Hom constructor and composition still admit unrelated owners. | Repair the representation before proving tensor coherence. The existing semantic result covers finite presentations; arbitrary countable merging is not established. |
@@ -1754,18 +1797,44 @@ This allows equalities across a hidden intermediate index without replacing
 the owner with a cardinality or a rank. A `FamilyIdentity` transports the
 witness and the tag together and preserves the selected component.
 
-`indexedFamily` and `indexedAction` preserve the actual family and action
-when the constructor exposes their associated indices. The primitive records
-both owners through `atlasConfederationWitness`. The family arrow module
-passes 56 constraints. One public client checks both modules in two compiler
-calls, one for the baseline and one for all 18 component and 17 family
-rejections. An unchanged replay needs no compiler calls. The canonical
-assemblies in `AtlasConfederation.Internal` are partial. The proposed
-`FamilyPrimitive` and `FamilyBetween` contracts and the 22 cases selected
-by `^canonical confederation ` still require full verification. The cached
-diagnostic has an incompatible `AtlasCellDominion` field count. Refresh
-the dependencies before running the full module check, then check the
-public baseline and rejection cases together with batch size 22.
+The primitive records both owners and the exact target witness.
+`indexedFamily` and `indexedAction` carry the family and action through
+the associated indices together. The family arrow module passes 58
+constraints. One client checks both modules in two compiler calls,
+one baseline and 18 component plus 17 family rejections.
+
+[The four canonical arrows](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs)
+pass 73 constraints. `FamilyPrimitive` retains compatibility, both owners
+and the target witness. The singleton keeps the supplied stable path.
+The injections select `Left i` and `Right j` and keep the identity at the
+original component. `FamilyBetween` requires each paired branch to be
+compatible, to start at the supplied source when it stores an owner and
+to return the supplied target witness even for an identity. This is a
+sufficient whole-family condition for the selected target law below.
+
+`indexedOccurrence` carries the source tag through the associated type.
+`concreteTag` preserves the selected component when the target index
+returns to its concrete type. `branchPath` uses `branchIndex` for its
+destination. `pairedPath` checks both endpoints against the presentations
+at the tag chosen by `pairedIndex`. The scope parameters of the singleton
+and merge names have kind `Type`, as do the families they identify.
+
+The [public client](../../scripts/check_proof_guards.py) checks the
+constructor and its two projections in separate equations. Before index
+conversion, `FamilyActionAt` checks each tag and path at the supplied
+occurrence. `PacksFamilyAction` identifies the primitive built from those
+same functions. At an arbitrary associated index, `observedProjection`
+compares the two public maps with `StoredFamilyIndex` and `StoredFamilyPath`.
+This avoids asking LiquidHaskell to reduce a type family cast in a
+higher-order application. The client imports the public
+`AtlasConfederation` facade and takes the stable input type and owner
+observations from `StableAtlasTransversal.Core`. Its positive baseline
+includes a mixed inclusion and identity. All 39 rejection cases fit in
+one additional compiler call. The [core test](../test/DatraCoreTests.hs)
+applies both maps to two occurrences of one Atlas and checks their
+nested tags and paths of length two and zero. Across the tree, result,
+component, family and canonical checks, 107 cases pass in ten compiler
+calls. An unchanged replay reuses all ten results in 0.4 seconds.
 
 [Canonical family arrows](../../datra-lean/Executable/Atlas/ConfederationArrows.lean)
 check the native path before interpreting it. `NativeHom.singleton_component`
@@ -2023,8 +2092,8 @@ operations. `Tagged.result_owner` uses fold fusion to identify the
 complete owner with the result of evaluating the same underlying tree.
 The Haskell callback for each of `withAtlasMergePresentationAtlas`,
 `withAtlasConfederationResultingAtlas` and `forgetAtlasConfederationTags`
-receives exactly the owner of `atlasMergePresentationResult`. Component
-paths in the four canonical arrows still need their own proofs.
+receives exactly the owner of `atlasMergePresentationResult`. The canonical
+arrows preserve the selected component paths independently of this fold.
 
 `AtlasConfederation.Result` passes 11 constraints. `withResultWitness`
 opens the witness and the Atlas under the same owner equality. The fold
@@ -2188,6 +2257,43 @@ therefore supplies an object operation. A comparison of layouts in
 `AtlConf` gives no equality of stored pages, and the Haskell endpoint
 and fold proofs remain separate obligations.
 
+### Rechecking a changed target
+
+[OccurrenceIndex](../../datra-lean/DatraTopology/OccurrenceIndex.lean)
+uses [addressed buckets](../../datra-lean/DatraTopology/Addressed.lean)
+to index a fixed tag map by destination. Build the index once from a complete
+enumeration of source occurrences and an injective address for each target
+tag. Keep the original tags in each bucket. Two equal Atlas values can
+have different paths.
+
+* For a replacement target, supply a list covering every changed observation.
+  `reached` drops unused targets from that list. With distinct entries,
+  compare the old and proposed observations once per remaining tag.
+  `recheck_iff` proves equivalence with checking every original endpoint
+  under the old endpoint certificate and the unchanged-outside premise.
+  `necessary` shows that skipping any of these tags can miss a change even
+  for Boolean observations.
+* For a source-dependent obligation, use `affected` to recover all original
+  occurrences. `bucket` preserves their order within a destination.
+  `affected_comp` pulls changes back through two indexes when the intermediate
+  enumeration covers every selected tag. It proves equality of membership.
+  Reordering the complete trace requires a separate order proof.
+* For [native confederation arrows](../../datra-lean/Executable/Atlas/ConfederationRecheck.lean),
+  `recheck_pair` proves the exact target condition from the two branch
+  indexes. Neither a new index for the sum nor equality at unused tags is
+  required. Arbitrary Atlas witnesses still need equality evidence. Rebuild
+  the index if the source enumeration or tag map changes. Revalidate a changed
+  path even when its endpoints stay fixed.
+
+For example, map source tags `0,1,2` to `1,0,1`. If target tags `1,2`
+may have changed, there is one target comparison at `1` and two possible
+path checks at `0,2`. The Lean examples evaluate both lists. The index
+is useful for repeated checks with a known change list. A one-off check
+may cost less as a direct scan. For sparse Dominion ranks, supply a compact
+injective layout or pay for every hole in the table. Never infer a changed
+tag set from equal page counts or erase a raw inverse result. The proof
+checker still requires the full source and interface fingerprints.
+
 ### Where graph constraints help
 
 [StrictOrder](../../datra-lean/DatraTopology/StrictOrder.lean) can refute
@@ -2221,9 +2327,49 @@ work. It gives no timing estimate for a compiler invocation or a change
 that removes dependencies. Keep source and interface fingerprints as the
 test reuse criterion.
 
-## Order of implementation
+### Pushing observations through graph propagation
 
-1. **Apply the checked owning-image entry path.** The public client begins at
+[ProjectedPropagation](../../datra-lean/DatraTopology/ProjectedPropagation.lean)
+gives two ways to run `StrictOrder.propagateForward` on smaller data.
+For a fixed vertex list and edge list, `project_propagation` lets a
+caller compute an observation directly. Supply an `InfHom` preserving
+the meet of constraints and prove that observing the full transfer on
+each edge equals transferring the observation. The proof covers initial
+values, incoming edges and every block update. It needs no injectivity.
+The consistency and enumeration premises of `propagateForward_spec`
+still apply when claiming a greatest valid refinement.
+
+`propagate_coordinate` specializes this to a family of independently
+updated fields, possibly of different types. A caller interested in a
+single field can run just its transfer. A caller needing all fields can
+share the block traversal. This is a candidate for checking a bundle of
+owner, tag and raw lookup observations after proving the two local laws
+for each field. The theorem concerns the graph pass. A full interface
+check is still needed for the Haskell implementation.
+
+A set of correlated choices is a useful refusal case. Project
+`{(owner,0)}` and `{(owner,1)}` to their owners. The projected sets
+intersect at `owner`, but projecting their intersection gives the empty
+set. For an owner-dependent inverse result keep the joint witness or
+work in its fixed fiber. Separate projections could accept an impossible
+answer. Similarly, avoid using the SCC rank as an occurrence key.
+
+For repeated changes, start with the occurrence index when the tag map
+is fixed. Use the projected graph pass when a transfer law factors.
+Combining the two requires proving that the selected change set covers
+all inputs to the projected transfer. Neither result gives a compiler
+speedup estimate. The broader techniques of
+[demand-driven incremental computation](https://www.cs.umd.edu/~mwh/papers/hammer13adapton.html)
+and [incremental view maintenance](https://arxiv.org/abs/2203.16684)
+motivate these questions. The local Lean proofs establish the Datra cases.
+
+## Dependencies between constructions
+
+Use these dependencies when estimating the work for a module in the
+[effort queue](#remaining-module-audit). Only the relevant prerequisites
+need to be in place to begin a particular proof.
+
+-  **Apply the checked owning-image entry path.** The public client begins at
    `OwnedPageElement`; native `withIndexedPageElement` supplies its original
    occurrence in the production transversal test. Use the same entry from
    `withOriginPageElement` for Domanial Inclusion. Follow that occurrence
@@ -2244,7 +2390,7 @@ test reuse criterion.
    [Lean ownership lemmas](../../datra-lean/Executable/PageElementOwnership.lean) ·
    [Cell representation](../src/DatraCore/Atlases/Core/PageElements/Structure.hs)
 
-2. **Close Charter using the shared owning-image contracts.** Verify
+-  **Close Charter using the shared owning-image contracts.** Verify
    `Charter.Map.Witness`, `Charter.Adjunction` and `Charter.Internal` together
    with the public clients for the actual chart map, both hom inverses and
    both naturalities. Reuse Domanial's checked `PublicInsertion` assembly
@@ -2255,7 +2401,7 @@ test reuse criterion.
    [Domanial hom laws](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs) ·
    [Charter bundle](../src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs)
 
-3. **Apply the shared proof to merge, sequence and concat.** In
+-  **Apply the shared proof to merge, sequence and concat.** In
    [`AtlasMerge.Source`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs),
    `mergeComponent` composes the original cell's rank insertion with a
    side tag. Its inverse rejects the opposite tag and otherwise returns the
@@ -2322,11 +2468,9 @@ test reuse criterion.
    [Sequence inclusion](../../datra-lean/Executable/Atlas/Sequence/InclusionInterpretation.lean) ·
    [Concat](../src/DatraTypes/MapOperators/ConcatOperator.hs)
 
-4. **Fix the endpoints of the canonical confederation arrows.** Eight
-   other unfinished modules transitively import `AtlasConfederation.Internal`.
-   Reject a wrong selected component, a mismatched middle in composition
-   and a family/tree mismatch. Accept duplicate Atlas values under distinct
-   tags. Then certify the Atlas horizontal sum on those components.
+-  **Certify the Atlas horizontal sum on the checked component paths.**
+   Use `AtlasConfederation.Internal` for singletons, injections and paired
+   branches. Test the actual composite paths on duplicate Atlas values.
    Haskell's `horizontalLemma` returns the merged object, and the isomorphism
    package stores a pair of arrows. Prove functoriality, inverse, naturality
    and coherence for their actual actions. Federation separation can proceed
@@ -2335,7 +2479,7 @@ test reuse criterion.
    [Family paths](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs) ·
    [Atlas horizontal sum](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs)
 
-5. **Prove presheaf laws and the two quotient constructions.** Attach
+-  **Prove presheaf laws and the two quotient constructions.** Attach
    identity, composition and Hom naturality to each stored action. The
    navigation, expedition and data transformation map work can proceed once
    the ordinary presheaf and representing owner are checked. Prove that
@@ -2359,7 +2503,7 @@ test reuse criterion.
    together. [Kan extension](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/StableDataTransversal.hs) ·
    [Day generators](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/HorizontalSum.hs)
 
-6. **Finish the executable monad and Kleisli layer.** The preprint culminates
+-  **Finish the executable monad and Kleisli layer.** The preprint culminates
    in a symmetric monoidal category. The codebase also exposes commutative
    monads and Kleisli syntax. After Day, prove the endofunctor laws, natural
    unit/join, monad laws and Fubini coherence. Then prove category and
@@ -2367,19 +2511,19 @@ test reuse criterion.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 31 P-only rows alongside the constructor that consumes its
-observations where possible. A pure re-export can share its worker's evidence.
+Review the public observations in `Atlas` alongside the constructors that
+consume them. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
 
-The manifest includes the public `DatraOrdinal` workers and the partial
+The manifest includes the public `DatraOrdinal` workers and the checked
 `Consolidation.Internal` instances. The remaining 28 unlisted
 Haskell files under `src/DatraCore` expose re-exports. Review those exports
 against their defining modules at final integration.
 
 - The exposed `DatraOrdinal` module defines 11 public operations and seven
   private workers. Its full 89-constraint check and the public client pass,
-  including four rejection cases. `naturalsFrom_bounds` and `finitePositions`
+  including sixteen rejection cases. `naturalsFrom_bounds` and `finitePositions`
   establish the finite enumeration bounds. `splitCoefficients_exact` proves
   exact coefficient reconstruction, width, leading coefficient and the
   `hasZeroTail` predicate. `splitFiniteTail_zeroTail` preserves the predicate
@@ -2387,14 +2531,12 @@ against their defining modules at final integration.
   and `multiplyCoefficients_width` cover the multiplication helpers, including
   zero factors. `multiplyOrdinals_denote`, `powerOrdinal_denote` and
   `splitFiniteTail_reconstruct` prove the public arithmetic laws below `ω^ω`.
-  Finish the separate `DatraOrdinal.Internal` and `DatraOrdinal.Laws` audits.
   [Executable ordinal arithmetic](../../datra-lean/Executable/Ordinal/Public.lean) ·
   [Public ordinal operations](../src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs)
 - `Consolidation.Internal` supplies the public `Category` instances for
-  consolidation, coconsolidation and transport. Verify their dispatched
-  identity and composition equations, including opposite composition order,
-  against the checked workers. Review the other 28 files as re-exports against
-  their actual defining modules. [Category instances](../src/DatraCore/Atlases/Core/Consolidation/Internal.hs)
+  consolidation, coconsolidation and transport. The public client verifies
+  identity and composition for each instance, including the reversal
+  under `op`. [Category instances](../src/DatraCore/Atlases/Core/Consolidation/Internal.hs)
 
 ## Mathematical boundary to preserve
 
@@ -2427,6 +2569,540 @@ associativity proof applies this equation to the stored raw inverses.
 The eight-constraint check and interface export took 1.6 seconds. The client
 checks both signatures and rejects replacing either the first callback or
 the original input. Run it with `GUARD_FILTER='^inverse associativity '`.
+
+### Page and Atlas recipes
+
+[`constructPageElements`](../src/DatraCore/Atlases/Core/PageElements/Construction.hs)
+takes its entire folio from `pageElementsRecipe`. The Lean
+[`constructPageElements_folio`](../../datra-lean/Executable/PageElements/Construction.lean)
+equation and `Pagination.fromPageElements_folio` preserve the selected
+occurrences through pagination. The interface fixes the recipe and both page
+indices in `ConstructedPageElementsScope`. Generative allocation instead
+passes the supplied folio to `withPageElements`.
+
+[`constructAtlas` and `constructAtlasData`](../src/DatraCore/Atlases/Core/Atlas/Construction.hs)
+allocate complete presentations, including the chosen actions. The Lean
+[`constructAtlas_eq` and `ofPresentations_construct`](../../datra-lean/Executable/Atlas/Construction.lean)
+equations identify the resulting Atlases. The fixed recipe determines the
+pagination. A derived recipe must preserve its source pagination, as in
+`Charter.Allocation.chartedPresentation`. `FixedAtlasScope` records every
+recipe index and `ConstructedAtlasScope` records the construction and source.
+Their nominal roles prevent changing these choices by coercion.
+
+The page and Atlas modules pass one and four LiquidHaskell constraints
+respectively. `ConstructionPublicGuard` checks the recipe, selector, allocation
+and pagination observations together and rejects eight mutations. Seven GHC
+checks reject scope changes. LiquidHaskell warns about overlapping specifications
+for the opaque selector `atlasDataPresentation`. The public client proves
+its pagination law and rejects its negation. An isolated class with the same
+opaque selector pattern rejects an instance that violates its method contract.
+
+### Chained Dominion construction and coverage
+
+The [two-page presentation](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs)
+uses the origin for the extent. A positive page selects a region through
+the supplied chain. A valid two-page folio, valid endpoint traces and
+acceptance in the appropriate cell justify the forward and inverse
+observations. The final chain must match for `chainedRegionPosition` and
+the disjointness proof. [`chainedDominionAction`](../../datra-lean/Executable/Atlas/ChainedDominionPresentation.lean)
+packages the occurrence domain, membership, the selected Dominion and the
+whole insertion. `chainedIdentity`, `chainedComposition`, `chainedCoherence`
+and `chainedDisjoint` discharge its four allocation laws. The inverse
+observation retains the original `Maybe` result on every accepted target.
+
+[`OwnsChainedAllocation.of_action`](../../datra-lean/Executable/Atlas/ChainedDominionOwner.lean)
+derives the retained presentation from the actual pagination, cell family and
+action. The law fields are propositions. `retainChainedDominionAtlas_fields`
+recovers the first value, chain, Dominion and allocated Atlas.
+`withChainedDominionAtlas_inputs` verifies the generative callback.
+`chainedDominionMembership` and `chainedDominionTransport` transfer the
+cell predicate and forward action through normalization. The
+[canonical recipe](../../datra-lean/Executable/Atlas/ChainedDominionCanonical.lean)
+uses one dictionary for the same three inputs. Its fixed folio and Atlas
+scopes recover the exact pagination and presentation.
+
+[`chainedDominionCoverage`](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coverage.hs)
+selects the final region at the datum's chain position. `chainedOriginImage`
+identifies both images at the origin. [`chainedDominionCoverage_spec` and
+`chainedDominionAtlasMap_retains`](../../datra-lean/Executable/Atlas/ChainedDominionCoverage.lean)
+verify the resulting witness and its use on the map's extent.
+`atlasWitnessOwner (atlasMapAtlas result)` equals the owner of the original
+chained Atlas. [`testCanonicalChainedAtlas`](../test/DatraCoreTests.hs) uses
+the public facade with opposite chain and Dominion orders. It checks the
+final page in chain order and consumes the map's coverage in rank order.
+
+The full LiquidHaskell checks cover 198 constraints in `Presentation`,
+239 in `Owner`, 75 in `Canonical` and 406 in `Coverage`. The checker warns
+about overlapping specifications for some opaque function names. The
+public clients check the corresponding map, membership, action, cell
+Dominions, pagination and presentation directly. Use the exposed workers
+for these checks. The outer insertion traversal imports Domanial Inclusion
+and is a separate boundary.
+
+Run the 46 worker guards with `GUARD_BATCH_SIZE=20` and
+`GUARD_FILTER='^(chained (region selection|presentation|assembly|owner|canonical|coverage|Dominion) |two-page coverage )'`.
+The five public clients and four GHC scope checks take 14 compiler calls
+on a cold guard cache and none on an unchanged replay.
+
+### Consolidation and the chosen preimage
+
+[`Consolidation.Core`](../src/DatraCore/Atlases/Core/Consolidation/Core.hs)
+retains the map and a chosen section. The monotonicity witness computes
+the actual image of the right input and relates it to the left image.
+`restrictedConsolidation` restricts both directions to the accepted
+carriers. The constructor and identity laws retain both functions.
+For `composeConsolidations g f`, the map is `g.map ∘ f.map` and the chosen
+section is `f.preimage ∘ g.preimage`. `composeMonotone` applies the second
+witness at the first images. `composePointSurjective` uses the two section
+equations at the target and its selected intermediate preimage.
+
+The [executable consolidation](../../datra-lean/Executable/Consolidation.lean)
+compares both functions in its identity and associativity laws.
+[Transport and opposite arrows](../../datra-lean/Executable/ConsolidationTransport.lean)
+connect this composition to `ConHom`, `CoCon` and `ConTra`.
+`op` and `unop` recover the original consolidation. Opposite composition
+reverses the order of the underlying arrows and still retains the entire
+chosen section. `transport_preimage` recovers the original target by
+transporting its chosen preimage. The forward function alone cannot
+recover this choice. `transport_does_not_determine_preimage` exhibits two
+collapses onto the singleton with identical semantic arrows and transports
+whose chosen preimages are 0 and 1.
+
+LiquidHaskell checks 98 constraints in the worker. The public core client
+has one baseline and two batches for 32 rejections, including each function
+equality and each restricted carrier. The three `Category` instance
+refinements in `Consolidation.Internal` give the kind argument `Type`
+explicitly. Their six method checks tie `id` and `(.)` to these workers.
+Carrier transport uses `identityMap` and `composeFunctions` directly.
+The [public re-export](../src/DatraCore/Atlases/Core/Consolidation/Consolidation.hs)
+publishes those refinements. A separate client imports the instances from
+`Consolidation` and only the two carrier helpers from `Consolidation.Core`.
+It checks the six overloaded calls and rejects each reversed equality.
+
+Lean proves `identity_comp`, `comp_identity` and `comp_assoc` for all
+three arrow types. For `Coconsolidation`, applying `op` exchanges the
+two identity proofs and reverses the order in associativity.
+For `ConsolidationTransport`, all three proofs reduce by definition.
+
+In the core test, `nonzero` and
+`chooseSeven` agree on their forward map. Precomposing them with `halve`
+yields chosen preimages 2 and 14 at `True`. The opposite arrow and
+`Category` instances preserve the same observations.
+
+### Folio constructors, padding and interval transport
+
+[`Folio.Presentation`](../src/DatraCore/Atlases/Core/Folio/Presentation.hs)
+checks the exact result of `pageOrder` in both directions. A singleton
+has one genuine page. Appending preserves the origin and advances the
+stored length by one. The [constructor proofs](../../datra-lean/Executable/Folio/Presentation.lean)
+recover the entire supplied transition by reading the last generating
+interval. `identityFolioMap` and `composeFolioMaps` retain the underlying
+consolidations, including the preimage functions. For `composeFolioMaps g f`
+the map runs `g` then `f`. The chosen preimage runs `f` then `g`.
+
+[`Folio.Internal`](../src/DatraCore/Atlases/Core/Folio/Internal.hs) ties
+`folioOriginToFinal` to the exact ordered map. Its constructor refinements
+expose the identity and the composite at each append. The proof arguments
+are lazy so constructing a page never forces the map through its prefix.
+`folioPageOrderType` is shared by `Folio` and `PageElements`. The prefix
+eliminator retains both requested page orders. `mapFromIndex` handles
+indices at or beyond the final page by returning the identity there.
+
+The [lookup proofs](../../datra-lean/Executable/Folio/Lookup.lean)
+identify the cached clamp with the structural index and the origin
+fold with transport to zero. `withFolioMap_eq` holds for every callback,
+fixing the two actual pages and the complete consolidation. The later
+page is the domain of that consolidation. The earlier page is its
+codomain. The runtime checks distinguish choices 0 and 7 at the origin,
+1 and 7 from the intermediate page, and identity between padded pages
+100 and 101.
+
+LiquidHaskell checks 46 presentation constraints and 96 implementation
+constraints. Two public clients cover 21 and 25 rejections, respectively.
+They include inconsistent cached lengths, missing order evidence, the
+chosen inverse and swapped endpoints. At batch size 16 the two baselines
+and four rejection batches are reusable with current interfaces.
+
+### Raw page elements and hidden arrows
+
+[`PageElements.Structure`](../src/DatraCore/Atlases/Core/PageElements/Structure.hs)
+builds an occurrence with `pageElementAt`. Its position is the position
+of the supplied cell. The trace starts there and retains the supplied
+history as its tail. The [Lean reconstruction](../../datra-lean/Executable/PageElements/Structure.lean)
+recovers the complete raw occurrence from the cell and that history.
+`normalizePageElementAt` clamps the page and trims the trace to a signed
+limit. It preserves the position and the actual cell. After hiding the
+object token, any observation of the cell returns the same value.
+
+`somePageElementArrowSource` and `somePageElementArrowTarget` retain both
+packed endpoints. The callback of `withPageElementArrow` sees those same
+endpoints and the arrow between them. Lean uses `CategoryTheory.Arrow`
+to prove that packing followed by elimination agrees with calling the
+callback directly, and that repacking returns the original arrow.
+
+Raw Haskell equality ignores the cell. In `sameScalars_different_payload`,
+the unique singleton element and zero on the natural-number spine agree
+on page, position and trace. Their chain order types differ. The core
+test `testPageElementPayload` uses `withPageElementValue` to observe that
+difference through normalization, including a negative limit and both
+endpoints of a hidden arrow. Proving that a cell belongs to a particular
+owner still requires the lookup evidence in `PageElements.Internal`.
+
+The implementation checks 230 LiquidHaskell constraints. A public client
+checks 89 constraints and rejects 56 incorrect laws in four batches.
+
+### Public page elements
+
+[`PageElements`](../src/DatraCore/Atlases/Core/PageElements/PageElements.hs)
+retains the supplied folio through `pageElements`. The two eliminators
+`withPageElement` and `withPageElementValue` let a caller observe the
+same cell after unpacking the occurrence and then its carrier and value.
+The caller can choose any observation of the repacked cell. The public
+tests import only exposed modules and use the raw observers from
+`PageElements.Structure`. They never construct a private index.
+
+The [Lean proofs](../../datra-lean/Executable/PageElements/Public.lean)
+show that erasing the position proof in `prefixTraceLookupObject` gives
+the value selected by the final chain. `lastPageElement` returns a valid
+trace on the final genuine page at the requested position. In the other
+direction, `finalPageElementIndex` requires a valid trace and the final
+page. Together these give a successful decoder result at the exact
+position, with the same genuine trace. The proof works for raw occurrences
+and makes no claim about ownership of an arbitrary stored cell.
+
+`normalizePageElementIdempotent` proves the public normalization equation
+for every raw input. Both typed and hidden observations check the trimmed
+trace against `pageElementDomainTraceLimit` and retain the cell. The
+Haskell operation uses a machine `Int`. Identifying that limit with the
+unbounded Lean folio depth requires a representable length.
+
+The full public module checks 29 constraints. Its independent client
+rejects 55 altered claims in four batches. The final-index cases drop
+one premise at a time and call the public decoder directly.
+Together with the raw, ownership, trace, Folio, ordinal, Dominion and
+consolidation clients, the 313 public checks reuse all 40 cached results
+in 0.3 seconds with no compiler calls.
+
+### Native trace lookup and the chosen successor
+
+[`PageElements.TraceChain`](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs)
+uses `pageTraceLookup` as the lookup function of `pageTraceChain`.
+It returns the same result as `folioTraceLookup`, including absence.
+Successful results belong to the requested page and start at the requested
+position. The proof of that head equation is lazy, so the caller pays for
+one native lookup.
+
+The [recursive lookup proof](../../datra-lean/Executable/Folio/TraceLookup.lean)
+matches the branches of `folioNextLookup`. Before the new edge, recurse
+on the preceding folio. At the new edge, use the stored preimage and
+build the complete trace. On padded pages, look up the same position
+on the next page. `folioNextLookup_eq` proves that this computation
+agrees with the chosen section of the interval on the infinite spine.
+`traceNext_complete` rules out the fallback for an accepted trace.
+`traceChainOrderIso`, `previous_encodeTrace` and `next_encodeTrace`
+relate both directions to the [original dependent page](../../datra-lean/Executable/Folio/TraceChain.lean).
+
+The implementation passes 276 LiquidHaskell constraints. Its public
+client checks 55 constraints and rejects 32 incorrect laws in two
+batches. `testNativeTraceConsolidation` compares both lookups with
+`folioTraceLookup` at four positions on each of pages 0, 1, 2 and 9.
+This covers scalar traces. The separate owning-payload question in
+`PageElements.Internal` remains open.
+
+### Ordinal order, intervals and fixed-width lookup
+
+[`DatraOrdinal.Internal`](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs)
+uses a single `Natural` length for comparison, addition, subtraction and
+padding. The `Ord` instance delegates to `compareOrdinal`. It tests
+`ordinalLT` before structural equality of the canonical lists.
+[`compareOrdinal_correct`](../../datra-lean/Executable/Ordinal/Observations.lean)
+identifies all three outcomes with comparison of the denotations.
+`ordinalLT_irrefl` and `ordinalLT_asymm` follow from `ordinalLT_correct`.
+The runtime fixture checks all 64 ordered pairs from eight increasing
+coefficient lists, inserting a leading zero on one side.
+
+The [ordinal model](../../datra-lean/Executable/Ordinal.lean) normalizes
+by dropping just the leading zeros. Zero has an empty list.
+`omegaPower n` has a leading one and exactly `n` zeros.
+Addition preserves the maximum width and discards lower terms of the
+left operand according to the right width. The public
+[`DatraOrdinal.Laws`](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs)
+checks that translation by a fixed prefix preserves and reflects strict
+comparison and is injective. The two summands occupy disjoint intervals.
+`ordinalSubtractBetween` needs both bounds on the right interval. Its
+result is below the suffix and reconstructs the input after translation.
+`addCoefficients_lift` needs the actual lower sum and unchanged width
+even for raw lists. `ordinal_add_lift` proves the public constructor
+version for a positive leading coefficient.
+
+`naturalAtOrdinal_some_iff` and `naturalAtOrdinal_none_iff` identify
+finite lookup with the finite embedding and failure with length above
+one. `long_notBelowOmega` uses canonicality. The empty tuple admits
+only code zero. `ordinalAtNaturalRank_none_iff` proves that this accounts
+for all decoding failures. `naturalRankOfOrdinal_none_iff` identifies
+the exact excluded range at and above `omegaPower width`.
+`naturalRankOfOrdinal_decode` and `ordinalAtNaturalRank_encode` prove both
+round trips for successful results, including normalization and padding.
+
+The full checks pass 105 constraints for the internal operations, 452 for
+the laws, 89 for the public facade, 48 for addition and 16 for intervals.
+The two public clients selected by `GUARD_FILTER='^ordinal (public |law )'`
+check 16 and 24 rejections respectively. They use two baselines and
+three batches at the default size. The subtraction and lifting cases
+remove one premise at a time.
+
+### Natural encoding and ordinal coefficients
+
+[`NaturalEncoding`](../src/DatraCore/Atlases/Core/NaturalEncoding.hs)
+uses triangular diagonals with the first coordinate as the offset.
+`unpairNaturalFrom` subtracts the current diagonal's width until the
+remaining offset fits. [The Lean pairing model](../../datra-lean/DatraMath/Pairing.lean)
+uses the same recursion. `unpairNaturalGo_bounds` bounds both coordinates.
+The triangular step, strict growth and injectivity proofs justify the
+two inverse directions.
+
+| Haskell law | Lean theorem | Input recovered |
+| --- | --- | --- |
+| `unpairPair` | `unpairNatural_pair` | Both coordinates in their original order |
+| `pairUnpair` | `pair_unpairNatural` | Any natural code |
+| `decodeEncode` | `decode_encode` | The full list, including leading zeros |
+| `encodeDecode` | `encode_decode` | Any list code, including zero |
+| `ordinalDecodeEncode` | `ordinal_decode_encode` | An ordinal from its canonical coefficients |
+
+The [list model](../../datra-lean/Executable/CoverageEnumeration.lean)
+reserves zero for the empty list. Every positive code unpairs its
+predecessor, so the recursive tail code is smaller. The ordinal wrapper
+normalizes only after decoding. For example, 7 decodes to `[0, 1]`, whose
+ordinal has coefficients `[1]`. Fixed-width enumeration instead takes
+its width separately. `coefficientTuple_encode` and
+`encode_coefficientTuple` recover the padded tuple and its code on that
+domain. Width zero admits only code zero.
+
+The [ordinal client](../../scripts/check_proof_guards.py) checks both
+coordinate bounds, both directions for pairs and lists and the public
+ordinal round trip. Its seven encoding cases share the baseline and batch with the other
+nine ordinal observations.
+The focused [fixture runner](../../scripts/check_fixtures.py) checks nine
+pairs and nine lists in both languages, including ordinal normalization.
+Run `python3 scripts/check_fixtures.py --natural-encoding` after the
+focused core build. Both use `dist-runtime` by default and respect
+`RUNTIME_BUILD_DIR`.
+
+### Dominion decoding and enumeration
+
+[`Dominion.Internal`](../src/DatraCore/Atlases/Core/Dominion/Internal.hs)
+stores the two supplied functions and the proof that decoding a value's
+rank recovers it. `MembershipDominion` restricts the carrier to the stored
+predicate. The [public constructor and eliminators](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs)
+preserve that predicate and the supplied Dominion.
+`Dominion.mk_functions`, `rank_injective`, `MembershipDominion.package` and
+`unrank_accepted` give the corresponding [Lean statements](../../datra-lean/Executable/Dominion.lean).
+
+`elementAt (embed owner)` returns the entire raw decoder. In the
+[lookup model](../../datra-lean/Executable/DominionLookup.lean),
+`embed_elementAt` is equality of functions. `lookupRank_some_iff` and
+`lookupRank_none_iff` characterize the checked result by the forward
+rank and its image. `lookupRank_reject` covers the case where the raw
+decoder succeeds at the wrong index. `lookupRank_semantics` identifies
+successful lookup with the rank of the embedding in the written category.
+The core fixture doubles ranks and decodes by division. Both 2 and 3
+decode to 1. Only 2 gives a successful checked lookup. A decoder that
+rejects odd indices returns no candidate at 3 through either interface.
+
+The full LiquidHaskell checks pass 3, 12 and 16 constraints for
+`Dominion.Internal`, `Dominion` and `Dominion.Tags`. The public client
+checks the constructor, coherence, rank and both decoders, including
+failure, and rejects widening the membership carrier. Its 13 rejections
+and the ten tag cases share two baselines and two batches, with all four
+results reused in 0.3 seconds on a warm run.
+
+### Chained coalition insertion
+
+[`chainedDominionCoalitionElement`](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs)
+builds an extent datum at the owning origin and supplies the coverage
+witness there. `chainedCoalitionValue` reads the datum without consulting
+the caches. Reconstruction uses validity and the owning origin together.
+[`rawCoalition_reconstruct`](../../datra-lean/Executable/Atlas/ChainedDominionCoalition.lean)
+recovers the full raw record, including the charted code and origin rank.
+
+`rawCoalitionInsertion_valid` proves the range condition on forward
+outputs. The inverse applies the supplied `preimage` to the stored value
+on every raw input, even when the occurrence or cache is invalid.
+`rawCoalitionInsertion_canonical` proves equality of both functions after
+restricting to certified elements. `chainedCoalitionInsertion_reindex`
+identifies that insertion with transport along the exact value equivalence.
+The core test uses two insertions that both map unit to 3. On the element
+for 4, one inverse fails and the other returns unit.
+
+The module passes 265 constraints. With `GUARD_FILTER='^chained coalition '`
+the public worker client checks 13 claims in two compiler calls.
+It applies the exported forward and backward functions at the input being
+tested, then observes the corresponding fields of the actual insertion.
+
+### Ranked and chained insertion traversals
+
+[The native constructions](../../datra-lean/Executable/Atlas/DominionTraversal.lean)
+use the target retained by each constructor. `PublicInsertion.ofOrigin`
+applies `witnessOrigin_view` to the produced record. Transport to the
+owning origin preserves the complete occurrence and datum, so the supplied
+component inverse recovers the source on forward outputs.
+
+`domIncToCoa_ranked` and `domIncToCoa_chained` recover the full insertion,
+including its inverse on every raw target. Ranked lookup decodes the
+stored origin rank before applying the supplied inverse. Chained lookup
+reads the stored datum directly. The component equations retain the actual
+target acceptance test and decode the datum in both constructions.
+
+`rankedTraversal_interpretation` identifies the semantic map with the
+covered-value `rankedValueTraversal` after interpreting the source.
+`chainedTraversal_interpretation` uses the certified chained insertion
+transported to coalition values. Both use the same native arrow as the
+raw lookup and component equations.
+
+The outer Haskell constructors still need LiquidHaskell contracts and
+public checks for the target owner, coalition insertion and component
+inverse.
+
+### Endpoint transport and raw materialization
+
+[`Atlas.Morphism.Index`](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs)
+uses `atlasObjectEquality` to witness the actual object indices.
+[`indexEvidence` and `forIndices`](../../datra-lean/Executable/Atlas/MorphismIndex.lean)
+interpret the constructor and `atlasMorphismActionFor` by equality elimination.
+`forIndices_retains` and `forIndices_identity` preserve both owners, the object
+map witness and the entire action. `AtlasMorphismActionIdentity` hides the two
+indices in a dependent pair. Its agreement lemma recovers the object and
+component callbacks, including each chosen partial inverse at the same types.
+
+[`Atlas.Materialization.Index`](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs)
+uses the same construction on whole morphisms. `TransversalIndex.identity`
+and `identity_agrees` interpret `materializedMorphismIdentity` and its equality
+eliminator. [`Morphism.transport_retains`](../../datra-lean/Executable/Atlas/MaterializationIndex.lean)
+covers `transportMaterializedMorphism` and the reverse `indexMaterializedMorphism`.
+Transport preserves the entire tree, both owners, the identity case and
+compatibility. The round trip recovers the original morphism.
+`owners_do_not_determine_syntax` distinguishes the identity constructor from
+a primitive identity action with the same owners.
+
+`Hom.materialize_forIndices` interprets `materializeAtlasObjectHom` when the
+supplied witness denotes the actual source. This premise matters for an
+identity hom. The public raw contract checks the ownership equivalence against
+the supplied witness even before that premise is known.
+[`Hom.indexedPrimitive_owners` and `indexedPrimitive_materialize`](../../datra-lean/Executable/Atlas/Materialization.lean)
+interpret `atlasObjectHom` and `atlasObjectHomMaterializes`. They recover
+the entire morphism supplied to the constructor.
+
+The three public clients reject 33 false claims, including agreement from
+owners alone and ownership without the supplied witness. Run them with
+`GUARD_FILTER='^indexed (ordered (action|component)|primitive hom|materialization) '`
+and `GUARD_BATCH_SIZE=16`.
+
+### Public pagination and finite semantics
+
+[Pagination](../src/DatraCore/Atlases/Core/Pagination/Pagination.hs)
+opens a fresh scope over the supplied folio. `paginationFromPageElements`
+preserves an existing scope. The folio and cardinality come from the
+retained category. The two scopes of `PaginationMorphism` are nominal.
+The public `mapPaginationObject` observes the whole raw callback.
+The fields remain private so callers cannot replace that callback
+independently of its proof.
+
+[The checked action](../src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs)
+requires preservation of precedence and trace transport. The typed map
+applies the stored callback and the existential arrow has the two mapped
+endpoints. The named identity and composition and the `Control.Category`
+instance have the same whole-function contracts. The identity fixes padded
+occurrences. `paginationCoherence` clamps their pages and trims their traces.
+[The owner](../src/DatraCore/Atlases/Core/Pagination/Internal.hs) supplies
+both limits from a single page-element domain.
+
+[Executable pagination](../../datra-lean/Executable/Pagination/Public.lean)
+uses raw page-element functors. Coherence is idempotent on every input.
+The last page is the natural length minus one. Only the trace count narrows
+to a signed machine word, modeled by `ISize.ofNat` at the same platform
+width. When the length fits, `coherence_restricts` identifies that action
+with normalization on genuine cells. For other callbacks `Restricts`
+requires agreement on the full owning occurrence. Its arrow law follows
+from thinness. Trace validity alone cannot establish that agreement.
+
+`Restricts.finite_obj` identifies the finite output with the normalized
+raw result when the target length fits. On the tall spine, coherence
+collapses and then includes. In `Datra.Semantics.Pag` it is the identity.
+`descends_iff` characterizes when collapsing the input before applying
+a morphism preserves its finite result. `finite_comp` uses this condition
+only on the second morphism. Identities and coherence satisfy it and
+composition preserves it.
+
+The three full module checks pass 56, 13 and 2 constraints respectively
+in worker, owner and public order. The public client checks 30 positive
+constraints, rejects 31 false contracts and rejects five invalid type uses.
+The focused runtime case compares both orders of padding and coherence,
+including page, position, trace and cell. It checks the packed arrow
+endpoints through the category instance.
+
+### Public Atlas morphisms and materialization
+
+[`Atlas.Morphism`](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs)
+applies the mapping retained by the packet. In the
+[executable public laws](../../datra-lean/Executable/Atlas/PublicMorphism.lean),
+`applyRawInsertion` and `rawPreimage_iff` use the acceptance predicate at
+each raw endpoint. This requires no native lookup evidence. At owning
+endpoints `OwnedAtlasInsertion.accepted` changes the membership proofs
+on both carriers. `applyOwnedInsertion_accepted` identifies the returned
+datum and proves the left inverse. `accepted_preimage` compares the stored
+inverse on every accepted target, including off-image successes.
+
+[`Atlas.Materialization`](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs)
+preserves the source and target, compatibility, nonidentity flag and
+raw object function of a promoted action. `RawObject.primitive_fields`
+also retains the entire dependent action. `materialize_symbolic` compares
+the direct traversal with materialized execution even on malformed
+occurrences. `symbolic_compose` gives sequential execution through removal
+of identities and reassociation. With compatible joins and the actual
+recovered source owner, `materializeAt_retains` restores the exact syntax
+and both owners. A primitive can ignore the supplied witness. An identity
+uses that witness. On owning elements `symbolic_owning` uses the primitive
+agreement premise. [`Morphism.mapObject_interpretation` and
+`Hom.finiteSemantics_compose`](../../datra-lean/Executable/Atlas/Morphism.lean)
+connect those actions to the written category. The general construction
+of a dependent action from raw callbacks remains open in the internal
+modules.
+
+The full checks pass 512 constraints in `Atlas.Morphism.LiquidInternal`,
+four in `Atlas.Morphism`, 400 in `Atlas.Morphism.Internal`, nine in
+`Atlas.Materialization` and 188 in `Atlas.Materialization.Composition`.
+The five public clients check primitive and identity actions, complete
+evaluation, composition, materialization and syntax elimination. They
+reject 48, 12, 32, 78 and 15 false claims respectively. The naturality
+checks remove individual premises at the public operation. At batch size
+16 the 185 claims need five positive baselines and twelve rejection
+batches. An unchanged run reuses all 17 results in 0.4 seconds.
+
+### Evaluating Atlas morphisms on padded pages
+
+[The evaluator](../src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs)
+returns the entire raw callback of `mapAtlasMorphismObject`. A primitive
+uses its stored arrow law, identity uses `atlasCoherence`, and composition
+uses `composeFunctions` in first-then-second order. The element projection
+applies the same callback. The packed arrow has both mapped endpoints.
+Each of the three Hom projections agrees with its materialized counterpart
+using the same witness. Raw execution requires no owner premise. Equating
+the supplied witness with the actual source and asserting compatible joins
+requires `SymbolicHomOwned`.
+
+[The Lean comparison](../../datra-lean/Executable/Atlas/Evaluation.lean)
+uses `RawObject.spine`. At each owner the machine trace count agrees with
+the mathematical depth when the length fits. The identity and primitive
+equations state this condition explicitly. The restricted action on
+owning elements descends to finite pages. `evaluated_at` reindexes the
+whole spine at the recovered owners. `evaluated_tall` and `evaluated_finite`
+identify the resulting functors with the written semantics. On a three-page
+folio the runtime case checks both routes for the arrow from page 100 to
+page 1. Only the padded source moves, to page 2.
+
+The full module passes 19 constraints and the public `Atlas` facade passes
+184. The dedicated client rejects 21 false claims in two batches after
+its positive baseline, including dropped ownership and swapped endpoints.
 
 ### Atlas witness declaration review
 
@@ -2941,8 +3617,24 @@ at that occurrence. Both `acceptedImage_underlying` projections keep the
 entire insertion, including the chosen preimage, through the ordered and
 transversal wrappers.
 
-`NativeTransposal.pagination_map` compares the materialized Hom with the
-stored object action on every valid normalized input.
+In [`AtlasTransposal.Internal`](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs),
+`atlasTransposalPagination`, `mapAtlasTransposalElement` and
+`mapAtlasTransposalArrow` return the exact results of the included Hom
+on every input. In [`OrderedAtlasTransposal.Internal`](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs),
+`orderedAtlasTransposalPagination`, `mapOrderedAtlasTransposalElement` and
+`mapOrderedAtlasTransposalArrow` preserve those results through the
+underlying transposal. Both public modules export the same projections.
+The public native data wrapper also retains its source and target witness
+observations. The public ordered constructor retains the supplied transposal
+and its order law applies on both valid paths.
+
+The Lean comparison assumes `RawObject.PreservesArrows` on the entire
+padded spine. `NativeTransposal.pagination_map` recovers the stored action
+on normalized valid inputs. `pagination_edge` identifies both actual
+endpoints and the mapped edge at their dependent types.
+`ordered_pagination` compares the functors on the owning domain.
+`ordered_element` and `ordered_edge` recover the occurrences selected
+by the ordered insertion and the actual edge between them.
 `pagination_order` transfers the stored strict comparison to the two
 actual page images. `pagination_preimage` needs the owning source for its
 round trip. `OrderedTransposal.comp_insertion` and
@@ -2953,6 +3645,17 @@ to the origin through identity, a primitive and a composite. It checks
 the element and both arrow endpoints against page 2 and the origin,
 including traces and cell observations, through all three wrappers and
 their projected pagination morphisms.
+
+LiquidHaskell checks 146 and 100 constraints in the native implementation
+and facade, and 250 and 19 in the ordered pair. The four checks export
+interfaces and reuse 51 dependencies. The public client selected by
+`GUARD_FILTER='^(transposal projection |exact data image )'` passes its
+baseline and rejects all 16 mutations in two compiler calls. It compares
+the ordered projections at both lower interfaces and checks the chosen
+inverse on an arbitrary raw target. Together with the native data, syntax,
+ordered and owning-input type checks, the 102 cases reuse ten cached
+results in 0.3 seconds with `GUARD_BATCH_SIZE=32` and
+`GUARD_FILTER='^(native transposal |ordered transposal (constructor|composition|owning|inverse|proof)|transposal projection |exact data image )'`.
 
 The [public clients](../../scripts/check_proof_guards.py) check the owner
 conditions separately from the image and callback laws. The
@@ -2971,6 +3674,41 @@ two covered action clients, the warm check of 61 guards reuses all 14
 results in 0.24 seconds.
 
 ### Map wrapper declaration review
+
+[`AtlasMap.Internal`](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs)
+stores the owning Atlas, the genuine origin and its coverage callback.
+The [public constructor](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs)
+requires coverage at that origin for each accepted datum.
+`atlasMapCoversDatum` transports an accepted source datum to the stored
+extent, applies the callback there and transfers coverage back along the
+same arrow. [`coversDatum_spec` and `isAtlasMap`](../../datra-lean/Executable/Atlas/Map.lean)
+prove the corresponding witness law and object restriction on the owning
+carrier. `atlasMapRegionValid` requires trace validity and the last genuine
+page. A trace alone gives no certificate of cell origin.
+
+[The full-subcategory laws](../../datra-lean/Executable/Atlas/MapHom.lean)
+make `atlasMapHom` and projection of the underlying Hom inverse operations
+on the entire syntax. The inclusion fields retain the same object witness
+and the same arrow. `materialize_included` identifies the operation and its
+owners at the included source. `Hom.Presentation` records the actual raw
+callbacks and the stored proof that they preserve arrows. On this input
+`raw_object` and `raw_arrow` recover the complete raw cells and arrow,
+`pagination_comp` proves composition on the full spine and
+`pagination_included` identifies the functor on the owning carrier.
+`acceptedImage_included` compares the entire dependent image, including
+the chosen inverse. The wrapper contracts identify the calls to
+`atlasHomPagination`, `mapAtlasHomElement` and `mapAtlasHomArrow` exactly.
+Their underlying evaluator still needs independent contracts.
+
+The full checks pass 82 constraints in `AtlasMap.Internal` and five in
+`AtlasMap`. One public client checks the construction, extent, coverage,
+owner agreement, included arrow and all five projections. Its positive
+baseline and 32 rejections pass in three calls at batch size 16. The two
+private storage checks reject unrelated extent data and nonorigin cells.
+Run those separately because each checks a changed implementation.
+The padded Charter example compares complete occurrences across the
+materialization, pagination and data paths, including both endpoints of
+the arrow to the origin. It tests the chosen inverse on even and odd data.
 
 [`TotalAtlasMap.Internal`](../src/DatraCore/Atlases/Derived/Cartography/TotalAtlasMap/Internal.hs)
 stores one `AtlasMap` and a family of singleton certificates indexed by
@@ -3147,11 +3885,20 @@ counit, map, functor, lift, lower, hom maps, laws and bundle projections.
 It defines no additional operations. The public
 [`Charter`](../src/DatraCore/Atlases/Derived/Cartography/Charter/Charter.hs)
 also exposes allocation and coverage operations and keeps `chartedDatumValid`
-internal. Verify this public root before the combined client. The client
-imports both hom maps and `charterFunctorHom` through the facade and
-projects all four laws from both exports in one baseline. GHC accepts this
-fixture with its 30 negative cases. LiquidHaskell still needs to accept
-the combined baseline and reject all 30 adjunction cases.
+internal. Verify this public root before the combined client. Through
+`Charter` alone, the client applies `charterFunctorHom`, `chartHomEquivTo`
+and `chartHomEquivFrom`. It compares their results with `chartMap`,
+`chartLift` and composition with the counit. Each operation also has a
+case that drops the required owner or inverse evidence. The same client
+projects all four laws from both `cartographyAdjunction` and
+`cartographyLemma`. GHC accepts the baseline and all 40 negative cases.
+LiquidHaskell still needs to accept the baseline and reject each case.
+
+`checkCartographyLaws` applies both inverse laws and both naturality laws
+from each export. It checks the actual images independently, including
+validity, page occurrence, datum and rank. Incrementing zero then doubling
+gives two. Reversing the arrows gives one. The Charter and coalition
+tests share the `onePageTransversal` fixture.
 
 ### Indexed-constructor declaration review
 
@@ -3193,16 +3940,21 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 811
-  compiler calls across 3,179 guards. A batch size of eight schedules 967 calls.
+  clients. The default batch of 16 independent public cases schedules 801
+  compiler calls across 3,599 guards. A batch size of eight schedules 989 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
 - Preview focused public checks with `make verify-proof-guards-plan` using
-  the same `GUARD_FILTER`, `GUARD_INTERFACES` and `GUARD_BATCH_SIZE` as the run.
+  the same `GUARD_CLIENTS`, `GUARD_FILTER`, `GUARD_INTERFACES` and
+  `GUARD_BATCH_SIZE` as the run. Supply space-separated Haskell module
+  names in `GUARD_CLIENTS` to select complete clients. An optional
+  `GUARD_FILTER` restricts the descriptions within each selected client.
+  Each requested client must contribute at least one case. These selectors
+  share cached results when they produce the same ordered checks.
   A filtered plan prints the local `verify-liquid-plan` command. It takes the
   union of the clients' imports and any mutated production modules, then drops
-  modules reached through another selected root. The 78 Domanial and Charter
+  modules reached through another selected root. The 88 Domanial and Charter
   cases need just `DomanialInclusion` and `Charter`. Check their dependency
   plan before running the clients. The [guard driver](../../scripts/check_proof_guards.py) reuses a valid fixture
   separately from each exact ordered batch. It checks the source, diagnostic
@@ -3274,12 +4026,12 @@ Useful commands, run from the repository root:
 python3 scripts/check_alignment.py
 # Check the open rows and report aligned, partial and pending counts by source area.
 python3 scripts/audit_alignment.py --remaining
-# Show area and module family counts with a link and closure condition for each open module.
+# List open modules in effort order with source links, closure conditions and coverage totals.
 python3 scripts/audit_alignment.py --remaining markdown
 python3 scripts/audit_alignment.py --remaining markdown --module Charter
 # List open workers in each family separately from the downstream impact.
 python3 scripts/audit_alignment.py --remaining --module DomanialInclusion --module Charter
-python3 scripts/audit_alignment.py --remaining --module AtlasConfederation.Internal
+python3 scripts/audit_alignment.py --remaining --module Folio.Presentation --module Folio.Internal
 python3 scripts/audit_alignment.py CoalitionElement coalitionElement rechartCoalition coalitionFromCharted coalitionUnrankAt
 python3 scripts/audit_alignment.py normalizedRawPreimage --contracts --affected
 python3 scripts/audit_alignment.py dominionAdjunction --module DomanialInclusion.Hom --contracts
@@ -3298,70 +4050,16 @@ CABAL_PROJECT="$PWD/.tools/liquid-toolchain/cabal.project" \
   python3 scripts/check_liquid_modules.py MODULE --compact --stack-limit 1G \
   --max-checks 4 --build-dir "$PWD/.tools/liquid-toolchain/dist-newstyle"
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake build TARGET
-# After building datra, resolve all qualified names and audit selected axioms.
-python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module AtlasMerge.Order --module AtlasMerge.Preimage \
-  --module AtlasMerge.Naturality --module AtlasInclusionTrace --module AtlasMerge.Morphism \
-  --module AtlasOrderedInclusion --module AtlasMerge.InclusionAction --module AtlasMerge.Primitive \
-  --module AtlasMerge.Internal \
-  --module AtlasMerge.Inclusion --module AtlasMerge.Page --module AtlasMerge.Source \
-  --module AtlasMerge.Resolution --module AtlasMerge.Action --module AtlasMerge.Data \
-  --module Charter.Map.Preimage --module Charter.Map.Ordered --module Charter.Map.Witness \
-  --module AtlasConfederation --module Charter.Unit.Ordered --module DataTransformation \
-  --module AtlasExtent --module AtlasCoveredPageElement --module AtlasSequence.Data \
-  --module AtlasSequence.Member --module AtlasSequence.Resolution --module AtlasSequence.Page \
-  --module AtlasSequence.Transport --module AtlasSequence.Action --module DatraOrdinal.Addition --module DatraOrdinal.Interval \
-  --module AtlasSequence.Inclusion --module AtlasSequence.Morphism \
-  --module AtlasSequence.MemberAction --module AtlasSequence.Order \
-  --module AtlasTransposal.Element.Order --module AtlasSequence --module PageElements.Ownership \
-  --module AtlasTransposal.Element.Ownership > /tmp/DatraAuditNames.lean
-for name in interpret forgetIso pageCount tags selected lookup_selected binary; do
-  echo "#print axioms Datra.Executable.AtlasConfederation.Realization.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in cellAt_normalize indexInFolio_cell; do
-  echo "#print axioms Datra.Executable.FolioData.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in indexed_raw indexed_present indexed_elementAt; do
-  echo "#print axioms Datra.Executable.Atlas.OwnedTransposalElement.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in intervalPreimage_iff intervalPreimage_eq; do
-  echo "#print axioms Datra.Executable.Ordinal.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in traceRepresentative indexOrderedInclusion_retains; do
-  echo "#print axioms Datra.Executable.AtlasOrderedInclusion.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in allocatedDepth orderedInclusion nativeLeftOrdered_preimage nativeRightOrdered_preimage \
-    allocatedComponent_retains leftElement_resolves rightElement_resolves rawObject_valid rawObject_indexed \
-    leftMergeObject_valid rightMergeObject_valid leftMergeObject_indexed rightMergeObject_indexed; do
-  echo "#print axioms Datra.Executable.AtlasMerge.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in memberTrace_eq memberObjectInverse_valid memberImage_source ownedMemberForward_raw rawMemberOrder \
-    memberObjectInverse_agrees nativeOrderedMember_preimage; do
-  echo "#print axioms Datra.Executable.AtlasSequence.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in rawAcceptedCell_iff rawIndexedEquiv rawIndexed_rank rawIndexed_map rawIndexed_unrank rawIndexed_preimage \
-    memberPositionPreimage_iff memberPositionPreimage_eq memberObjectPreimage_interval \
-    rawMemberObject_valid rawMemberObject_indexed allocatedComponent allocatedComponent_retains; do
-  echo "#print axioms Datra.Executable.AtlasSequence.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in dominionUnit_isIso coalization_obj coalization_idempotent coalization_oneSlot; do
-  echo "#print axioms Datra.Semantics.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in family_empty family_singleton family_unrank; do
-  echo "#print axioms Datra.Executable.AtlasConfederation.Tagged.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in ComponentPath.between_compose NativeHom.interpret_comp NativeHom.endpoints_empty \
-    NativeHom.path_endpoints NativeHom.interpret_path_compose NativeHom.project_compose \
-    primitiveCount_compose evaluate_compose; do
-  echo "#print axioms Datra.Executable.AtlasConfederation.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in materialized path restrict; do
-  echo "#print axioms Datra.Executable.DataTransformationHom.$name" >> /tmp/DatraAuditNames.lean
-done
+# After building datra, resolve all names and check the shared axiom set.
+python3 scripts/audit_alignment.py --lean shared > /tmp/DatraAuditNames.lean
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake env lean /tmp/DatraAuditNames.lean
+# To inspect individual proofs, replace shared with individual.
+# Append --module RankedDominionAtlas --module ChainedDominionAtlas to focus on the two constructors.
 # Check the finite family and native syntax models
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake build \
   Executable.StableConfederalData Executable.Atlas.ConfederationResult \
   Executable.Atlas.TransposalObjectIndex Executable.Atlas.DomanialInclusionObservation \
+  Executable.Atlas.DominionTraversal \
   Executable.Atlas.TransposalElementOrder Executable.ChainSequence \
   Executable.Atlas.DomanialInclusionData
 make verify-proof-guards GUARD_FILTER='^chain public ' GUARD_BATCH_SIZE=24 \
@@ -3407,7 +4105,16 @@ make -C datra-haskell verify-liquid-focused MODULES=DomanialInclusion MAX_CHECKS
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^Domanial (indexed|hom) ' GUARD_BATCH_SIZE=24 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=Pagination
+make -C datra-haskell verify-liquid-focused MODULES=Pagination MAX_CHECKS=3
+make verify-proof-guards GUARD_CLIENTS=PaginationPublicGuard GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Map observations share 49 dependencies. Check the two facades first.
+make -C datra-haskell verify-liquid-plan MODULES=AtlasMap
+make verify-proof-guards GUARD_CLIENTS=AtlasMapPublicGuard GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make verify-proof-guards GUARD_CLIENTS=AtlasMap.Internal \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES='TotalAtlasMap AtlasTransversalMap'
 make -C datra-haskell verify-liquid-focused MODULES='TotalAtlasMap AtlasTransversalMap' MAX_CHECKS=4
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
@@ -3418,7 +4125,9 @@ make -C datra-haskell verify-liquid-plan MODULES='AtlasTransposal AtlasTransposa
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(relabel |owning transposal relabel )' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# The adjunction client imports the public Charter facade.
+# Check the shared witness dependencies before the public adjunction.
+make -C datra-haskell verify-liquid-plan MODULES=Charter.Map.Witness
+make -C datra-haskell verify-liquid-focused MODULES=Charter.Map.Witness MAX_CHECKS=4
 make -C datra-haskell verify-liquid-plan MODULES=Charter
 make -C datra-haskell verify-liquid-focused MODULES=Charter MAX_CHECKS=4
 # Six baselines and 48 rejection cases for the chart and indexed constructors.
@@ -3427,9 +4136,9 @@ make -C datra-haskell verify-liquid-plan \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(indexed (native|ordered) construction |charted (ordered|image) coverage |[Cc]harter (coverage |lift inverse ))' \
   GUARD_BATCH_SIZE=20 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# Run after the facade is current. Two baselines and 41 rejection cases.
+# Run once the public facade is current. Two baselines and 51 rejections take five calls.
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
-  GUARD_FILTER='^(charter adjunction |charted map witness )' GUARD_BATCH_SIZE=30 \
+  GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=20 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Exact primitive image and retained owning component (two compiler calls)
 GHCRTS='-M32G -c -K1G -F1.2' make verify-proof-guards \
@@ -3519,14 +4228,10 @@ make -C datra-haskell verify-liquid-plan MODULES=Charter
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^unit ordered ' GUARD_BATCH_SIZE=25 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation.Result
-GHCRTS='-M48G -K1G -A32m' make verify-proof-guards \
-  GUARD_FILTER='^confederation (fusion|result) ' GUARD_BATCH_SIZE=16 \
-  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
-  GUARD_FILTER='^confederation (tree|component|hom) ' GUARD_BATCH_SIZE=35 \
-  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+GHCRTS='-M48G -K1G -A32m' make verify-proof-guards \
+  GUARD_FILTER='^canonical confederation |^confederation (tree|component|hom|fusion|result) ' \
+  GUARD_BATCH_SIZE=39 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^charted (object preimage |ordered construction |map witness )' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
@@ -3583,8 +4288,23 @@ make -C datra-haskell verify-liquid-plan MODULES=DataTransformation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^presheaf hom ' GUARD_BATCH_SIZE=32 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=Atlas
+make -C datra-haskell verify-liquid-focused MODULES=Atlas MAX_CHECKS=4
+make verify-proof-guards GUARD_BATCH_SIZE=16 GUARD_CLIENTS=AtlasEvaluationPublicGuard \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES='Atlas Atlas.Materialization.Composition'
+make verify-proof-guards GUARD_BATCH_SIZE=16 \
+  GUARD_CLIENTS='MaterializationPublicGuard PrimitiveMorphismPublicGuard CompleteActionPublicGuard CompositeActionPublicGuard SyntaxIdentityPublicGuard' \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements PageElements.TraceChain PageElements.Ownership'
+make verify-proof-guards GUARD_FILTER='^(page public |public page allocation |public normalization retains |final region indexing |public final page lookup )' GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make verify-proof-guards GUARD_FILTER='^(page structure |arrow position requires )' GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make verify-proof-guards GUARD_FILTER='(^(folio (presentation |public |steps |origins |append )|opaque folio accessors )|^(trace public |padded trace lookup |trace consolidations |trace monotonicity |trace preimages |trace predecessors |native trace chains ))' GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell check-alignment \
-  CORE_TEST_PATTERN='$$NF == "atlas" || /atlas cell membership/ || /atlas merge/ || /atlas sequence/ || /domanial inclusion/ || /ranked dominion/ || /chained dominion/ || /transposal action composition/ || /transposal target witness/ || /charter/ || /horizontal sum survey/ || /atlas federation/ || /data transformation map/ || /restricted data transformations/ || /coalition canonicalizes duplicate decoder codes/ || /atlas owned elements/ || /ordered atlas transposal/ || /atlas transversal/ || /stored folio occurrences and cardinality/ || /owned page elements/ || /owning transposal elements/ || /ordinal/ || /chain sum/ || /atlas confederation/ || /atlas map/ || /forget stable confederal data/'
+  CORE_TEST_PATTERN='$$NF == "atlas" || $$NF == "folio" || $$NF == "pagination" || $$NF == "coalition" || /consolidation/ || /atlas cell membership/ || /atlas merge/ || /atlas sequence/ || /domanial inclusion/ || /ranked dominion/ || /chained dominion/ || /transposal action composition/ || /transposal target witness/ || /charter/ || /horizontal sum survey/ || /atlas federation/ || /data transformation map/ || /restricted data transformations/ || /coalition canonicalizes duplicate decoder codes/ || /atlas owned elements/ || /ordered atlas transposal/ || /atlas transversal/ || /stored folio occurrences and cardinality/ || /page elements/ || /page lookup owning folio/ || /owning transposal elements/ || /ordinal/ || /chain sum/ || /atlas confederation/ || /atlas map/ || /forget stable confederal data/'
 ```
 
 Use `DomanialInclusion.Internal` for work confined to the indexed constructor.
@@ -3595,7 +4315,7 @@ with sufficient available memory. Use
 `Executable.Atlas.DomanialInclusionHom` as `TARGET` for its production Lean
 assembly, or `Executable.Atlas.CharterAdjunction` for the shared image path's
 other adjunction consumer. Run the convention regression separately with
-`CORE_TEST_PATTERN='/stored folio occurrences and cardinality/ || /owned page elements/'`.
+`CORE_TEST_PATTERN='/stored folio occurrences and cardinality/ || /page elements/ || /page lookup owning folio/'`.
 
 ## Preprint and semantic source
 
@@ -3702,69 +4422,47 @@ selection unchanged.
 
 ## Remaining module audit
 
+Read from the top across areas. Effort estimates include the missing
+prerequisites needed to meet the closure condition. Within each group,
+the row order breaks ties. Revise the estimate and move the row when
+new evidence changes the amount of work.
+
+- **Small** means a bounded check of an existing model, a public client,
+  or a local projection with a known proof pattern.
+- **Medium** means several connected laws, integration across constructors,
+  a larger declaration review, or a shared change with significant rechecking.
+- **Large** means a missing executable model, a change to a shared
+  representation, or a dependency on one of those changes. A downstream
+  wrapper can become small as soon as that dependency is resolved.
+
 P means proof or observation coverage. C means construction, contract or
 dependent interpretation work. R means an interface admits mathematically
-invalid data or representatives. The 13 entries with M are pending and require
-executable models. The other 46 entries are partial. Each row describes the
-remaining work for that module.
+invalid data or representatives. M marks a pending executable model.
+The work code describes the obligation independently of its effort.
 
-| Module | Work | Closure condition |
-| --- | --- | --- |
-| [Consolidation.Internal](../src/DatraCore/Atlases/Core/Consolidation/Internal.hs) | P | Connect all three public Category instances to checked identity/composition workers, retaining the opposite composition order and transport action. |
-| [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |
-| [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
-| [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Close the remaining carrier/payload interpretation and generic construction boundary. |
-| [Atlas.Morphism.Evaluation.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs) | C | Give their results the same ownership, compatibility and action-agreement contracts as the checked materializer/data evaluator. |
-| [Atlas.Morphism.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs) | C | Finish the dependent-payload bridge and any remaining identity/composition assembly contracts over the actual owners. |
-| [Consolidation.Core](../src/DatraCore/Atlases/Core/Consolidation/Core.hs) | P | Close the remaining observation/interpretation coverage, preserving the exact chosen preimage as well as forward action. |
-| [DatraOrdinal.Internal](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs) | P | Audit remaining arithmetic/comparison/encoding declarations and their normalization equations, rather than treating existing marker coverage as complete. |
-| [DatraOrdinal.Laws](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs) | P | Close coverage of the exported laws and their precise domains. |
-| [Dominion.Internal](../src/DatraCore/Atlases/Core/Dominion/Internal.hs) | P | Close constructor/observation correspondence, including off-image decoder behavior. |
-| [Folio.Internal](../src/DatraCore/Atlases/Core/Folio/Internal.hs) | P | Close all exposed lookup/transport observations against the exact stored spine. |
-| [Folio.Presentation](../src/DatraCore/Atlases/Core/Folio/Presentation.hs) | P | Close constructor/eliminator and interval-transport coverage, including the chosen inverse operations. |
-| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Complete the raw-interface review and propagate genuine native lookup/origin evidence through remaining Atlas constructors and eliminators. Trace validity and normalization do not certify an arbitrary cell payload. |
-| [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
-| [Pagination.Internal](../src/DatraCore/Atlases/Core/Pagination/Internal.hs) | C | Close the public map/coherence/identity/composition wrappers so their observable contracts retain the same owner and action. |
-| [Pagination.LiquidInternal](../src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs) | C | Finish exact map/normalization/identity/composition result contracts and full correspondence; lack of a local ALIGN marker is not itself a missing algorithm. |
-| [AtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs) | P | Close remaining pagination/arrow observations and complete representation coverage; caller assembly and the shared payload bridge remain separate dependencies. |
-| [OrderedAtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs) | P | Close remaining order/pagination/inverse observations and full interpretation coverage. |
-| [AtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs) | P | Close complete public observation/full-subcategory correspondence; derived Atlas-map factories are separate assembly obligations. |
-| [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | Thread the retained target, coalition insertion and component inverse evidence through the completed stable constructor. |
-| [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | Transfer the checked ranked coalition/component inverse and retained target into its stable assembly contract. |
-| [Charter.Map.Witness](../src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs) | C | The full proof and focused client pass for `chartMap`, `chartMapAt` and `charterFunctorHom`. Check `charterFunctorHom` again through the public adjunction alongside the hom maps and all four laws. |
-| [Charter.Adjunction](../src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs) | C | Complete current-source validation of both hom inverses and both naturalities through the public CartographyAdjunction bundle. |
-| [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | Check the re-exported constructors and adjunction laws through the public `Charter` facade and its combined client. |
-| [PageElements.TraceChain](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs) | P | Close the complete scalar-trace/lookup interpretation; this is not certification of an arbitrary existential cell payload. |
-| [PageElements](../src/DatraCore/Atlases/Core/PageElements/PageElements.hs) | P | Close public-interface coverage and prove retained observations without exposing private constructors. |
-| [Atlas](../src/DatraCore/Atlases/Core/Atlas/Atlas.hs) | P | Close the complete public-observation inventory; core payload and derived assembly obligations remain in their owning modules. |
-| [Pagination](../src/DatraCore/Atlases/Core/Pagination/Pagination.hs) | P | Close public constructor/observation coverage after the internal morphism-wrapper contracts are complete. |
-| [Dominion](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs) | P | Close public lookup/decoder observations, including rejected candidates and off-image results. |
-| [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) | P | Close the encoding inventory and ordinal integration. |
-| [Atlas.Construction](../src/DatraCore/Atlases/Core/Atlas/Construction.hs) | P | Close correspondence for the retained recipe/presentation and its consumers. |
-| [PageElements.Construction](../src/DatraCore/Atlases/Core/PageElements/Construction.hs) | P | Close the public allocation/retained-folio correspondence. |
-| [AtlasMap](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs) | P | Close public observation coverage using the existing checked owner/coverage interface. |
-| [ChainedDominionAtlas.Presentation](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs) | P | Close complete presentation/action correspondence. |
-| [ChainedDominionAtlas.Owner](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Owner.hs) | P | Close exact constructor/observer correspondence. |
-| [ChainedDominionAtlas.Canonical](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Canonical.hs) | P | Close their public observation and interpretation coverage. |
-| [ChainedDominionAtlas.Coverage](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coverage.hs) | P | Close complete coverage-witness and retained-owner correspondence. |
-| [ChainedDominionAtlas.Coalition](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs) | P | Close full carrier and inverse observations; the outer insertion traversal is a separate C entry. |
-| [AtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/AtlasTransposal.hs) | P | Close full exported-observation coverage without duplicating the private implementation's proofs. |
-| [OrderedAtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs) | P | Close public observations against the internal ordered-action model. |
-| [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | Close complete facade correspondence under compatibility and source-owner agreement. |
-| [Atlas.Materialization.Index](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs) | P | Complete declaration/interpretation review of genuine-index transport, whole-morphism identity and exact raw materialization. |
-| [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | Close facade observation coverage rather than bypassing it through LiquidInternal. |
-| [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Close all index-transport observations needed by dependent image assembly. |
-| [AtlasConfederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs) | R | Tie the singleton, inclusions and paired arrows to the selected owners, including the supplied targets of a merge. Preserve the selected tag and component path on each branch. |
-| [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R + M | Implement the premise of `Certifies.interpret` for the two actual component owners. Check page-order inequality or provide the corresponding cell, its ordinal and the singleton-map exclusion. Preserve that evidence through construction and observation. |
-| [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C + M | Require the exact retained federation/forgotten object and navigation-owner contracts after federation and Kan-extension repairs. |
-| [DataTransformationMap.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs) | C + M | Require the actual navigation owner and underlying presheaf action to agree, then prove the full-subcategory/expedition observations. |
-| [Expedition.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs) | C + M | Establish actual representing-owner agreement and retained-observer contracts. |
-| [Navigation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs) | P + M | Build its executable model and prove interpretation into semantic Mono, plus constructor/eliminator observations; do not assume every semantic mono has an executable partial inverse. |
-| [DataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs) | C + M | Add checked law packages tied to the stored actions, and model the presheaf/Hom syntax. An indexed value-family refactor may help but is not established as mandatory by this audit. |
-| [StableDataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs) | R + M | Supply quotient-respecting equality/elimination and the extension universal property. |
-| [HorizontalSum.Internal](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs) | R + M | Relate actual families, arrows and report callbacks to the generators of `interpretationIso`. Restrict public elimination to operations respecting both lookup moves. Transport the tensor laws through this correspondence and identify the unit. |
-| [StableConfederalData.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs) | C + M | Require the stored actions and transformations to satisfy the equations of `checked` and `hom`. Prove the two `Singleton.Compatible` equations at the chosen value equality. Retain raw witnesses separately from semantic observations and use the repaired stable Kan extension for forgetting. |
-| [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P + M | The wrapper and composition implement join after fmap after the first arrow. Once the monad is lawful, model them and prove category/evaluation equations. |
-| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P + M | ProgramResult retains the target and passes the same supplied monad through composition. Model and prove run/return/sequence equations, retaining intermediate objects; correctness depends on the repaired monad interface. |
-| [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R + M | Endofunctor/monad laws are unrefined unit callbacks; unit/join families lack checked naturality in presheaf arrows and Fubini lacks checked coherence. Strengthen the law-bearing API and model the resulting lawful monad; bind's evaluation order itself is standard. |
-| [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C + M | Certify each selected component's actual endpoints through the repaired confederation API, then prove inverse, naturality and coherence laws. |
+| Module | Work | Effort | Closure condition |
+| --- | --- | --- | --- |
+| [Charter.Map.Witness](../src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs) | C | Medium | The full proof and focused client pass for `chartMap`, `chartMapAt` and `charterFunctorHom`. Check `charterFunctorHom` again through the public adjunction alongside the hom maps and all four laws. |
+| [Charter.Adjunction](../src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs) | C | Medium | Complete current-source validation of both hom inverses and both naturalities through the public CartographyAdjunction bundle. |
+| [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | Medium | Check the re-exported constructors and adjunction laws through the public `Charter` facade and its combined client. |
+| [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | Medium | Transfer the checked ranked coalition/component inverse and retained target into its stable assembly contract. |
+| [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | Medium | Thread the retained target, coalition insertion and component inverse evidence through the completed stable constructor. |
+| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Large | Complete the raw-interface review and propagate genuine native lookup/origin evidence through remaining Atlas constructors and eliminators. Trace validity and normalization do not certify an arbitrary cell payload. |
+| [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | Large | Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
+| [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Large | Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |
+| [Atlas.Morphism.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs) | C | Large | Finish the dependent-payload bridge and any remaining identity/composition assembly contracts over the actual owners. |
+| [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Large | Close the remaining carrier/payload interpretation and generic construction boundary. |
+| [Atlas](../src/DatraCore/Atlases/Core/Atlas/Atlas.hs) | P | Large | Close the complete public-observation inventory; core payload and derived assembly obligations remain in their owning modules. |
+| [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R + M | Large | Implement the premise of `Certifies.interpret` for the two actual component owners. Check page-order inequality or provide the corresponding cell, its ordinal and the singleton-map exclusion. Preserve that evidence through construction and observation. |
+| [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C + M | Large | Certify each selected component's actual endpoints through the repaired confederation API, then prove inverse, naturality and coherence laws. |
+| [Navigation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs) | P + M | Large | Build its executable model and prove interpretation into semantic Mono, plus constructor/eliminator observations; do not assume every semantic mono has an executable partial inverse. |
+| [Expedition.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs) | C + M | Large | Establish actual representing-owner agreement and retained-observer contracts. |
+| [DataTransformationMap.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs) | C + M | Large | Require the actual navigation owner and underlying presheaf action to agree, then prove the full-subcategory/expedition observations. |
+| [DataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs) | C + M | Large | Add checked law packages tied to the stored actions, and model the presheaf/Hom syntax. An indexed value-family refactor may help but is not established as mandatory by this audit. |
+| [StableDataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs) | R + M | Large | Supply quotient-respecting equality/elimination and the extension universal property. |
+| [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C + M | Large | Require the exact retained federation/forgotten object and navigation-owner contracts after federation and Kan-extension repairs. |
+| [HorizontalSum.Internal](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs) | R + M | Large | Relate actual families, arrows and report callbacks to the generators of `interpretationIso`. Restrict public elimination to operations respecting both lookup moves. Transport the tensor laws through this correspondence and identify the unit. |
+| [StableConfederalData.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs) | C + M | Large | Require the stored actions and transformations to satisfy the equations of `checked` and `hom`. Prove the two `Singleton.Compatible` equations at the chosen value equality. Retain raw witnesses separately from semantic observations and use the repaired stable Kan extension for forgetting. |
+| [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R + M | Large | Endofunctor/monad laws are unrefined unit callbacks; unit/join families lack checked naturality in presheaf arrows and Fubini lacks checked coherence. Strengthen the law-bearing API and model the resulting lawful monad; bind's evaluation order itself is standard. |
+| [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P + M | Large | The wrapper and composition implement join after fmap after the first arrow. Once the monad is lawful, model them and prove category/evaluation equations. |
+| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P + M | Large | ProgramResult retains the target and passes the same supplied monad through composition. Model and prove run/return/sequence equations, retaining intermediate objects; correctness depends on the repaired monad interface. |

@@ -23,6 +23,7 @@ module Pagination
   , paginationCoherence
   , paginationCoherenceIdempotent
   , paginationMorphism
+  , mapPaginationObject
   , mapPaginationElement
   , mapPaginationArrow
   , withPageElementArrow
@@ -37,6 +38,7 @@ import Pagination.Internal
   , composePaginationMorphisms
   , identityPaginationMorphism
   , mapPaginationArrow
+  , mapPaginationObject
   , mapPaginationElement
   , paginationMorphism
   , paginationFolio
@@ -50,7 +52,10 @@ import Pagination.Internal
   )
 
 import Folio (Folio)
-import PageElements (PageElements, pageElements, pageElementsFolio)
+import PageElements (PageElements, pageElements)
+#ifdef DATRA_LIQUID
+import PageElements (pageElementsFolio)
+#endif
 import qualified Pagination.Internal as Internal (paginationFromPageElements)
 
 -- | Build a pagination from its already owned category of occurrences.
@@ -61,6 +66,7 @@ paginationFromPageElements :: PageElements scope origin final -> Pagination scop
 paginationFromPageElements = Internal.paginationFromPageElements
 
 -- | Introduce a pagination with a fresh page-element scope.
+-- ALIGN: PAGINATION-WITH-SCOPE.
 {-@ pagination :: pages:Folio origin final
       -> (forall scope. value:{Pagination scope origin final |
            pageElementsFolio (paginationPageElements value) == pages} -> result)

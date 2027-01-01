@@ -86,6 +86,69 @@
       "lean_declaration": "ordinalLT_correct"
     },
     {
+      "id": "ORDINAL-COMPARE-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "compareOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "compareOrdinal_correct"
+    },
+    {
+      "id": "ORDINAL-NATURAL-MISSING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "naturalAtOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalAtOrdinal_none_iff"
+    },
+    {
+      "id": "ORDINAL-NATURAL-EXACT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "naturalAtOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalAtOrdinal_some_iff"
+    },
+    {
+      "id": "ORDINAL-ENUMERATION-DECODE-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "ordinalAtNaturalRank",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalAtNaturalRank_none_iff"
+    },
+    {
+      "id": "ORDINAL-ENUMERATION-ENCODE-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "naturalRankOfOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalRankOfOrdinal_none_iff"
+    },
+    {
+      "id": "ORDINAL-ORDER-IRREFLEXIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "ordinalLTIrreflexive",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalLT_irrefl"
+    },
+    {
+      "id": "ORDINAL-ORDER-ASYMMETRIC",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "ordinalLTAsymmetric",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalLT_asymm"
+    },
+    {
+      "id": "ORDINAL-ADD-COEFFICIENTS-LIFT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "addCoefficientsLift",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "addCoefficients_lift"
+    },
+    {
+      "id": "ORDINAL-LONG-BOUND",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "ordinalLongNotBelowOmega",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "long_notBelowOmega"
+    },
+    {
       "id": "ORDINAL-ADD",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
       "haskell_declaration": "addCoefficients",
@@ -279,7 +342,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/NaturalEncoding.hs",
       "haskell_declaration": "unpairPair",
       "lean_namespace": "Datra.Executable.Ordinal",
-      "lean_declaration": "pair_unpairNatural"
+      "lean_declaration": "unpairNatural_pair"
     },
     {
       "id": "CHAIN-LOOKUP-POSITION",
@@ -315,6 +378,90 @@
       "haskell_declaration": "composeConsolidations",
       "lean_namespace": "Datra.Executable.Consolidation",
       "lean_declaration": "comp_assoc"
+    },
+    {
+      "id": "CONSOLIDATION-IDENTITY-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "identityConsolidation",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "identity_functions"
+    },
+    {
+      "id": "CONSOLIDATION-COMP-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeConsolidations",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "comp_functions"
+    },
+    {
+      "id": "CONSOLIDATION-COMP-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeConsolidations",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "comp_interpretation"
+    },
+    {
+      "id": "COCONSOLIDATION-OP-UNOP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "op",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "op_unop"
+    },
+    {
+      "id": "COCONSOLIDATION-UNOP-OP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "unop",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "unop_op"
+    },
+    {
+      "id": "COCONSOLIDATION-COMP-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeCoconsolidations",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "comp_functions"
+    },
+    {
+      "id": "COCONSOLIDATION-COMP-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeCoconsolidations",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "comp_interpretation"
+    },
+    {
+      "id": "CONSOLIDATION-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "consolidationTransport",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "transport_interpretation"
+    },
+    {
+      "id": "CONSOLIDATION-TRANSPORT-ID",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "consolidationTransportIdentity",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "transport_identity"
+    },
+    {
+      "id": "CONSOLIDATION-TRANSPORT-COMP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "consolidationTransportComposition",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "transport_comp"
+    },
+    {
+      "id": "COCONSOLIDATION-TRANSPORT-COMP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "transportCoconsolidation",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "transport_comp"
+    },
+    {
+      "id": "COCONSOLIDATION-TRANSPORT-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "transportCoconsolidationPreimage",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "transport_preimage"
     },
     {
       "id": "PE-TRACE-SUFFIX",
@@ -4027,6 +4174,55 @@
       "lean_declaration": "traceStartsWith_iff_head"
     },
     {
+      "id": "PE-RAW-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "atCell_fields"
+    },
+    {
+      "id": "PE-RAW-RECONSTRUCT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "atCell_occurrence"
+    },
+    {
+      "id": "PE-SCALAR-EQUALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "sameScalars_different_payload"
+    },
+    {
+      "id": "PE-RAW-NORMALIZE-FIELDS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "normalizePageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "normalize_fields"
+    },
+    {
+      "id": "PE-HIDDEN-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "normalizeSomePageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "normalize_observe"
+    },
+    {
+      "id": "PE-HIDDEN-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "somePageElementArrow",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "packArrow_endpoints"
+    },
+    {
+      "id": "PE-HIDDEN-ELIMINATE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "withPageElementArrow",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "withArrow_pack"
+    },
+    {
       "id": "PE-CONSTRUCTED-TRACE-HEAD",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
       "haskell_declaration": "pageElement",
@@ -4419,6 +4615,83 @@
       "lean_declaration": "append"
     },
     {
+      "id": "FOLIO-PAGE-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "pageOrder",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "pageOrder_exact"
+    },
+    {
+      "id": "FOLIO-SINGLETON-DATA",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "folioData",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "singleton_observations"
+    },
+    {
+      "id": "FOLIO-APPEND-OBSERVATIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "appendPageData",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "append_observations"
+    },
+    {
+      "id": "FOLIO-MAP-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "identityFolioMap",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "identityFolioMap"
+    },
+    {
+      "id": "FOLIO-MAP-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "composeFolioMaps",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "composeFolioMaps"
+    },
+    {
+      "id": "FOLIO-PADDED-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "paddedIndex",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "paddedIndex_length"
+    },
+    {
+      "id": "FOLIO-ORIGIN-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "folioOriginMap",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "folioOriginMap_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-PAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "withPageAt",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "withPageAt_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "folioPageOrderType",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "folioPageOrderType_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-FROM-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "mapFromIndex",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "mapFromIndex_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-INTERVAL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "withFolioMap",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "withFolioMap_eq"
+    },
+    {
       "id": "CONSOLIDATION-RESTRICTED",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
       "haskell_declaration": "restrictedConsolidation",
@@ -4445,6 +4718,34 @@
       "haskell_declaration": "pageTraceTransition",
       "lean_namespace": "Datra.Executable.FolioData",
       "lean_declaration": "traceTransitionBetween"
+    },
+    {
+      "id": "PE-TRACE-LOOKUP-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "pageTraceLookup",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "traceLookup_atHead"
+    },
+    {
+      "id": "PE-TRACE-CHAIN-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "pageTraceChain",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "traceChain_lookup"
+    },
+    {
+      "id": "PE-TRACE-NATIVE-NEXT-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "folioNextLookup",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "folioNextLookup_eq"
+    },
+    {
+      "id": "PE-TRACE-NEXT-COMPLETE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "pageTraceNext",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "traceNext_complete"
     },
     {
       "id": "ORDINAL-ADD-RIGHT-COMPARISON",
@@ -6659,6 +6960,34 @@
       "lean_declaration": "Dominion.lookupRank_sound"
     },
     {
+      "id": "DOMINION-EMBED-DECODER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Internal.hs",
+      "haskell_declaration": "embed",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "embed_elementAt"
+    },
+    {
+      "id": "DOMINION-LOOKUP-EXACT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
+      "haskell_declaration": "lookupRank",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "lookupRank_some_iff"
+    },
+    {
+      "id": "DOMINION-LOOKUP-MISSING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
+      "haskell_declaration": "lookupRank",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "lookupRank_none_iff"
+    },
+    {
+      "id": "DOMINION-LOOKUP-REJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
+      "haskell_declaration": "lookupRank",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "lookupRank_reject"
+    },
+    {
       "id": "DOMINION-LOOKUP-ROUNDTRIP",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
       "haskell_declaration": "lookupRankRoundTrip",
@@ -6755,6 +7084,41 @@
       "haskell_declaration": "pageElements",
       "lean_namespace": "Datra.Executable.PageElementsConstruction",
       "lean_declaration": "withPageElements_folio"
+    },
+    {
+      "id": "PE-VALUE-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "withPageElementValue",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "withValue_cell"
+    },
+    {
+      "id": "PE-PUBLIC-IDEMPOTENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "normalizePageElementIdempotent",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "normalize_domain_idempotent"
+    },
+    {
+      "id": "PE-PUBLIC-PREFIX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "prefixTraceLookupObject",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "prefix_object_spec"
+    },
+    {
+      "id": "PE-PUBLIC-LAST",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "lastPageElement",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "lastElement_spec"
+    },
+    {
+      "id": "PE-PUBLIC-FINAL-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "finalPageElementIndex",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "finalIndex_of_traceValid"
     },
     {
       "id": "PE-FIXED-FOLIO",
@@ -8120,6 +8484,13 @@
       "haskell_declaration": "rankedDominionInsertionTraversal",
       "lean_namespace": "Datra.Executable.RankedDominionAtlas",
       "lean_declaration": "rankedDominionInsertionTraversal"
+    },
+    {
+      "id": "CHAINED-INSERTION-TRAVERSAL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs",
+      "haskell_declaration": "chainedDominionInsertionTraversal",
+      "lean_namespace": "Datra.Executable.ChainedDominionAtlas",
+      "lean_declaration": "chainedDominionInsertionTraversal"
     },
     {
       "id": "RANKED-EXTENT-MEMBERSHIP",
@@ -10234,6 +10605,48 @@
       "haskell_declaration": "mapAtlasHomData",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "Hom.acceptedImage_materialize"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "atlasTransposalPagination",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "pagination_interpretation"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-PAGE-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapAtlasTransposalElement",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "pagination_map"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-PAGE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapAtlasTransposalArrow",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "pagination_edge"
+    },
+    {
+      "id": "ATLAS-ORDERED-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "orderedAtlasTransposalPagination",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "ordered_pagination"
+    },
+    {
+      "id": "ATLAS-ORDERED-PAGE-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapOrderedAtlasTransposalElement",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "ordered_element"
+    },
+    {
+      "id": "ATLAS-ORDERED-PAGE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapOrderedAtlasTransposalArrow",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "ordered_edge"
     },
     {
       "id": "ATLAS-TRANSPOSAL-DATA-IMAGE-EXACT",
@@ -13265,6 +13678,188 @@
       "haskell_declaration": "atlasCellOriginRankAt",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "cellOriginRank_semantics"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-MATERIALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "materializeAtlasMapHom",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "materialize_included"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "atlasMapHomPagination",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "pagination_included"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomElement",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "raw_object"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-PAGE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomArrow",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "raw_arrow"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-IMAGE-PROJECTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomData",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "acceptedImage_included"
+    },
+    {
+      "id": "PAGINATION-RAW-CALLBACK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "mapPaginationObject",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "callback"
+    },
+    {
+      "id": "PAGINATION-RAW-CONSTRUCTOR",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "paginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "paginationMorphism"
+    },
+    {
+      "id": "PAGINATION-RAW-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "normalizationPaginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "normalization"
+    },
+    {
+      "id": "PAGINATION-RAW-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "mapPaginationElement",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "map_element"
+    },
+    {
+      "id": "PAGINATION-RAW-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "mapPaginationArrow",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "map_arrow"
+    },
+    {
+      "id": "PAGINATION-RAW-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "identityPaginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "PAGINATION-RAW-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "composePaginationMorphisms",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "composition"
+    },
+    {
+      "id": "PAGINATION-CATEGORY-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "identityPaginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "identity_arrow"
+    },
+    {
+      "id": "PAGINATION-CATEGORY-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "composePaginationMorphisms",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "composition_arrow"
+    },
+    {
+      "id": "PAGINATION-FOLIO",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationFolio",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "domain_folio"
+    },
+    {
+      "id": "PAGINATION-CARDINALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationCardinality",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "cardinality"
+    },
+    {
+      "id": "PAGINATION-NORMALIZE-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "normalizePaginationElement",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "normalize_element"
+    },
+    {
+      "id": "PAGINATION-NORMALIZE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "normalizePaginationArrow",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "normalize_arrow"
+    },
+    {
+      "id": "PAGINATION-COHERENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationCoherence",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "coherence"
+    },
+    {
+      "id": "PAGINATION-COHERENCE-IDEMPOTENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationCoherenceIdempotent",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "coherence_idempotent"
+    },
+    {
+      "id": "PAGINATION-WITH-SCOPE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Pagination.hs",
+      "haskell_declaration": "pagination",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "withScope"
+    },
+    {
+      "id": "ATLAS-COHERENCE-RAW-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasCoherence",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "coherence_action"
+    },
+    {
+      "id": "ATLAS-EVALUATED-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "atlasMorphismPagination",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_pagination"
+    },
+    {
+      "id": "ATLAS-EVALUATED-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "mapAtlasMorphismArrow",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_arrow"
+    },
+    {
+      "id": "ATLASHOM-EVALUATED-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "atlasHomPagination",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_at"
+    },
+    {
+      "id": "ATLASHOM-EVALUATED-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "mapAtlasHomArrow",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_hom_arrow"
     }
   ],
   "modules": [
@@ -13311,6 +13906,7 @@
         "atlasNormalizationArrow",
         "normalizeAtlasElementTraceValid",
         "normalizeAtlasArrowTraceValid",
+        "atlasCoherence",
         "atlasDescriptionMembership",
         "atlasAcceptsDatumNormalized",
         "atlasDataAt",
@@ -13503,16 +14099,27 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
       "module": "Atlas.Morphism.Evaluation.Internal",
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "mapAtlasMorphismElement",
+        "atlasMorphismPagination",
+        "mapAtlasMorphismArrow"
+      ],
       "types": [],
       "aliases": [],
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
       "embeddings": [],
-      "refinements": [],
+      "refinements": [
+        "mapAtlasMorphismElement",
+        "atlasMorphismPagination",
+        "mapAtlasMorphismArrow",
+        "atlasHomPagination",
+        "mapAtlasHomElement",
+        "mapAtlasHomArrow"
+      ],
       "variances": [],
       "refined_instances": []
     },
@@ -13765,7 +14372,7 @@
         "consolidationTransportComposition"
       ],
       "lean_target": "Datra.Executable.Consolidation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -13790,6 +14397,7 @@
         "omega",
         "omegaPower",
         "consCoefficient",
+        "compareOrdinal",
         "ordinalLT",
         "coefficientsLT",
         "listLength",
@@ -13800,9 +14408,10 @@
         "naturalAtOrdinal",
         "ordinalAtNaturalRank",
         "naturalRankOfOrdinal",
+        "belowPowerWidth",
+        "notBelowZeros",
         "coefficientTuple",
         "padCoefficients",
-        "listNaturalLength",
         "prependZeros",
         "encodeTuple"
       ],
@@ -13811,6 +14420,7 @@
         "dropLeadingZeros",
         "finiteOrdinal",
         "omegaPower",
+        "compareOrdinal",
         "ordinalLT",
         "coefficientsLT",
         "listLength",
@@ -13822,12 +14432,11 @@
         "notBelowZeros",
         "coefficientTuple",
         "padCoefficients",
-        "listNaturalLength",
         "prependZeros",
         "encodeTuple"
       ],
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -13879,7 +14488,7 @@
         "naturalAtOrdinalComplete"
       ],
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -13996,12 +14605,15 @@
         "MembershipDominion",
         "CountableSet"
       ],
-      "reflected": [],
+      "reflected": [
+        "elementAt",
+        "embed"
+      ],
       "refinements": [
         "dominion"
       ],
       "lean_target": "Datra.Executable.Dominion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -14017,21 +14629,28 @@
         "folioLength",
         "originChain",
         "originValue",
-        "lastChain"
+        "lastChain",
+        "folioOriginToFinal",
+        "folioOriginMap",
+        "folioPageOrderType",
+        "paddedIndex"
       ],
       "refinements": [
         "folio",
+        "singletonFolio",
         "appendPage",
         "folioLength",
         "originUnique",
         "folioOriginToFinal",
         "folioOriginMap",
+        "paddedIndex",
+        "withPageAt",
         "withFolioMap",
         "withPageDataAt",
         "mapFromIndex"
       ],
       "lean_target": "Datra.Executable.Folio",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "Folio"
       ],
@@ -14053,6 +14672,8 @@
         "FolioStep"
       ],
       "reflected": [
+        "pageOrder",
+        "folioData",
         "appendPageData",
         "folioLengthData",
         "originPageData",
@@ -14062,6 +14683,7 @@
         "composeFolioMaps"
       ],
       "refinements": [
+        "pageOrder",
         "folioData",
         "appendPageData",
         "folioLengthData",
@@ -14073,7 +14695,7 @@
         "folioMapComposition"
       ],
       "lean_target": "Datra.Executable.Folio",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -14108,7 +14730,6 @@
         "folioTraceLookup",
         "prefixTraceLookup",
         "traceLookupPresent",
-        "folioPageOrderType",
         "traceLookupStartsWith",
         "trimLookupTrace",
         "pageElementTraceValid",
@@ -14119,7 +14740,6 @@
         "pageElementIndexPosition",
         "pageElementIndexTrace",
         "pageElementIndexCell",
-        "somePageElementCell",
         "pageElementIndexTraceResult",
         "originPageElement",
         "folioOriginElement",
@@ -14174,8 +14794,11 @@
         "folioTraceLengthPositive",
         "prependCopies",
         "withPageElement",
+        "withPageElementValue",
         "normalizePageElement",
-        "normalizePageElementArrow"
+        "normalizeSomePageElement",
+        "normalizePageElementArrow",
+        "normalizePageElementIdempotent"
       ],
       "lean_target": "Datra.Executable.PageElement",
       "coverage": "partial",
@@ -14208,6 +14831,7 @@
         "somePageElementPage",
         "somePageElementPosition",
         "somePageElementTrace",
+        "somePageElementCell",
         "traceStartsWith",
         "tracePosition",
         "positionAtPage",
@@ -14225,6 +14849,8 @@
         "normalizePageElementArrowAt",
         "traceTail",
         "pageElementArrow",
+        "somePageElementArrowSource",
+        "somePageElementArrowTarget",
         "identityPageElementArrow",
         "composePageElementArrows"
       ],
@@ -14248,6 +14874,7 @@
         "clampPageIdempotent",
         "clampPagePreservesPrecedes",
         "normalizePageElementAt",
+        "normalizeSomePageElementAt",
         "normalizePageElementIdempotentAt",
         "normalizePageElementReachableAt",
         "normalizePageElementPreservesArrowAt",
@@ -14261,6 +14888,7 @@
         "pageElementPrecedesTransitive",
         "pageElementArrow",
         "somePageElementArrow",
+        "withPageElementArrow",
         "composePageElementArrows",
         "pageElementArrowEndpoints",
         "pageElementArrowThin",
@@ -14269,7 +14897,7 @@
         "pageElementArrowAssociativity"
       ],
       "lean_target": "Datra.Executable.PageElement",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -14284,8 +14912,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
       "module": "Pagination.Internal",
       "types": [
-        "Pagination",
-        "PaginationMorphism"
+        "Pagination"
       ],
       "reflected": [
         "paginationFromPageElements",
@@ -14295,11 +14922,15 @@
       ],
       "refinements": [
         "paginationFromPageElements",
+        "paginationFolio",
         "paginationCardinality",
-        "paginationMorphism"
+        "normalizePaginationElement",
+        "normalizePaginationArrow",
+        "paginationCoherence",
+        "paginationCoherenceIdempotent"
       ],
       "lean_target": "Datra.Executable.Pagination",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -14317,22 +14948,28 @@
         "PaginationMorphism"
       ],
       "reflected": [
-        "mapPaginationElementData",
-        "identityPaginationObject",
-        "composePaginationObjectMaps"
+        "mapPaginationObject",
+        "mapPaginationElement"
       ],
       "refinements": [
         "paginationMorphism",
-        "normalizationPaginationPreservesArrow",
+        "normalizationPaginationMorphism",
+        "mapPaginationElement",
+        "mapPaginationArrow",
         "identityPaginationPreservesArrow",
-        "composePaginationPreservesArrow"
+        "identityPaginationMorphism",
+        "composePaginationPreservesArrow",
+        "composePaginationMorphisms"
       ],
       "lean_target": "Datra.Executable.Pagination",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "refined_instances": [
+        "Category (Type) (PaginationMorphism)"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
@@ -14429,8 +15066,12 @@
         "atlasConfederationWitness",
         "atlasConfederationOwner",
         "atlasConfederationWitnessComponent",
+        "indexedAction",
+        "atlasConfederationHom",
+        "identityAtlasConfederationHom",
         "targetAtlasConfederationWitness",
-        "mapAtlasConfederationIndex"
+        "mapAtlasConfederationIndex",
+        "mapAtlasConfederationComponent"
       ],
       "types": [
         "AtlasConfederationObject",
@@ -14447,7 +15088,10 @@
       ],
       "predicates": [
         "SelectedPath",
-        "FamilyOwnedBy"
+        "FamilyOwnedBy",
+        "PacksFamilyAction",
+        "StoredFamilyIndex",
+        "StoredFamilyPath"
       ],
       "refinements": [
         "indexedFamily",
@@ -14458,6 +15102,9 @@
         "composeAtlasConfederationHoms",
         "targetAtlasConfederationWitness",
         "mapAtlasConfederationComponent"
+      ],
+      "opaque_reflected": [
+        "identityAtlasConfederationComponentHom"
       ]
     },
     {
@@ -14487,21 +15134,61 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
       "module": "AtlasConfederation.Internal",
-      "types": [],
-      "reflected": [],
-      "refinements": [
+      "types": [
+        "Occurrence"
+      ],
+      "reflected": [
+        "singletonTag",
+        "singletonPath",
         "singletonAtlasConfederationHom",
+        "injectLeft",
+        "injectRight",
+        "inclusionPath",
+        "leftInclusionPath",
+        "rightInclusionPath",
         "leftAtlasConfederationInclusion",
         "rightAtlasConfederationInclusion",
+        "occurrenceTag",
+        "indexedOccurrence",
+        "concreteTag",
+        "branchIndex",
+        "atTarget",
+        "branchPath",
+        "pairedIndex",
+        "pairedPath",
+        "mergeAtlasConfederationHoms"
+      ],
+      "refinements": [
+        "singletonPath",
+        "singletonAtlasConfederationHom",
+        "inclusionPath",
+        "leftInclusionPath",
+        "rightInclusionPath",
+        "leftAtlasConfederationInclusion",
+        "rightAtlasConfederationInclusion",
+        "indexedOccurrence",
+        "concreteTag",
+        "branchIndex",
+        "atTarget",
+        "branchPath",
+        "pairedPath",
         "mergeAtlasConfederationHoms"
       ],
       "lean_target": "Datra.Executable.AtlasConfederation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
         "FamilyPrimitive",
-        "FamilyBetween"
+        "FamilyActionAt",
+        "SingletonActionAt",
+        "MergedMember",
+        "LeftActionAt",
+        "RightActionAt",
+        "FamilyBetween",
+        "BranchTagIs",
+        "BranchPathIs",
+        "PairedActionAt"
       ],
       "refinement_aliases": [],
       "opaque_reflected": [
@@ -14785,7 +15472,10 @@
       "types": [],
       "reflected": [
         "atlasTransposalElementValid",
-        "atlasTransposalElementLT"
+        "atlasTransposalElementLT",
+        "atlasTransposalPagination",
+        "mapAtlasTransposalElement",
+        "mapAtlasTransposalArrow"
       ],
       "refinements": [
         "atlasTransposalElement",
@@ -14797,15 +15487,21 @@
         "atlasHomMiddleValid",
         "atlasHomNextSourceValid",
         "atlasTransposal",
+        "atlasTransposalPagination",
+        "mapAtlasTransposalElement",
+        "mapAtlasTransposalArrow",
         "mapAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.Atlas.Transposal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
+        "atlasHomPagination",
+        "mapAtlasHomElement",
+        "mapAtlasHomArrow",
         "mapAtlasTransposalData"
       ],
       "measures": []
@@ -14927,7 +15623,10 @@
         "orderedAtlasTransposalHom",
         "composeOrderedAtlasTransposals",
         "mapOrderedAtlasTransposalObject",
-        "orderedAtlasTransposalPreimage"
+        "orderedAtlasTransposalPreimage",
+        "orderedAtlasTransposalPagination",
+        "mapOrderedAtlasTransposalElement",
+        "mapOrderedAtlasTransposalArrow"
       ],
       "refinements": [
         "orderedAtlasTransposal",
@@ -14947,10 +15646,13 @@
         "orderedIdentityFirstRetains",
         "rawOrderedIdentityFirst",
         "orderedAtlasTransposalLeftInverse",
+        "orderedAtlasTransposalPagination",
+        "mapOrderedAtlasTransposalElement",
+        "mapOrderedAtlasTransposalArrow",
         "mapOrderedAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.Atlas.OrderedTransposal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
@@ -15270,6 +15972,7 @@
         "atlasMapHomUnderlying"
       ],
       "refinements": [
+        "atlasMapRegionValid",
         "atlasMapOwnerAgrees",
         "atlasMapCoverageAgrees",
         "mapCoverageOwnersAgree",
@@ -15284,17 +15987,24 @@
         "atlasMapHom",
         "identityAtlasMapHom",
         "composeAtlasMapHoms",
+        "materializeAtlasMapHom",
+        "atlasMapHomPagination",
+        "mapAtlasMapHomElement",
+        "mapAtlasMapHomArrow",
         "mapAtlasMapHomData"
       ],
       "lean_target": "Datra.Executable.AtlasMap",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
         "transportAtlasMapData",
-        "identityAtlasHom"
+        "identityAtlasHom",
+        "atlasHomPagination",
+        "mapAtlasHomElement",
+        "mapAtlasHomArrow"
       ],
       "measures": [
         "atlasMapOwner"
@@ -16473,7 +17183,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
       "module": "PageElements.TraceChain",
       "lean_target": "Datra.Executable.FolioData.traceChain",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "traceHead",
         "pageTraceContains",
@@ -16482,6 +17192,10 @@
         "previousLookup",
         "previousLookupValid",
         "tracePrecedes",
+        "prefixNextLookup",
+        "genuineNextLookup",
+        "paddedNextLookup",
+        "folioNextLookup",
         "pageTraceNext",
         "previousPageTrace"
       ],
@@ -16500,8 +17214,6 @@
         "pageTracePositionInjective",
         "pageTracePositionSurjective",
         "pageTraceChain",
-        "boundedFolioTraceLookup",
-        "pageTraceChainAtOrder",
         "previousTraceSuffix",
         "previousTraceCons",
         "genuineTraceNative",
@@ -17089,7 +17801,7 @@
         "normalizePageElement"
       ],
       "lean_target": "Datra.Executable.FolioData",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -17148,7 +17860,7 @@
         "pagination"
       ],
       "lean_target": "Datra.Executable.Pagination",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17182,7 +17894,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
       "module": "Dominion",
       "lean_target": "Datra.Executable.MembershipDominion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "lookupRank",
         "membershipDominion"
@@ -17456,7 +18168,7 @@
         "encodeDecode"
       ],
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -17556,7 +18268,7 @@
         "constructAtlas"
       ],
       "lean_target": "Datra.Executable.AtlasDataConstruction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17571,7 +18283,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Construction.hs",
       "module": "PageElements.Construction",
       "lean_target": "Datra.Executable.PageElementsConstruction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "PageElementsConstruction",
         "ConstructedPageElementsScope"
@@ -17750,7 +18462,7 @@
         "atlasMap"
       ],
       "lean_target": "Datra.Executable.AtlasMap",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17876,7 +18588,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs",
       "module": "ChainedDominionAtlas.Presentation",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "acceptsValue",
         "chainedDominionAccepts"
@@ -17915,7 +18627,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Owner.hs",
       "module": "ChainedDominionAtlas.Owner",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "chainedDominionFirst",
         "chainedDominionChain",
@@ -17955,7 +18667,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Canonical.hs",
       "module": "ChainedDominionAtlas.Canonical",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "canonicalChainedFirst",
         "canonicalChainedChain",
@@ -17995,7 +18707,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coverage.hs",
       "module": "ChainedDominionAtlas.Coverage",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
       "opaque_reflected": [],
       "types": [],
@@ -18015,7 +18727,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs",
       "module": "ChainedDominionAtlas.Coalition",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "chainedCoalitionValue",
         "chainedViewValue",
@@ -18577,7 +19289,7 @@
         "mapAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.TransposalPath",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
@@ -18762,7 +19474,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs",
       "module": "OrderedAtlasTransposal",
       "lean_target": "Datra.Executable.Atlas.OrderedTransposal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "reflected": [],
       "refinements": [
@@ -18785,7 +19497,7 @@
         "atlasMorphism"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -18835,7 +19547,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism.hs",
       "module": "Atlas.Morphism",
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -18917,7 +19629,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
       "module": "Atlas.Morphism.Index",
       "lean_target": "Datra.Executable.PrimitiveAtlasMorphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "AtlasMorphismActionIdentity"
       ],
@@ -19878,7 +20590,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs",
       "module": "Atlas.Materialization.Index",
       "lean_target": "Datra.Executable.Atlas.Hom",
-      "coverage": "partial",
+      "coverage": "aligned",
       "variances": [],
       "types": [
         "MaterializedMorphismIdentity"
@@ -21549,14 +22261,19 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Internal.hs",
       "module": "Consolidation.Internal",
       "lean_target": "Datra.Executable.Consolidation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
       "refinements": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "refined_instances": [
+        "Category (Type) (Consolidation)",
+        "Category (Type) (Coconsolidation)",
+        "Category (Type) (ConsolidationTransport)"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Coverage.hs",
@@ -22247,5 +22964,198 @@
       ]
     }
   ],
-  "trust_boundary": []
+  "trust_boundary": [],
+  "axiom_audit": {
+    "modules": [
+      "Atlas.Construction",
+      "Atlas.Internal",
+      "Atlas.Materialization",
+      "Atlas.Morphism",
+      "AtlasConfederation",
+      "AtlasCoveredPageElement",
+      "AtlasExtent",
+      "AtlasInclusionTrace",
+      "AtlasMap",
+      "AtlasMerge.Action",
+      "AtlasMerge.Component",
+      "AtlasMerge.Data",
+      "AtlasMerge.Inclusion",
+      "AtlasMerge.InclusionAction",
+      "AtlasMerge.Internal",
+      "AtlasMerge.Morphism",
+      "AtlasMerge.Naturality",
+      "AtlasMerge.Order",
+      "AtlasMerge.Page",
+      "AtlasMerge.Preimage",
+      "AtlasMerge.Primitive",
+      "AtlasMerge.Resolution",
+      "AtlasMerge.Source",
+      "AtlasOrderedInclusion",
+      "AtlasSequence",
+      "AtlasTransposal",
+      "ChainedDominionAtlas",
+      "Charter.Map.Ordered",
+      "Charter.Map.Preimage",
+      "Charter.Map.Witness",
+      "Charter.Unit.Ordered",
+      "Consolidation.Core",
+      "DataTransformation",
+      "DatraOrdinal.Addition",
+      "DatraOrdinal.Internal",
+      "DatraOrdinal.Interval",
+      "DatraOrdinal.Laws",
+      "Dominion",
+      "Folio.Internal",
+      "Folio.Presentation",
+      "NaturalEncoding",
+      "OrderedAtlasTransposal",
+      "PageElements",
+      "Pagination",
+      "RankedDominionAtlas"
+    ],
+    "declarations": [
+      "Datra.Executable.Atlas.Hom.materialize_forIndices",
+      "Datra.Executable.Atlas.Morphism.owners_do_not_determine_syntax",
+      "Datra.Executable.Atlas.Morphism.transport_retains",
+      "Datra.Executable.Atlas.NativeTransposal.pagination_order",
+      "Datra.Executable.Atlas.OwnedTransposalElement.indexed_elementAt",
+      "Datra.Executable.Atlas.OwnedTransposalElement.indexed_present",
+      "Datra.Executable.Atlas.OwnedTransposalElement.indexed_raw",
+      "Datra.Executable.Atlas.RawObject.evaluated_finite",
+      "Datra.Executable.Atlas.RawObject.evaluated_identity",
+      "Datra.Executable.Atlas.RawObject.evaluated_primitive",
+      "Datra.Executable.Atlas.RawObject.evaluated_tall",
+      "Datra.Executable.Atlas.RawObject.materializeAt_retains",
+      "Datra.Executable.Atlas.RawObject.materialize_symbolic",
+      "Datra.Executable.Atlas.RawObject.pagination_arrow",
+      "Datra.Executable.Atlas.RawObject.pagination_restricts",
+      "Datra.Executable.Atlas.RawObject.primitive_fields",
+      "Datra.Executable.Atlas.RawObject.spine_composite",
+      "Datra.Executable.Atlas.RawObject.symbolic_compose",
+      "Datra.Executable.Atlas.RawObject.symbolic_owning",
+      "Datra.Executable.Atlas.applyRawInsertion",
+      "Datra.Executable.Atlas.rawPreimage_iff",
+      "Datra.Executable.AtlasConfederation.ComponentPath.between_compose",
+      "Datra.Executable.AtlasConfederation.NativeHom.endpoints_empty",
+      "Datra.Executable.AtlasConfederation.NativeHom.interpret_comp",
+      "Datra.Executable.AtlasConfederation.NativeHom.interpret_path_compose",
+      "Datra.Executable.AtlasConfederation.NativeHom.path_endpoints",
+      "Datra.Executable.AtlasConfederation.NativeHom.project_compose",
+      "Datra.Executable.AtlasConfederation.Realization.binary",
+      "Datra.Executable.AtlasConfederation.Realization.forgetIso",
+      "Datra.Executable.AtlasConfederation.Realization.interpret",
+      "Datra.Executable.AtlasConfederation.Realization.lookup_selected",
+      "Datra.Executable.AtlasConfederation.Realization.pageCount",
+      "Datra.Executable.AtlasConfederation.Realization.selected",
+      "Datra.Executable.AtlasConfederation.Realization.tags",
+      "Datra.Executable.AtlasConfederation.Tagged.family_empty",
+      "Datra.Executable.AtlasConfederation.Tagged.family_singleton",
+      "Datra.Executable.AtlasConfederation.Tagged.family_unrank",
+      "Datra.Executable.AtlasConfederation.evaluate_compose",
+      "Datra.Executable.AtlasConfederation.primitiveCount_compose",
+      "Datra.Executable.AtlasConstruction.constructAtlas_eq",
+      "Datra.Executable.AtlasDataConstruction.ofPresentations_construct",
+      "Datra.Executable.AtlasMap.Hom.pagination_comp",
+      "Datra.Executable.AtlasMap.homEquiv",
+      "Datra.Executable.AtlasMerge.allocatedComponent_retains",
+      "Datra.Executable.AtlasMerge.allocatedDepth",
+      "Datra.Executable.AtlasMerge.leftElement_resolves",
+      "Datra.Executable.AtlasMerge.leftMergeObject_indexed",
+      "Datra.Executable.AtlasMerge.leftMergeObject_valid",
+      "Datra.Executable.AtlasMerge.nativeLeftOrdered_preimage",
+      "Datra.Executable.AtlasMerge.nativeRightOrdered_preimage",
+      "Datra.Executable.AtlasMerge.orderedInclusion",
+      "Datra.Executable.AtlasMerge.rawObject_indexed",
+      "Datra.Executable.AtlasMerge.rawObject_valid",
+      "Datra.Executable.AtlasMerge.rightElement_resolves",
+      "Datra.Executable.AtlasMerge.rightMergeObject_indexed",
+      "Datra.Executable.AtlasMerge.rightMergeObject_valid",
+      "Datra.Executable.AtlasOrderedInclusion.indexOrderedInclusion_retains",
+      "Datra.Executable.AtlasOrderedInclusion.traceRepresentative",
+      "Datra.Executable.AtlasSequence.allocatedComponent",
+      "Datra.Executable.AtlasSequence.allocatedComponent_retains",
+      "Datra.Executable.AtlasSequence.memberImage_source",
+      "Datra.Executable.AtlasSequence.memberObjectInverse_agrees",
+      "Datra.Executable.AtlasSequence.memberObjectInverse_valid",
+      "Datra.Executable.AtlasSequence.memberObjectPreimage_interval",
+      "Datra.Executable.AtlasSequence.memberPositionPreimage_eq",
+      "Datra.Executable.AtlasSequence.memberPositionPreimage_iff",
+      "Datra.Executable.AtlasSequence.memberTrace_eq",
+      "Datra.Executable.AtlasSequence.nativeOrderedMember_preimage",
+      "Datra.Executable.AtlasSequence.ownedMemberForward_raw",
+      "Datra.Executable.AtlasSequence.rawAcceptedCell_iff",
+      "Datra.Executable.AtlasSequence.rawIndexedEquiv",
+      "Datra.Executable.AtlasSequence.rawIndexed_map",
+      "Datra.Executable.AtlasSequence.rawIndexed_preimage",
+      "Datra.Executable.AtlasSequence.rawIndexed_rank",
+      "Datra.Executable.AtlasSequence.rawIndexed_unrank",
+      "Datra.Executable.AtlasSequence.rawMemberObject_indexed",
+      "Datra.Executable.AtlasSequence.rawMemberObject_valid",
+      "Datra.Executable.AtlasSequence.rawMemberOrder",
+      "Datra.Executable.ChainedDominionAtlas.OwnsChainedAllocation.of_action",
+      "Datra.Executable.ChainedDominionAtlas.chainedCoalitionInsertion_reindex",
+      "Datra.Executable.ChainedDominionAtlas.chainedDominionAtlasMap_retains",
+      "Datra.Executable.ChainedDominionAtlas.chainedTraversal_component",
+      "Datra.Executable.ChainedDominionAtlas.chainedTraversal_interpretation",
+      "Datra.Executable.ChainedDominionAtlas.domIncToCoa_chained",
+      "Datra.Executable.ChainedDominionAtlas.rawCoalitionInsertion_canonical",
+      "Datra.Executable.ChainedDominionAtlas.rawCoalitionInsertion_valid",
+      "Datra.Executable.ChainedDominionAtlas.rawCoalition_reconstruct",
+      "Datra.Executable.ChainedDominionAtlas.traversalInput",
+      "Datra.Executable.Coconsolidation.comp_assoc",
+      "Datra.Executable.Coconsolidation.comp_identity",
+      "Datra.Executable.Coconsolidation.identity_comp",
+      "Datra.Executable.Coconsolidation.identity_interpretation",
+      "Datra.Executable.Consolidation.identity_interpretation",
+      "Datra.Executable.Consolidation.transport_does_not_determine_preimage",
+      "Datra.Executable.ConsolidationTransport.comp_assoc",
+      "Datra.Executable.ConsolidationTransport.comp_identity",
+      "Datra.Executable.ConsolidationTransport.identity_comp",
+      "Datra.Executable.DataTransformationHom.materialized",
+      "Datra.Executable.DataTransformationHom.path",
+      "Datra.Executable.DataTransformationHom.restrict",
+      "Datra.Executable.DomanialInclusion.Native.PublicInsertion.ofOrigin",
+      "Datra.Executable.Dominion.lookupRank_semantics",
+      "Datra.Executable.MembershipDominion.unrank_accepted",
+      "Datra.Executable.Ordinal.coefficientTuple_encode",
+      "Datra.Executable.Ordinal.encode_coefficientTuple",
+      "Datra.Executable.Ordinal.intervalPreimage_eq",
+      "Datra.Executable.Ordinal.intervalPreimage_iff",
+      "Datra.Executable.Ordinal.ordinal_add_lift",
+      "Datra.Executable.Ordinal.pairNatural_injective",
+      "Datra.Executable.Ordinal.unpairNaturalGo_bounds",
+      "Datra.Executable.Ordinal.unpairNatural_second_le",
+      "Datra.Executable.PageElement.withArrow_repack",
+      "Datra.Executable.Pagination.Descends.comp",
+      "Datra.Executable.Pagination.Restricts.arrow",
+      "Datra.Executable.Pagination.Restricts.comp",
+      "Datra.Executable.Pagination.Restricts.finite_obj",
+      "Datra.Executable.Pagination.coherence_restricts",
+      "Datra.Executable.Pagination.descends_coherence",
+      "Datra.Executable.Pagination.descends_identity",
+      "Datra.Executable.Pagination.descends_iff",
+      "Datra.Executable.Pagination.finite_coherence",
+      "Datra.Executable.Pagination.finite_comp",
+      "Datra.Executable.Pagination.finite_identity",
+      "Datra.Executable.Pagination.fromPageElements_folio",
+      "Datra.Executable.Pagination.restricts_identity",
+      "Datra.Executable.Pagination.tall_coherence",
+      "Datra.Executable.Pagination.tall_comp",
+      "Datra.Executable.Pagination.tall_identity",
+      "Datra.Executable.Pagination.traceLimit_eq",
+      "Datra.Executable.Pagination.unpack_arrow",
+      "Datra.Executable.PrimitiveAtlasMorphism.OwnedAtlasInsertion.accepted_preimage",
+      "Datra.Executable.PrimitiveAtlasMorphism.applyOwnedInsertion_accepted",
+      "Datra.Executable.RankedDominionAtlas.domIncToCoa_ranked",
+      "Datra.Executable.RankedDominionAtlas.rankedTraversal_component",
+      "Datra.Executable.RankedDominionAtlas.rankedTraversal_interpretation",
+      "Datra.Executable.RankedDominionAtlas.rawCoalitionInsertion",
+      "Datra.Executable.RankedDominionAtlas.rawCoalitionInsertion_canonical",
+      "Datra.Executable.RankedDominionAtlas.traversalInput",
+      "Datra.Semantics.coalization_idempotent",
+      "Datra.Semantics.coalization_obj",
+      "Datra.Semantics.coalization_oneSlot",
+      "Datra.Semantics.dominionUnit_isIso"
+    ]
+  }
 }

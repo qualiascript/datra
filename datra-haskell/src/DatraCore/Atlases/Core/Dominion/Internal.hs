@@ -65,6 +65,10 @@ newtype CountableSet a = CountableSet
   { elementAt :: Natural -> Maybe a
   }
 
+-- | Keep the raw decoder, including successful results outside the rank image.
+-- ALIGN: DOMINION-EMBED-DECODER.
+{-@ reflect elementAt @-}
+{-@ reflect embed @-}
 embed :: Dominion a -> CountableSet a
 embed valueDominion =
   CountableSet

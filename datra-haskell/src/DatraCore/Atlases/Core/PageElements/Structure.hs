@@ -18,6 +18,7 @@ module PageElements.Structure
   , somePageElementPage
   , somePageElementPosition
   , somePageElementTrace
+  , somePageElementCell
   , pageElementPrecedes
   , somePageElementPrecedes
   , somePageElementPrecedesReflexive
@@ -29,6 +30,8 @@ module PageElements.Structure
   , pageElementTransportedTransitive
   , pageElementArrow
   , somePageElementArrow
+  , somePageElementArrowSource
+  , somePageElementArrowTarget
   , withPageElementArrow
   , identityPageElementArrow
   , composePageElementArrows
@@ -131,6 +134,10 @@ somePageElementPosition (SomePageElement element) = pageElementPosition element
 somePageElementTrace :: SomePageElement scope -> [Ordinal]
 somePageElementTrace (SomePageElement element) = pageElementTrace element
 
+{-@ reflect somePageElementCell @-}
+somePageElementCell :: SomePageElement scope -> PageElementCell
+somePageElementCell (SomePageElement source) = pageElementCell source
+
 -- ALIGN: PE-TRACE-START.
 {-@ reflect traceStartsWith @-}
 traceStartsWith :: Ordinal -> [Ordinal] -> Bool
@@ -192,6 +199,9 @@ pageElementArrowPosition arrow =
 
 -- | Construct a page element from its current position followed by its
 -- transported positions on every preceding page.
+-- ALIGN: PE-RAW-CELL.
+-- ALIGN: PE-RAW-RECONSTRUCT.
+-- ALIGN: PE-SCALAR-EQUALITY.
 {-@ reflect pageElementAt @-}
 {-@
 pageElementAt
@@ -200,7 +210,10 @@ pageElementAt
   -> cell:PageElementCell
   -> { elementValue:PageElement scope object |
        pageElementPage elementValue == page
-       && pageElementPosition elementValue == pageElementCellPosition cell }
+       && pageElementPosition elementValue == pageElementCellPosition cell
+       && traceStartsWith (pageElementCellPosition cell) (pageElementTrace elementValue)
+       && traceTail (pageElementTrace elementValue) == earlierPositions
+       && pageElementCell elementValue == cell }
 @-}
 -- ALIGN: PE-ELEMENTS-EQUIVALENCE.
 pageElementAt
@@ -461,12 +474,15 @@ clampPagePreservesPrecedes finalPage sourcePage targetPage
 -- | Collapse a page-element occurrence to the coherent representative whose
 -- page is at most the final genuine page.  Traces keep only the suffix from
 -- that page back to the origin.
+-- ALIGN: PE-RAW-NORMALIZE-FIELDS.
 {-@ reflect normalizePageElementAt @-}
 {-@ normalizePageElementAt :: finalPage:Natural -> traceLimit:Int
       -> value:PageElement scope object
       -> {result:PageElement scope object | pageElementPage result <= finalPage
            && pageElementPage result == clampPage (pageElementPage value) finalPage
-           && pageElementPosition result == pageElementPosition value} @-}
+           && pageElementPosition result == pageElementPosition value
+           && pageElementTrace result == trimTrace traceLimit (pageElementTrace value)
+           && pageElementCell result == pageElementCell value} @-}
 -- ALIGN: PE-NORMALIZE-REPRESENTATION.
 normalizePageElementAt
   :: Natural
@@ -482,7 +498,14 @@ normalizePageElementAt finalPage traceLimit value =
     }
 
 -- | Normalize an existential page element without exposing its object token.
+-- ALIGN: PE-HIDDEN-CELL.
 {-@ reflect normalizeSomePageElementAt @-}
+{-@ normalizeSomePageElementAt :: finalPage:Natural -> traceLimit:Int -> x:SomePageElement scope
+      -> {result:SomePageElement scope |
+           somePageElementPage result == clampPage (somePageElementPage x) finalPage
+           && somePageElementPosition result == somePageElementPosition x
+           && somePageElementTrace result == trimTrace traceLimit (somePageElementTrace x)
+           && somePageElementCell result == somePageElementCell x} @-}
 normalizeSomePageElementAt
   :: Natural
   -> Int
@@ -767,6 +790,14 @@ pageElementArrow
   -> PageElementArrow scope source target
 pageElementArrow = PageElementArrow
 
+{-@ reflect somePageElementArrowSource @-}
+somePageElementArrowSource :: SomePageElementArrow scope -> SomePageElement scope
+somePageElementArrowSource (SomePageElementArrow arrow) = somePageElement (arrowSource arrow)
+
+{-@ reflect somePageElementArrowTarget @-}
+somePageElementArrowTarget :: SomePageElementArrow scope -> SomePageElement scope
+somePageElementArrowTarget (SomePageElementArrow arrow) = somePageElement (arrowTarget arrow)
+
 -- | Package the unique arrow between existential page elements once its two
 -- defining conditions have been established.
 {-@
@@ -775,8 +806,11 @@ somePageElementArrow
   -> targetValue:{SomePageElement scope |
        somePageElementPrecedes sourceValue targetValue
        && somePageElementTransported sourceValue targetValue}
-  -> SomePageElementArrow scope
+  -> {result:SomePageElementArrow scope |
+       somePageElementArrowSource result == sourceValue
+       && somePageElementArrowTarget result == targetValue}
 @-}
+-- ALIGN: PE-HIDDEN-ENDPOINTS.
 somePageElementArrow
   :: SomePageElement scope
   -> SomePageElement scope
@@ -786,7 +820,14 @@ somePageElementArrow
   (SomePageElement target) =
     SomePageElementArrow (pageElementArrow source target)
 
--- | Eliminate the hidden endpoint identities of an existential arrow.
+-- | Eliminate the hidden identities with both complete endpoints.
+{-@ withPageElementArrow :: packed:SomePageElementArrow scope
+      -> (forall source target. {arrow:PageElementArrow scope source target |
+            somePageElement (arrowSource arrow) == somePageElementArrowSource packed
+            && somePageElement (arrowTarget arrow) == somePageElementArrowTarget packed}
+          -> result)
+      -> result @-}
+-- ALIGN: PE-HIDDEN-ELIMINATE.
 withPageElementArrow
   :: SomePageElementArrow scope
   -> (forall source target.

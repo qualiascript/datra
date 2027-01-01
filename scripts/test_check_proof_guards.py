@@ -534,6 +534,444 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_atlas_evaluation_checks_both_routes_and_actual_owners(self):
+        source = guards.ATLAS_EVALUATION_PUBLIC_SOURCE
+        cases = guards.ATLAS_EVALUATION_PUBLIC_GUARDS
+        self.assertIn("import Atlas\n", source)
+        self.assertNotIn(".Internal", source)
+        for label, method in (
+            ("raw callback", "atlasMorphismPagination"),
+            ("raw element", "mapAtlasMorphismElement"),
+            ("raw source", "mapAtlasMorphismArrow"),
+            ("materialized pagination", "atlasHomPagination"),
+            ("materialized element", "mapAtlasHomElement"),
+            ("materialized arrow", "mapAtlasHomArrow"),
+        ):
+            self.assertIn("proofGuard = " + method, cases["Atlas evaluation " + label])
+        invalid = cases["Atlas evaluation requires actual ownership"]
+        self.assertNotIn("SymbolicHomOwned", invalid)
+        self.assertIn("morphismSourceOwner (materializeAtlasHom witness hom) == atlasWitnessOwner witness", invalid)
+        self.assertIn("MorphismCompatible (materializeAtlasHom witness hom)", invalid)
+        for route in ("raw", "materialized", "symbolic"):
+            first = cases[f"Atlas evaluation {route} source"]
+            second = cases[f"Atlas evaluation {route} target"]
+            self.assertIn("somePageElementArrowSource result /=", first)
+            self.assertIn("somePageElementArrowTarget result ==", first)
+            self.assertIn("somePageElementArrowTarget result /=", second)
+            self.assertIn("somePageElementArrowSource result ==", second)
+        symbolic = cases["Atlas evaluation symbolic source"]
+        self.assertEqual(symbolic.count("materializeAtlasHomObjects witness hom"), 2)
+        self.assertIn("mapAtlasHomArrow witness hom edge", symbolic)
+        self.assertIn("result /= normalizeSomeAtlasElement owner source",
+                      cases["Atlas evaluation identity normalizes"])
+
+    def test_pagination_requires_both_arrow_laws_through_the_public_api(self):
+        source = guards.PAGINATION_PUBLIC_SOURCE
+        cases = guards.PAGINATION_PUBLIC_GUARDS
+        self.assertIn("import Pagination\n", source)
+        self.assertNotIn(".Internal", source)
+        for label, removed, retained in (
+            ("precedence", "somePageElementPrecedes", "somePageElementTransported"),
+            ("transport", "somePageElementTransported", "somePageElementPrecedes"),
+        ):
+            case = cases["pagination constructor requires " + label]
+            self.assertIn("proofGuard = paginationMorphism", case)
+            self.assertIn(removed + " sourceValue targetValue", case)
+            self.assertIn(retained + " sourceValue targetValue", case)
+            result = case.split("proof:() |")[1]
+            self.assertNotIn(removed, result)
+            self.assertIn(retained, result)
+            self.assertIn("mapPaginationObject result == mapObject", result)
+
+    def test_pagination_checks_categorical_order_and_separate_endpoints(self):
+        cases = guards.PAGINATION_PUBLIC_GUARDS
+        self.assertIn("proofGuard = Category.id", cases["pagination category identity action"])
+        self.assertIn("proofGuard = (Category..)", cases["pagination category composition action"])
+        sequential = cases["pagination category pointwise composition"]
+        self.assertIn("result /= mapPaginationObject second (mapPaginationObject first x)", sequential)
+        self.assertIn("mapPaginationObject (second Category.. first) x", sequential)
+        for label, changed, fixed in (("source", "Source", "Target"), ("target", "Target", "Source")):
+            case = cases["pagination coherence " + label]
+            self.assertIn("somePageElementArrow" + changed + " result /=", case)
+            self.assertIn("somePageElementArrow" + fixed + " result ==", case)
+            self.assertIn("normalizePaginationArrow value edge", case)
+            self.assertIn("withPageElementArrow (mapPaginationArrow morphism edge)",
+                          cases["pagination unpacked " + label])
+        twice = cases["pagination applying coherence twice"]
+        self.assertIn("observedCoherentObject value (normalizePaginationElement value x)", twice)
+        self.assertIn("result /= somePageElement (normalizePaginationElement value x)", twice)
+
+    def test_atlas_map_checks_the_full_inclusion_and_projections(self):
+        cases = guards.ATLAS_MAP_PUBLIC_GUARDS
+        source = guards.ATLAS_MAP_PUBLIC_SOURCE
+        self.assertIn("import AtlasMap\n", source)
+        self.assertNotIn(".Internal", source)
+        self.assertIn("atlasMapInclusionHom atlasMapInclusionFunctor", source)
+        self.assertIn("atlasMapInclusionObject atlasMapInclusionFunctor", source)
+        for label, method in (
+            ("materializes the included arrow", "materializeAtlasHom"),
+            ("projects the included pagination", "atlasHomPagination"),
+            ("projects the entire padded cell", "mapAtlasHomElement"),
+            ("projects the entire page arrow", "mapAtlasHomArrow"),
+        ):
+            self.assertIn(f"result /= {method} (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)",
+                          cases["Atlas map Hom " + label])
+        image = cases["Atlas map Hom data retains the complete image"]
+        self.assertIn("image /= mapAtlasHomData", image)
+        self.assertIn("materializedImageSource image == occurrence", image)
+        self.assertIn("materializedImageTargetOwner image == homTargetOwner", image)
+        invalid = cases["Atlas map Hom data requires a valid occurrence"]
+        self.assertNotIn("atlasWitnessElementValid", invalid)
+        self.assertIn("SymbolicHomOwned", invalid)
+        self.assertIn("proofGuard = mapAtlasMapHomData", invalid)
+        self.assertIn("proofGuard = atlasMapCoversDatum", cases["Atlas map coverage requires a valid cell"])
+
+    def test_materialization_checks_join_and_object_function_through_the_public_imports(self):
+        source = guards.MATERIALIZATION_PUBLIC_SOURCE
+        cases = guards.MATERIALIZATION_PUBLIC_GUARDS
+        self.assertIn("import Atlas.Materialization\n", source)
+        self.assertNotIn(".Internal", source)
+        self.assertNotIn("import AtlasTransposal", source)
+        self.assertIn("mapAtlasMorphismObject result /= mapAtlasMorphismActionElement action",
+                      cases["materialization primitive object function"])
+        join = cases["materialization composition checks join"]
+        self.assertIn("MorphismCompatible first", join)
+        self.assertIn("MorphismCompatible second", join)
+        self.assertNotIn("morphismTargetOwner first == morphismSourceOwner second", join)
+        for name in ("observedSymbolic", "observedMaterialized"):
+            self.assertIn(name + " preserves sequential execution", cases)
+            self.assertNotIn(name + " preserves sequential execution", guards.EXECUTION_AGREEMENT_PUBLIC_GUARDS)
+            for premise in ("SymbolicHomOwned witness first", "SymbolicHomOwned (targetAtlasWitness witness first) second"):
+                self.assertNotIn(premise, cases[name + " requires " + premise])
+
+    def test_composite_client_checks_naturality_premises_on_the_public_operation(self):
+        cases = guards.COMPOSITE_ACTION_PUBLIC_GUARDS
+        for endpoint, other in (("source", "target"), ("target", "source")):
+            guard = cases[f"composite naturality requires the owning {endpoint} endpoint"]
+            self.assertIn("proofGuard = composeAtlasMorphismNaturality", guard)
+            premise = "PublicNaturalityCellValid (atlasMorphismSource first) (arrow{} arrow)"
+            self.assertNotIn(premise.format(endpoint.title()), guard)
+            self.assertIn(premise.format(other.title()), guard)
+        self.assertIn("result /= preimage (composeInsertions", cases["composite component retains the chosen inverse"])
+
+    def test_morphism_client_checks_the_owned_mapping_in_both_directions(self):
+        source = guards.PRIMITIVE_MORPHISM_PUBLIC_SOURCE
+        cases = guards.PRIMITIVE_MORPHISM_PUBLIC_GUARDS
+        self.assertIn("import Atlas.Morphism\n", source)
+        self.assertNotIn("LiquidInternal", source)
+        self.assertIn("ownedInsertionMapping packet /= mapping", cases["owned insertion complete mapping"])
+        self.assertIn("mapped /= applyInsertion (ownedInsertionMapping packet) datum",
+                      cases["owned insertion application uses stored map"])
+        self.assertIn("result /= preimage (ownedInsertionMapping packet) datum",
+                      cases["owned insertion inverse uses stored preimage"])
+        self.assertIn("result /= Just datum", cases["owned insertion left inverse"])
+        self.assertIn("proofGuard = atlasMorphismActionNaturality",
+                      cases["primitive morphism naturality requires accepted source data"])
+
+    def test_page_public_client_checks_cells_and_final_index_requirements(self):
+        source = guards.PAGE_PUBLIC_SOURCE
+        cases = guards.PAGE_PUBLIC_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertIn("import PageElements\n", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 7])
+        self.assertIn("result /= see (Trace.pageElementCell x)", cases["page public arbitrary value observer"])
+        self.assertIn("normalizePageElement category x) /=", cases["page public idempotence"])
+        no_page = cases["final region indexing requires a final-page occurrence"]
+        no_trace = cases["page public final index requires a valid trace"]
+        self.assertIn("pageElementTraceValid category occurrence", no_page)
+        self.assertNotIn("Trace.pageElementPage occurrence", no_page)
+        self.assertIn("Trace.pageElementPage occurrence", no_trace)
+        self.assertNotIn("pageElementTraceValid category occurrence", no_trace)
+        for snippet in (no_page, no_trace):
+            self.assertIn("proofGuard = finalPageElementIndex", snippet)
+            self.assertIn("result == chainIndex", snippet)
+
+    def test_page_structure_checks_preserve_cells_and_both_hidden_endpoints(self):
+        source = guards.PAGE_STRUCTURE_PUBLIC_SOURCE
+        cases = guards.PAGE_STRUCTURE_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 8])
+        self.assertIn("result /= see (pageElementCell x)", cases["page structure arbitrary cell observer"])
+        self.assertIn("somePageElementCell result /= somePageElementCell x",
+                      cases["page structure hidden normalized cell"])
+        for end in ("source", "target"):
+            self.assertIn(f"{end} /= somePageElementArrow{end.title()} packed",
+                          cases[f"page structure unpacked {end}"])
+            self.assertIn(f"arrow position requires the {end} trace shape", cases)
+
+    def test_native_trace_guards_cover_both_lookup_paths_and_the_chosen_inverse(self):
+        source = guards.PAGE_TRACE_PUBLIC_SOURCE
+        cases = guards.PAGE_TRACE_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16])
+        self.assertIn("import PageElements.TraceChain", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("chainLookup (pageTraceChain pages page) position",
+                      cases["trace public chain lookup at position"])
+        self.assertIn("result /= folioTraceLookup pages page position", cases["trace public native lookup"])
+        self.assertIn("chainLookup result /= pageTraceLookup pages page",
+                      cases["trace public chain lookup function"])
+        self.assertIn("orderedPreimage result /= pageTraceNext pages page", cases["trace public preimage"])
+        self.assertIn("orderedApply result /= previousPageTrace pages page", cases["trace public forward"])
+        self.assertIn("native trace chains cannot widen their accepted carrier", cases)
+
+    def test_folio_construction_and_lookup_guards_batch_through_public_modules(self):
+        raw = guards.FOLIO_PRESENTATION_PUBLIC_GUARDS
+        public = guards.FOLIO_PUBLIC_GUARDS
+        for source, cases, sizes in (
+                (guards.FOLIO_PRESENTATION_PUBLIC_SOURCE, raw, [16, 5]),
+                (guards.FOLIO_PUBLIC_SOURCE, public, [16, 9])):
+            baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+            self.assertNotIn(".Internal", baseline.source)
+            self.assertEqual([len(batch.spans) for batch in batches], sizes)
+            self.assertTrue(all(batch.public_batch for batch in batches))
+        self.assertIn("OriginFolio 0", raw["folio origins reject a zero cached length"])
+        self.assertIn("SnocPage (FolioStep (folioLengthData pages) pages transition)",
+                      raw["folio append rejects an unchanged cached length"])
+        self.assertIn("unop (folioOriginToFinal result) /=", public["folio public append composite"])
+        self.assertIn("consolidationPreimage (unop (composeFolioMaps g f))",
+                      raw["folio presentation composed preimage"])
+        for end in ("source", "target"):
+            wrong = public[f"folio public {end} uses the reverse arrow"]
+            self.assertIn(f"pageOrder{end.title()} order", wrong)
+            self.assertIn(f"ordered{end.title()} mapping", wrong)
+
+    def test_consolidation_category_guards_use_the_public_instances(self):
+        source = guards.CONSOLIDATION_CATEGORY_PUBLIC_SOURCE
+        cases = guards.CONSOLIDATION_CATEGORY_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 6)
+        self.assertIn("import Consolidation\n", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        for kind in ("ordinary", "opposite", "carrier"):
+            identity = cases[f"consolidation category {kind} identity"]
+            compose = cases[f"consolidation category {kind} compose"]
+            self.assertIn("proofGuard = Category.id", identity)
+            self.assertIn("proofGuard = (Category..)", compose)
+            self.assertIn("/=", identity)
+            self.assertIn("/=", compose)
+
+        modules = {"Consolidation": (None, "", []), "Consolidation.Core": (None, "", [])}
+        with patch.object(liquid, "checked_interfaces", return_value={"Consolidation": "checked"}):
+            self.assertIsNotNone(guards.guard_context(source, None, [], {}, modules))
+
+    def test_consolidation_public_guards_retain_both_functions_and_opposite_order(self):
+        source = guards.CONSOLIDATION_PUBLIC_SOURCE
+        cases = guards.CONSOLIDATION_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertIn("import Consolidation.Core", baseline.source)
+        self.assertNotIn("Consolidation.Internal", baseline.source)
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16])
+        forward = cases["consolidation checks the composite map function"]
+        section = cases["consolidation checks the composite preimage function"]
+        self.assertIn("applyConsolidation out /= composeFunctions (applyConsolidation g) (applyConsolidation f)", forward)
+        self.assertIn("consolidationPreimage out == composeFunctions", forward)
+        self.assertIn("applyConsolidation out == composeFunctions", section)
+        self.assertIn("consolidationPreimage out /= composeFunctions (consolidationPreimage f) (consolidationPreimage g)", section)
+        opposite = cases["consolidation checks the opposite preimage"]
+        self.assertIn("result /= consolidationPreimage (unop g) (consolidationPreimage (unop f) y)", opposite)
+        self.assertIn("consolidationPreimage (unop (composeCoconsolidations g f)) y", opposite)
+        self.assertIn("restrictedConsolidation", cases["consolidation checks the accepted preimage"])
+        self.assertIn("consolidationPointSurjective", cases["consolidation checks the pointwise section"])
+
+    def test_ordinal_laws_guard_each_side_of_the_interval_and_lift(self):
+        source = guards.ORDINAL_LAWS_PUBLIC_SOURCE
+        cases = guards.ORDINAL_LAWS_PUBLIC_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 8])
+        self.assertNotIn("DatraOrdinal.Internal", baseline.source)
+        lower = "not (ordinalLT x prefix)"
+        upper = "ordinalLT x (addOrdinals prefix suffix)"
+        total = "total == addOrdinals x y"
+        width = "len (ordinalCoefficients total) == len (ordinalCoefficients x)"
+        for label, removed, kept in (
+            ("subtraction requires the lower bound", lower, upper),
+            ("subtraction requires the upper bound", upper, lower),
+            ("lifting requires the actual sum", total, width),
+            ("lifting requires the unchanged width", width, total),
+        ):
+            with self.subTest(label=label):
+                clause = cases["ordinal law " + label]
+                self.assertNotIn(removed, clause)
+                self.assertIn(kept, clause)
+        self.assertIn("addCoefficientsLift leading xs ys zs", baseline.source)
+        self.assertIn("ordinalLongNotBelowOmega (ordinalCoefficients x)", baseline.source)
+        self.assertIn("ordinalAtNaturalRank width code", baseline.source)
+
+    def test_ordinal_encoding_checks_each_inverse_through_the_public_api(self):
+        source = guards.ORDINAL_PUBLIC_SOURCE
+        cases = guards.ORDINAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), len(cases))
+        self.assertIn("import DatraOrdinal.Laws (ordinalDecodeEncode)", baseline.source)
+        self.assertNotIn("DatraOrdinal.Internal", baseline.source)
+        manifest = json.loads((guards.ROOT / "datra-lean/lean-correspondence.json").read_text())
+        implementations = {
+            entry["haskell_declaration"]: entry["lean_declaration"] for entry in manifest["theorems"]
+            if entry["haskell_file"].endswith("/NaturalEncoding.hs")
+        }
+        for label, proof, theorem in (
+            ("recovers both coordinates", "unpairPair", "unpairNatural_pair"),
+            ("recovers every pair code", "pairUnpair", "pair_unpairNatural"),
+            ("preserves the entire coefficient list", "decodeEncode", "decode_encode"),
+            ("recovers every list code", "encodeDecode", "encode_decode"),
+        ):
+            with self.subTest(proof=proof):
+                self.assertEqual(implementations[proof], theorem)
+                self.assertIn(f"proofGuard = {proof}", cases["ordinal public encoding " + label])
+        ordinal = cases["ordinal public encoding retains the ordinal"]
+        self.assertIn("ordinal (decodeNaturalList (encodeNaturalList (ordinalCoefficients value)))", ordinal)
+        self.assertIn("result /= value", ordinal)
+
+    def test_dominion_client_separates_the_raw_decoder_and_checked_lookup(self):
+        source = guards.DOMINION_PUBLIC_SOURCE
+        cases = guards.DOMINION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 13)
+        self.assertIn("import Dominion\n", baseline.source)
+        self.assertNotIn("Dominion.Internal", baseline.source)
+        enumeration = cases["Dominion enumeration retains every decoder result"]
+        self.assertIn("elementAt (embed owner) index", enumeration)
+        self.assertIn("result /= unrank owner index", enumeration)
+        self.assertNotIn("lookupRank", enumeration)
+        miss = cases["Dominion rank lookup preserves a missing candidate"]
+        self.assertIn("unrank owner index == Nothing", miss)
+        self.assertIn("result /= Nothing", miss)
+        reject = cases["Dominion rank lookup discards an off-image decoder result"]
+        self.assertIn("unrank owner index == Just value", reject)
+        self.assertIn("then Just value else Just value", reject)
+        self.assertIn("lookupRank owner index", reject)
+        self.assertIn("proofGuard = memberDominion", cases["existential Dominion packaging cannot discard membership"])
+
+    def test_chained_insertion_has_a_restricted_image_and_unrestricted_lookup(self):
+        source = guards.CHAINED_COALITION_PUBLIC_SOURCE
+        cases = guards.CHAINED_COALITION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 13)
+        self.assertIn("import ChainedDominionAtlas.Coalition", baseline.source)
+        forward = cases["chained coalition insertion retains its mapped value"]
+        self.assertIn("coalitionElementValid (chainedDominionAtlas owner) element", forward)
+        self.assertIn("coalitionElementSource element == originPageElement", forward)
+        self.assertIn("forward input", forward)
+        inverse = cases["chained coalition insertion preserves every supplied lookup"]
+        self.assertIn("result /= preimage insertion (chainedCoalitionValue element)", inverse)
+        self.assertIn("backward element", inverse)
+        self.assertNotIn("coalitionElementValid", inverse)
+        self.assertNotIn("originPageElement", inverse)
+
+    def test_chained_workers_check_the_complete_action_without_coalition_imports(self):
+        clients = (
+            (guards.CHAINED_PRESENTATION_PUBLIC_SOURCE, guards.CHAINED_PRESENTATION_PUBLIC_GUARDS, 20),
+            (guards.CHAINED_OWNER_PUBLIC_SOURCE, guards.CHAINED_OWNER_PUBLIC_GUARDS, 9),
+            (guards.CHAINED_CANONICAL_PUBLIC_SOURCE, guards.CHAINED_CANONICAL_PUBLIC_GUARDS, 5),
+            (guards.CHAINED_COVERAGE_PUBLIC_SOURCE, guards.CHAINED_COVERAGE_PUBLIC_GUARDS, 4),
+        )
+        for source, cases, size in clients:
+            baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 20))
+            self.assertEqual(len(batch.spans), size)
+            self.assertNotIn("ChainedDominionAtlas", liquid.source_imports(baseline.source))
+            self.assertNotIn(".Internal", baseline.source)
+        presentation = guards.CHAINED_PRESENTATION_PUBLIC_GUARDS
+        self.assertIn("result /= cellPreimage", presentation["chained presentation retains the selected partial inverse"])
+        self.assertIn("/= chainedDominionDataMap", presentation["chained assembly retains its arrow action"])
+        owner = guards.CHAINED_COVERAGE_PUBLIC_GUARDS["chained coverage map retains the exact source owner"]
+        self.assertIn("atlasWitnessOwner (atlasMapAtlas result) /= atlasOwner (chainedDominionAtlas retained)", owner)
+        self.assertIn("proofGuard = chainedDominionAtlasMap", owner)
+
+    def test_index_transport_requires_more_than_equal_owners(self):
+        source = guards.INDEXED_MATERIALIZATION_PUBLIC_SOURCE
+        cases = guards.INDEXED_MATERIALIZATION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 16)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("observedTransport = transportMaterializedMorphism", baseline.source)
+        self.assertIn("observedRaw = materializeAtlasObjectHom", baseline.source)
+        prefix = "indexed materialization "
+        owners = cases[prefix + "agreement cannot use only the owners"]
+        self.assertIn("morphismSourceOwner second == morphismSourceOwner first", owners)
+        self.assertIn("morphismTargetOwner second == morphismTargetOwner first", owners)
+        self.assertNotIn("materializedMorphismIdentity second", owners)
+        self.assertIn("proofGuard = materializedMorphismIdentityAgrees", owners)
+        compatible = cases[prefix + "ownership requires compatible arrows"]
+        witness = cases[prefix + "ownership requires the supplied witness"]
+        self.assertIn("atlasWitnessOwner witness", compatible)
+        self.assertNotIn("morphismOwnersCompatible raw", compatible)
+        self.assertNotIn("atlasWitnessOwner witness", witness)
+        self.assertIn("morphismOwnersCompatible raw", witness)
+
+    def test_public_recipe_guards_check_both_sides_of_the_construction(self):
+        source = guards.CONSTRUCTION_PUBLIC_SOURCE
+        cases = guards.CONSTRUCTION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 8))
+        self.assertEqual(len(batch.spans), 8)
+        self.assertIn("import PageElements.Construction", baseline.source)
+        self.assertIn("import Atlas.Construction", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("paginationFromPageElements (constructPageElements recipe)", baseline.source)
+        method = cases["stable construction method retains the original pagination"]
+        self.assertIn("atlasPresentationPagination presentation /= atlasPagination owner", method)
+        self.assertIn("proofGuard = atlasDataPresentation", method)
+        other = cases["stable construction retains the original pagination"]
+        self.assertIn("atlasPagination other /= atlasPagination owner", other)
+        self.assertIn("atlasPagination value == atlasPagination other", other)
+        for key in ("fixed Atlas", "stable"):
+            description = cases[f"{key} construction retains its complete presentation"]
+            self.assertIn("atlasDescription value /=", description)
+            self.assertIn("atlasPagination value ==", description)
+
+    def test_native_page_projections_and_data_images_share_one_public_client(self):
+        source = guards.NATIVE_DATA_IMAGE_EXACT_PUBLIC_SOURCE
+        cases = guards.NATIVE_DATA_IMAGE_EXACT_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 16)
+        for api in ("AtlasTransposal", "OrderedAtlasTransposal"):
+            self.assertIn("import " + api + "\n", baseline.source)
+            self.assertNotIn("import " + api + ".", baseline.source)
+        for part in ("pagination", "element", "arrow"):
+            title = f"transposal projection ordered {part} retains the "
+            native = cases[title + "transposal"]
+            hom = cases[title + "Hom"]
+            self.assertRegex(native, r"result /= \w+ witness \(orderedAtlasTransposalTransposal arrow\)")
+            self.assertRegex(native, r"result == \w+ witness \(orderedAtlasTransposalHom arrow\)")
+            self.assertRegex(hom, r"result == \w+ witness \(orderedAtlasTransposalTransposal arrow\)")
+            self.assertRegex(hom, r"result /= \w+ witness \(orderedAtlasTransposalHom arrow\)")
+        lookup = cases["transposal projection ordered lookup retains the chosen inverse"]
+        self.assertIn("result /= atlasTransposalPreimage (orderedAtlasTransposalTransposal arrow) y", lookup)
+        self.assertIn("proofGuard = orderedAtlasTransposalPreimage", lookup)
+
+    def test_canonical_confederation_guard_preserves_each_selected_path_and_tag(self):
+        source = guards.CONFEDERATION_CANONICAL_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_CANONICAL_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 39))
+        self.assertIn("import AtlasConfederation\n", baseline.source)
+        self.assertNotIn("import AtlasConfederation.", baseline.source)
+        self.assertEqual(len(batch.spans), 39)
+        self.assertIn("targetIdentity (atlasConfederationWitness right)", baseline.source)
+        self.assertIn("(mapAtlasConfederationIndex w h tag, mapAtlasConfederationComponent w h tag)", baseline.source)
+        for field, fact in (("primitive", "PacksFamilyAction"), ("index", "StoredFamilyIndex"),
+                            ("component", "StoredFamilyPath")):
+            body = cases["canonical confederation projects the stored " + field]
+            self.assertIn("not (" + fact, body)
+            self.assertEqual(body.count("not ("), 1)
+        for name in ("singleton", "left", "right", "paired left", "paired right"):
+            title = "canonical confederation " + name + " selects the original "
+            tag, path = cases[title + "tag"], cases[title + "path"]
+            self.assertRegex(tag, r"next:[^|]+\| True\}")
+            self.assertNotRegex(path, r"next:[^|]+\| True\}")
+            self.assertRegex(path, r"path:AtlasConfederationComponentHom \|\s*True\}")
+            self.assertNotRegex(tag, r"path:AtlasConfederationComponentHom \|\s*True\}")
+            for body in (tag, path):
+                self.assertIn("ActionAt ", body)
+                self.assertNotIn("= observed", body)
+        for side, other in (("left", "right"), ("right", "left")):
+            weak = cases[f"canonical confederation pair requires {side} actual target"]
+            for branch in (side, other):
+                observation = f"targetAtlasConfederationWitness (atlasConfederationWitness {branch[0]}s) {branch} =="
+                self.assertEqual(observation in weak, branch == other)
+            self.assertIn("proofGuard = mergeAtlasConfederationHoms", weak)
+
     def test_merge_allocation_guards_vary_one_observation_at_a_time(self):
         source = guards.MERGE_ACTION_PUBLIC_SOURCE
         cases = list(guards.MERGE_ACTION_GUARDS.items())
@@ -979,10 +1417,34 @@ class BatchedGuardTests(unittest.TestCase):
                 observed = f"observed{prefix}{method}"
                 self.assertEqual(source.count(f"{{-@ {observed} ::"), 1)
                 self.assertEqual(source.count(f"{observed} = cartography{method}Law {bundle}"), 1)
+            mutated = [case for case in guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.values()
+                       if f"proofGuard = cartography{method}Law cartographyLemma" in case]
+            self.assertEqual(len(mutated), 1)
+            self.assertIn("/= mapMaterializedTransversalImage", mutated[0])
         cases = list(guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.items())
-        self.assertEqual(len(cases), 30)
-        batches = guard_batches(source, cases, 16)
-        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 16), (True, 14)])
+        self.assertEqual(len(cases), 40)
+        batches = guard_batches(source, cases, 20)
+        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 20), (True, 20)])
+
+    def test_adjunction_client_applies_the_public_maps_with_their_original_evidence(self):
+        source = guards.CHARTER_ADJUNCTION_PUBLIC_SOURCE
+        self.assertNotIn("import Charter.", source)
+        for worker, method, operation, result, premise in (
+            (guards.CHARTER_MAP_WITNESS_PUBLIC_SOURCE, "observedFunctor", "charterFunctorHom",
+             "chartMap", "CharterWitnessOwned"),
+            (guards.CHARTER_LIFT_WITNESS_PUBLIC_SOURCE, "observedHomMap", "chartHomEquivTo",
+             "chartLift", "CharterWitnessOwned"),
+            (guards.CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom", "chartHomEquivFrom",
+             "composeAtlasTransversals", "CounitLeftInverse"),
+        ):
+            original = guards.public_observation(worker, method).strip()
+            self.assertIn(original, source)
+            self.assertIn(f"{method} = {operation}", original)
+            cases = [case for case in guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.values()
+                     if f"proofGuard = {operation}" in case]
+            self.assertEqual(len(cases), 2)
+            self.assertTrue(any(f"result /= {result}" in case and premise in case for case in cases))
+            self.assertTrue(any(f"result == {result}" in case and premise not in case for case in cases))
 
     def test_result_delegation_preserves_the_mutated_signature(self):
         source = """
@@ -1115,6 +1577,33 @@ class FocusedGuardCacheTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             guards.run(pattern="^test ", interface_dir=self.cache, **options)
         return output.getvalue()
+
+    def test_exact_clients_intersect_descriptions_and_keep_type_checks(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["MaterializationPublicGuard", "PrimitiveMorphismPublicGuard"])
+        self.assertIn("Planned 126 proof guards in 10 compiler calls", out.getvalue())
+        self.assertNotIn("Atlas.Presheaf", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["MaterializationPublicGuard"], pattern="^symbolic composition ")
+        self.assertNotIn("CompositionCasesPublicGuard", out.getvalue())
+        self.assertIn("Planned 5 proof guards", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["OwnedPageElementPublicGuard"])
+        self.assertIn("Planned 23 proof guards", out.getvalue())
+        self.assertIn("isolated type guard", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["ConfederationFusionPublicGuard"])
+        self.assertIn("ConfederationFusionPublicGuard", out.getvalue())
+        self.assertNotIn("ConfederationResultPublicGuard", out.getvalue())
+        with self.assertRaisesRegex(SystemExit, "UnknownPublicGuard"), contextlib.redirect_stdout(io.StringIO()):
+            guards.run(dry_run=True, clients=["MaterializationPublicGuard", "UnknownPublicGuard"])
+
+    def test_exact_client_shares_the_cached_baseline_and_batch_with_a_filter(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            guards.run(clients=["ExamplePublicGuard"], interface_dir=self.cache)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("0 compiler calls", self.check())
+        self.assertFalse(self.calls)
 
     def test_compiler_timing_separates_child_cpu_from_elapsed_time(self):
         # The two children run serially. Unrelated work in this process is excluded.

@@ -26,6 +26,27 @@ def OwnsChainedAllocation (first : A) (chain : Chain A) (dominion : Dominion A)
     allocation.atlasDescription =
       chainedDominionPresentation (Pagination.fromPageElements pages) twoPages first chain rfl dominion
 
+/-- Check the stored pagination, carrier family and action independently.
+The ownership and law fields are propositions, so callers need no equality
+between the proofs used to build the two presentations. -/
+theorem OwnsChainedAllocation.of_action (first : A) (chain : Chain A) (dominion : Dominion A)
+    (root : Chain Unit) (pages : Folio ⟨Unit, root⟩ ⟨A, chain⟩) (twoPages : pages.data.length = 2)
+    (allocation : AtlasAllocation Owner)
+    (pagination : allocation.atlasDescription.pagination = Pagination.fromPageElements pages)
+    (cells : allocation.atlasDescription.cellData = fun cell => ChainedDominionCellData A cell.Carrier)
+    (action : HEq allocation.atlasDescription.action
+      (chainedDominionAction pages.data pages.valid twoPages first chain dominion)) :
+    OwnsChainedAllocation first chain dominion allocation := by
+  refine ⟨root, pages, twoPages, ?_⟩
+  rcases allocation with ⟨⟨p, d, m, _, _⟩⟩
+  change p = Pagination.fromPageElements pages at pagination
+  change d = (fun cell => ChainedDominionCellData A cell.Carrier) at cells
+  subst p d
+  have same : m = chainedDominionAction pages.data pages.valid twoPages first chain dominion :=
+    eq_of_heq action
+  subst m
+  rfl
+
 abbrev RetainedAtlas (Owner A : Type) :=
   ChainedDominionAtlasData A (AtlasAllocation Owner) OwnsChainedAllocation
 

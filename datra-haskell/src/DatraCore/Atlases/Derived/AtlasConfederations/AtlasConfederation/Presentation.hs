@@ -272,8 +272,8 @@ atlasConfederationPresentation
   (AtlasConfederation _ presentation) = presentation
 
 -- | Type-level names for the canonical confederation constructors.
-data SingletonAtlasConfederationScope atlasObject
-data MergedAtlasConfederationScope leftScope rightScope
+data SingletonAtlasConfederationScope (atlasObject :: Type)
+data MergedAtlasConfederationScope (leftScope :: Type) (rightScope :: Type)
 
 -- | Regard one Atlas as a singleton confederation.
 {-@ opaque-reflect unitDominion @-}

@@ -155,6 +155,7 @@ pageElements = Internal.pageElements
 
 -- | Decode a prefix position while retaining the checked object and success
 -- contracts across the exposed interface.
+-- ALIGN: PE-PUBLIC-PREFIX.
 {-@ prefixTraceLookupObject :: prefix:Folio origin current -> position:Ordinal
       -> {result:Maybe {value:current | chainPosition (lastChain prefix) value == position} |
            traceLookupPresent result == traceLookupPresent (prefixTraceLookup prefix 0 position)} @-}
@@ -190,6 +191,7 @@ pageElementSamePagePosition category arrow =
     _ : _ -> ()
 
 -- | Select a final-page cell and retain its owning-trace certificate.
+-- ALIGN: PE-PUBLIC-LAST.
 {-@ lastPageElement :: category:PageElements scope origin final
       -> index:{ChainIndex final | chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
            == chainIndexPosition index}
@@ -200,6 +202,7 @@ lastPageElement :: PageElements scope origin final -> ChainIndex final -> SomePa
 lastPageElement = Internal.lastPageElement
 
 -- | Resolve a certified final occurrence through the owning final chain.
+-- ALIGN: PE-PUBLIC-FINAL-INDEX.
 {-@ finalPageElementIndex :: category:PageElements scope origin final
       -> occurrence:{PageElement scope object | pageElementTraceValid category occurrence
            && pageElementPage occurrence == folioLength (pageElementsFolio category) - 1}
@@ -213,13 +216,16 @@ finalPageElementIndex
   :: PageElements scope origin final -> PageElement scope object -> Maybe (ChainIndex final)
 finalPageElementIndex = Internal.finalPageElementIndex
 
--- | Retain the normalization bound and unchanged cell position at the public interface.
+-- | Clamp the page and trim the trace while retaining the position and stored cell.
 {-@ reflect normalizePageElement @-}
 {-@ normalizePageElement :: category:PageElements scope origin final
       -> occurrence:PageElement scope object
       -> {result:PageElement scope object |
            pageElementPage result <= folioLength (pageElementsFolio category) - 1
            && pageElementPage result == Trace.clampPage (pageElementPage occurrence) (folioLength (pageElementsFolio category) - 1)
-           && pageElementPosition result == pageElementPosition occurrence} @-}
+           && pageElementPosition result == pageElementPosition occurrence
+           && Trace.pageElementCell result == Trace.pageElementCell occurrence
+           && Trace.pageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (Trace.pageElementTrace occurrence)} @-}
 normalizePageElement :: PageElements scope origin final -> PageElement scope object -> PageElement scope object
 normalizePageElement = Internal.normalizePageElement
