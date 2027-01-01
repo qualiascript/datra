@@ -11,6 +11,7 @@ import Executable.PageElements.Structure
 import Executable.PageElements.Public
 import Executable.Atlas.Materialization
 import Executable.Atlas.MaterializationIndex
+import Executable.Atlas.PublicMorphism
 import Executable.OwnedPageElement
 import Executable.PageElements.OwnedLookup
 import Executable.Atlas.OwnedElement

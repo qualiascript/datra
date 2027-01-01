@@ -34,13 +34,18 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-All 45 `AtlasTransposals` modules are aligned. Check `Atlas.Materialization`
-and `Atlas.Morphism` through their public exports next. Both reuse the
-verified index operations. For a primitive morphism check the retained
-owners, compatibility and complete object map. For composition check the
-intermediate owner and the observed action. The focused plan schedules
-14 modules for the pair and 26 for `AtlasMap`. Recheck these costs against
-the current interfaces before updating the queue.
+All 45 `AtlasTransposals` modules are aligned. The next connected checks
+are `AtlasMap.Internal` and `AtlasMap`. Check the extent callback at the
+actual origin and the accepted datum transported there. Prove that wrapping
+and projecting a Hom are inverse operations on the complete arrow, including
+its chosen component inverses. Check materialization, pagination, element,
+arrow and data projections against the same included Hom. Stronger laws
+for the underlying pagination evaluator belong to
+`Atlas.Morphism.Evaluation.Internal`.
+
+With the public Atlas interfaces available, the focused plan schedules
+seven modules for `AtlasMap` and 124 for `Charter`. Recheck the plan before
+changing their common dependencies.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -508,8 +513,8 @@ The inventory check passes with 1,953 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 255 are marked aligned,
-19 partial and 13 pending. Of the partial modules, six need proof or observation
+Of 287 inventoried modules, 257 are marked aligned,
+17 partial and 13 pending. Of the partial modules, four need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -518,14 +523,14 @@ for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 1,931 distinct qualified Lean names in the
-manifest and checks the axioms of 1,106 declarations. Its selection covers
+manifest and checks the axioms of 1,230 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
 interval lookup, native trace chains, raw page elements and hidden arrows,
-public page operations, page and Atlas construction,
-materialization at fixed indices, chained Dominion Atlases and coalization.
-Of these declarations, 98 require no axioms. The other 1,008 use only
+public page operations, page and Atlas construction, morphisms,
+materialization, chained Dominion Atlases and coalization.
+Of these declarations, 108 require no axioms. The other 1,122 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -1254,7 +1259,12 @@ reflections including `transportObjectApplication`, `stableActionCoalitionInvers
 `leftMergeForward`, `rightMergeForward`, `leftMergeAt`, `rightMergeAt`,
 `memberForward`, `sequenceMemberAt`, `sequenceMemberObjectPreimage`,
 `sequenceMemberOrderedAction`, `leftOrderedAction`, `rightOrderedAction` and the opaque hom
-helpers. The indexed check also leaves two default branches unexpanded
+helpers. The same warning applies to `atlasMorphism`,
+`identityAtlasMorphismAction`, `normalizeAtlasMorphismAction`,
+`composeAtlasMorphismComponents`, `composeAtlasMorphismActions`,
+the opaque Hom witnesses and evaluators, and `atlasDataAt`.
+`symbolicHomComposeOwned` has an unexpanded default branch at depth four.
+The indexed check also leaves two default branches unexpanded
 at depth three. `AtlasSequence.Transport` reports unexpanded default
 branches at depths three and four in `sequenceFullCellLookup` and
 `sequenceLookupNative`. `AtlasSequence.MemberAction` and `AtlasSequence.Order`
@@ -1477,8 +1487,8 @@ The category instance delegates directly to the checked identity and composition
 workers. The Lean interpretation proves the corresponding syntax and semantic
 equations. Core tests exercise both operations through `Control.Category`.
 
-A source edit to `PageElements.Internal` reaches 30 other unfinished modules.
-`Atlas.Internal` reaches 26 and `DatraOrdinal` reaches 32. Review required
+A source edit to `PageElements.Internal` reaches 28 other unfinished modules.
+`Atlas.Internal` reaches 24 and `DatraOrdinal` reaches 30. Review required
 foundational contract changes together, then reuse current certificates and
 finish consumers before opening unrelated proof work.
 [Proof planner](../../scripts/check_liquid_modules.py)
@@ -2480,7 +2490,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the six P-only rows alongside the constructor that consumes its
+Close each of the four P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2942,6 +2952,44 @@ The three public clients reject 33 false claims, including agreement from
 owners alone and ownership without the supplied witness. Run them with
 `GUARD_FILTER='^indexed (ordered (action|component)|primitive hom|materialization) '`
 and `GUARD_BATCH_SIZE=16`.
+
+### Public Atlas morphisms and materialization
+
+[`Atlas.Morphism`](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs)
+applies the mapping retained by the packet. In the
+[executable public laws](../../datra-lean/Executable/Atlas/PublicMorphism.lean),
+`applyRawInsertion` and `rawPreimage_iff` use the acceptance predicate at
+each raw endpoint. This requires no native lookup evidence. At owning
+endpoints `OwnedAtlasInsertion.accepted` changes the membership proofs
+on both carriers. `applyOwnedInsertion_accepted` identifies the returned
+datum and proves the left inverse. `accepted_preimage` compares the stored
+inverse on every accepted target, including off-image successes.
+
+[`Atlas.Materialization`](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs)
+preserves the source and target, compatibility, nonidentity flag and
+raw object function of a promoted action. `RawObject.primitive_fields`
+also retains the entire dependent action. `materialize_symbolic` compares
+the direct traversal with materialized execution even on malformed
+occurrences. `symbolic_compose` gives sequential execution through removal
+of identities and reassociation. With compatible joins and the actual
+recovered source owner, `materializeAt_retains` restores the exact syntax
+and both owners. A primitive can ignore the supplied witness. An identity
+uses that witness. On owning elements `symbolic_owning` uses the primitive
+agreement premise. [`Morphism.mapObject_interpretation` and
+`Hom.finiteSemantics_compose`](../../datra-lean/Executable/Atlas/Morphism.lean)
+connect those actions to the written category. The general construction
+of a dependent action from raw callbacks remains open in the internal
+modules.
+
+The full checks pass 512 constraints in `Atlas.Morphism.LiquidInternal`,
+four in `Atlas.Morphism`, 400 in `Atlas.Morphism.Internal`, nine in
+`Atlas.Materialization` and 188 in `Atlas.Materialization.Composition`.
+The five public clients check primitive and identity actions, complete
+evaluation, composition, materialization and syntax elimination. They
+reject 48, 12, 32, 78 and 15 false claims respectively. The naturality
+checks remove individual premises at the public operation. At batch size
+16 the 185 claims need five positive baselines and twelve rejection
+batches. An unchanged run reuses all 17 results in 0.4 seconds.
 
 ### Atlas witness declaration review
 
@@ -3735,13 +3783,18 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 808
-  compiler calls across 3,485 guards. A batch size of eight schedules 986 calls.
+  clients. The default batch of 16 independent public cases schedules 799
+  compiler calls across 3,521 guards. A batch size of eight schedules 982 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
 - Preview focused public checks with `make verify-proof-guards-plan` using
-  the same `GUARD_FILTER`, `GUARD_INTERFACES` and `GUARD_BATCH_SIZE` as the run.
+  the same `GUARD_CLIENTS`, `GUARD_FILTER`, `GUARD_INTERFACES` and
+  `GUARD_BATCH_SIZE` as the run. Supply space-separated Haskell module
+  names in `GUARD_CLIENTS` to select complete clients. An optional
+  `GUARD_FILTER` restricts the descriptions within each selected client.
+  Each requested client must contribute at least one case. These selectors
+  share cached results when they produce the same ordered checks.
   A filtered plan prints the local `verify-liquid-plan` command. It takes the
   union of the clients' imports and any mutated production modules, then drops
   modules reached through another selected root. The 78 Domanial and Charter
@@ -3855,10 +3908,17 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module AtlasSequence.Inclusion --module AtlasSequence.Morphism \
   --module AtlasSequence.MemberAction --module AtlasSequence.Order \
   --module AtlasSequence --module PageElements --module Atlas.Construction --module ChainedDominionAtlas \
-  --module Atlas.Morphism.Index --module Atlas.Materialization.Index \
+  --module Atlas.Morphism --module Atlas.Materialization \
   --module AtlasTransposal --module OrderedAtlasTransposal \
   --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal \
   --module Consolidation.Core --module Folio.Presentation --module Folio.Internal > /tmp/DatraAuditNames.lean
+for name in Atlas.RawObject.primitive_fields Atlas.RawObject.materialize_symbolic \
+    Atlas.RawObject.symbolic_owning Atlas.RawObject.symbolic_compose \
+    Atlas.RawObject.materializeAt_retains Atlas.applyRawInsertion Atlas.rawPreimage_iff \
+    PrimitiveAtlasMorphism.applyOwnedInsertion_accepted \
+    PrimitiveAtlasMorphism.OwnedAtlasInsertion.accepted_preimage; do
+  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
+done
 for name in PageElement.withArrow_repack Consolidation.identity_interpretation Coconsolidation.identity_interpretation \
     Consolidation.transport_does_not_determine_preimage \
     ConsolidationTransport.identity_comp ConsolidationTransport.comp_identity ConsolidationTransport.comp_assoc \
@@ -4141,6 +4201,10 @@ make -C datra-haskell verify-liquid-plan MODULES=DataTransformation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^presheaf hom ' GUARD_BATCH_SIZE=32 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES='Atlas Atlas.Materialization.Composition'
+make verify-proof-guards GUARD_BATCH_SIZE=16 \
+  GUARD_CLIENTS='MaterializationPublicGuard PrimitiveMorphismPublicGuard CompleteActionPublicGuard CompositeActionPublicGuard SyntaxIdentityPublicGuard' \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements PageElements.TraceChain PageElements.Ownership'
 make verify-proof-guards GUARD_FILTER='^(page public |public page allocation |public normalization retains |final region indexing |public final page lookup )' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
@@ -4287,8 +4351,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | Medium | Close complete facade correspondence under compatibility and source-owner agreement. |
-| [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | Medium | Close facade observation coverage rather than bypassing it through LiquidInternal. |
 | [AtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs) | P | Medium | Close complete public observation/full-subcategory correspondence; derived Atlas-map factories are separate assembly obligations. |
 | [AtlasMap](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs) | P | Medium | Close public observation coverage using the existing checked owner/coverage interface. |
 | [Charter.Map.Witness](../src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs) | C | Medium | The full proof and focused client pass for `chartMap`, `chartMapAt` and `charterFunctorHom`. Check `charterFunctorHom` again through the public adjunction alongside the hom maps and all four laws. |

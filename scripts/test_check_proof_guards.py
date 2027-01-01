@@ -534,6 +534,48 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_materialization_checks_join_and_object_function_through_the_public_imports(self):
+        source = guards.MATERIALIZATION_PUBLIC_SOURCE
+        cases = guards.MATERIALIZATION_PUBLIC_GUARDS
+        self.assertIn("import Atlas.Materialization\n", source)
+        self.assertNotIn(".Internal", source)
+        self.assertNotIn("import AtlasTransposal", source)
+        self.assertIn("mapAtlasMorphismObject result /= mapAtlasMorphismActionElement action",
+                      cases["materialization primitive object function"])
+        join = cases["materialization composition checks join"]
+        self.assertIn("MorphismCompatible first", join)
+        self.assertIn("MorphismCompatible second", join)
+        self.assertNotIn("morphismTargetOwner first == morphismSourceOwner second", join)
+        for name in ("observedSymbolic", "observedMaterialized"):
+            self.assertIn(name + " preserves sequential execution", cases)
+            self.assertNotIn(name + " preserves sequential execution", guards.EXECUTION_AGREEMENT_PUBLIC_GUARDS)
+            for premise in ("SymbolicHomOwned witness first", "SymbolicHomOwned (targetAtlasWitness witness first) second"):
+                self.assertNotIn(premise, cases[name + " requires " + premise])
+
+    def test_composite_client_checks_naturality_premises_on_the_public_operation(self):
+        cases = guards.COMPOSITE_ACTION_PUBLIC_GUARDS
+        for endpoint, other in (("source", "target"), ("target", "source")):
+            guard = cases[f"composite naturality requires the owning {endpoint} endpoint"]
+            self.assertIn("proofGuard = composeAtlasMorphismNaturality", guard)
+            premise = "PublicNaturalityCellValid (atlasMorphismSource first) (arrow{} arrow)"
+            self.assertNotIn(premise.format(endpoint.title()), guard)
+            self.assertIn(premise.format(other.title()), guard)
+        self.assertIn("result /= preimage (composeInsertions", cases["composite component retains the chosen inverse"])
+
+    def test_morphism_client_checks_the_owned_mapping_in_both_directions(self):
+        source = guards.PRIMITIVE_MORPHISM_PUBLIC_SOURCE
+        cases = guards.PRIMITIVE_MORPHISM_PUBLIC_GUARDS
+        self.assertIn("import Atlas.Morphism\n", source)
+        self.assertNotIn("LiquidInternal", source)
+        self.assertIn("ownedInsertionMapping packet /= mapping", cases["owned insertion complete mapping"])
+        self.assertIn("mapped /= applyInsertion (ownedInsertionMapping packet) datum",
+                      cases["owned insertion application uses stored map"])
+        self.assertIn("result /= preimage (ownedInsertionMapping packet) datum",
+                      cases["owned insertion inverse uses stored preimage"])
+        self.assertIn("result /= Just datum", cases["owned insertion left inverse"])
+        self.assertIn("proofGuard = atlasMorphismActionNaturality",
+                      cases["primitive morphism naturality requires accepted source data"])
+
     def test_page_public_client_checks_cells_and_final_index_requirements(self):
         source = guards.PAGE_PUBLIC_SOURCE
         cases = guards.PAGE_PUBLIC_GUARDS
@@ -1419,6 +1461,33 @@ class FocusedGuardCacheTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             guards.run(pattern="^test ", interface_dir=self.cache, **options)
         return output.getvalue()
+
+    def test_exact_clients_intersect_descriptions_and_keep_type_checks(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["MaterializationPublicGuard", "PrimitiveMorphismPublicGuard"])
+        self.assertIn("Planned 126 proof guards in 10 compiler calls", out.getvalue())
+        self.assertNotIn("Atlas.Presheaf", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["MaterializationPublicGuard"], pattern="^symbolic composition ")
+        self.assertNotIn("CompositionCasesPublicGuard", out.getvalue())
+        self.assertIn("Planned 5 proof guards", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["OwnedPageElementPublicGuard"])
+        self.assertIn("Planned 23 proof guards", out.getvalue())
+        self.assertIn("isolated type guard", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            guards.run(dry_run=True, clients=["ConfederationFusionPublicGuard"])
+        self.assertIn("ConfederationFusionPublicGuard", out.getvalue())
+        self.assertNotIn("ConfederationResultPublicGuard", out.getvalue())
+        with self.assertRaisesRegex(SystemExit, "UnknownPublicGuard"), contextlib.redirect_stdout(io.StringIO()):
+            guards.run(dry_run=True, clients=["MaterializationPublicGuard", "UnknownPublicGuard"])
+
+    def test_exact_client_shares_the_cached_baseline_and_batch_with_a_filter(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            guards.run(clients=["ExamplePublicGuard"], interface_dir=self.cache)
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("0 compiler calls", self.check())
+        self.assertFalse(self.calls)
 
     def test_compiler_timing_separates_child_cpu_from_elapsed_time(self):
         # The two children run serially. Unrelated work in this process is excluded.

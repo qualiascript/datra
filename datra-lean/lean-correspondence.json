@@ -19279,7 +19279,7 @@
         "atlasMorphism"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -19329,7 +19329,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism.hs",
       "module": "Atlas.Morphism",
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
