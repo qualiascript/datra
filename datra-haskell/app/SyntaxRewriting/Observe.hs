@@ -112,6 +112,7 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , CompletedCaptureState (..)
   , MissingDeclaration (..)
+  , ObservedCapture
   , OutcomeDeclarations (NoDeclarations)
   , OutcomeSelection (ExactSelection, NoSelection)
   , RewriteBinding
@@ -125,14 +126,18 @@ import SyntaxRewriting.Types
   , candidateRejectionDetails
   , completedCaptureInputValues
   , completedCaptureExpected
+  , completedCaptureObserved
   , completedCaptureSlot
   , completedCaptureType
   , concreteRewriteBinding
   , finalizeHeldRejectionDetails
   , isWholeCaptureCandidate
   , missingDeclarationError
+  , observedCapture
+  , observedCaptureResult
   , openInhabitantRewriteBinding
   , ordinaryOutcome
+  , pureObservedCapture
   , structuralCandidateContinuation
   , structuralCandidateSource
   )
@@ -254,8 +259,8 @@ checkCandidateCapture
 checkCandidateCapture candidate inputs blocked capture =
   case completedCaptureState capture of
     CaptureStructural _ -> Right CaptureProved
-    CaptureDeferredTarget _ actual _ -> checkSemantic Nothing actual
-    CaptureSemantic _ actual _ -> checkSemantic (completedCaptureType capture) actual
+    CaptureDeferredTarget _ obs -> checkSemantic Nothing (observedCaptureResult obs)
+    CaptureSemantic _ obs -> checkSemantic (completedCaptureType capture) (observedCaptureResult obs)
   where
     checkSemantic expectedType actual = case (actual, expectedType) of
       (SemanticProved actualValue, Just expected) ->
@@ -357,11 +362,10 @@ decideCandidate selected =
       | capture <- captures
       , missing <- case completedCaptureState capture of
           CaptureStructural _ -> []
-          CaptureSemantic _ (SemanticPublicationBlocked m) _ -> [m]
-          CaptureSemantic {} -> []
-          CaptureDeferredTarget targetMissing (SemanticPublicationBlocked actualMissing) _ ->
-            [targetMissing, actualMissing]
-          CaptureDeferredTarget targetMissing _ _ -> [targetMissing]
+          CaptureSemantic _ obs ->
+            [m | SemanticPublicationBlocked m <- [observedCaptureResult obs]]
+          CaptureDeferredTarget targetMissing obs ->
+            targetMissing : [actualMissing | SemanticPublicationBlocked actualMissing <- [observedCaptureResult obs]]
       ]
     returnObservation = selectedReturnObservation selected
     returnBlockers = case returnObservation of
@@ -399,10 +403,10 @@ observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate 
           SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
       | otherwise -> classifyInterpretingError failure
   where
-    captureHasOpenInhabitant capture = case completedCaptureState capture of
-      CaptureSemantic _ (SemanticProved value) _ -> valueContainsOpenInhabitant value
-      CaptureDeferredTarget _ (SemanticProved value) _ -> valueContainsOpenInhabitant value
-      _ -> False
+    captureHasOpenInhabitant capture =
+      case observedCaptureResult <$> completedCaptureObserved (completedCaptureState capture) of
+        Just (SemanticProved value) -> valueContainsOpenInhabitant value
+        _ -> False
 
 -- | Atomically construct a 'SelectedCandidate' together with its return
 -- observation so no uninitialized placeholder observation ever exists.
@@ -449,9 +453,8 @@ branchCapture completed =
   (completedCaptureSlot completed, capture)
   where
     captureExpression = outcomeExpression (completedCaptureOutcome completed)
-    capture = case completedCaptureState completed of
-      CaptureSemantic _ (SemanticProved value) _ -> ValueCapture captureExpression value
-      CaptureDeferredTarget _ (SemanticProved value) _ -> ValueCapture captureExpression value
+    capture = case observedCaptureResult <$> completedCaptureObserved (completedCaptureState completed) of
+      Just (SemanticProved value) -> ValueCapture captureExpression value
       _ -> SourceCapture captureExpression
 
 observeOutcome
@@ -467,20 +470,20 @@ observeExpressionWithBindings
   :: SyntaxEvaluator
   -> Scope
   -> Expression
-  -> (SemanticObservation, [RewriteBinding])
+  -> ObservedCapture
 observeExpressionWithBindings evaluate environment expressionValue =
   case observeSyntaxExpressionWithBindings evaluate environment expressionValue of
-    Left failure -> (classifyInterpretingError failure, [])
+    Left failure -> pureObservedCapture (classifyInterpretingError failure)
     Right (value, bindings) ->
-      (SemanticProved value, map (uncurry concreteRewriteBinding) bindings)
+      observedCapture (SemanticProved value) (map (uncurry concreteRewriteBinding) bindings)
 
 observeOutcomeWithBindings
   :: SyntaxEvaluator
   -> Scope
   -> RewriteOutcome
-  -> (SemanticObservation, [RewriteBinding])
+  -> ObservedCapture
 observeOutcomeWithBindings evaluate environment outcome = case outcomeSelection outcome of
-  ExactSelection selected -> (selectedReturnObservation selected, [])
+  ExactSelection selected -> pureObservedCapture (selectedReturnObservation selected)
   _ -> observeExpressionWithBindings evaluate environment (outcomeExpression outcome)
 
 namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]

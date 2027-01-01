@@ -9,6 +9,7 @@ module Evaluation.Declaration
   , emptyPayloadInput
   , groupedPayloadInput
   , branchPayloadInput
+  , payloadSourceWitness
   , attachDeclarationMemo
   , evaluateDeclarationDefinitionActive
   , evaluateDeclarationSchemaFor
@@ -46,7 +47,7 @@ import DatraLanguage.DependentDeclaration
   , foldBranchCaptureGroup
   )
 import DatraLanguage.Scoping (declarationCaptureHeads)
-import DatraLanguage.SlotIndex (atSlot, indexedSlots, zipExact)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots)
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
@@ -266,6 +267,21 @@ payloadCallableValues =
     . fmap (preparedCaptureSlotValue . entryCapture)
     . payloadCaptureGroup
 
+-- | Build the canonical 'DeclarationSourceWitness' directly from an opaque
+-- 'DeclarationPayloadInput' without unpacking raw capture lists at call sites.
+payloadSourceWitness
+  :: BranchIndex
+  -> PreparedDependentDeclaration
+  -> DeclarationPayloadInput
+  -> DeclarationSourceWitness
+payloadSourceWitness branchOrdinal prepared input =
+  let entries = map entryCapture (toList (payloadCaptureGroup input))
+      witnessBranch = case (prepared, map preparedCaptureSlot entries) of
+        (ParameterizedDeclarationBranch _ rawTemplate, firstSlot : restSlots) ->
+          ParameterizedDeclarationBranch (firstSlot :| restSlots) rawTemplate
+        _ -> prepared
+  in DeclarationSourceWitness branchOrdinal witnessBranch (map preparedCaptureRawValue entries)
+
 packCoalizedCaptureGroup :: NonEmpty [InterpretedValue] -> InterpretedValue
 packCoalizedCaptureGroup =
   coalizeValue . makeFlatAtlasMap . map makeFlatAtlasMap . NonEmpty.toList
@@ -312,14 +328,13 @@ installPayloadScope scoped captured absentScope input = do
     contextualCapture entry =
       let cap = entryCapture entry
           slot = preparedCaptureSlot cap
-          value = preparedCaptureSlotValue cap
+          rawVal = preparedCaptureRawValue cap
           schema = preparedDependentSlotTarget slot
       in case preparedDependentSlotName slot of
           Just name -> do
-            let rawVal = snd (suppliedArgumentValue value)
             specified <- specifyCaptureSlot rawVal schema
             pure (namedSlotAssignedValue (requiredNamedSlotBinding name) schema rawVal specified)
-          Nothing -> specifyCaptureSlot value schema
+          Nothing -> specifyCaptureSlot (preparedCaptureSlotValue cap) schema
 
 -- | Evaluate a selected declaration with its prepared bindings (installing
 -- absent-branch syntax defaults at @absentScope@). When 'MemberDemand' is
@@ -406,8 +421,7 @@ evaluateSourceWitnessPayload
 evaluateSourceWitnessPayload demand scoped admitted maybeAnnotation implementation branch values = do
   let captures = preparedDeclarationCaptures branch
       template = preparedDeclarationTemplate branch
-  paired <- liftEitherEval $ maybe (Left (OverloadError OverloadNoMatch)) Right (zipExact captures values)
-  prepared <- liftEitherEval (traverse (uncurry prepareDependentSlotWitness) paired)
+  prepared <- liftEitherEval (prepareDependentSlotWitnessCaptures captures values)
   evaluateDeclarationPayload
     demand scoped admitted Nothing maybeAnnotation implementation
     (branchPayloadInput Nothing prepared [])

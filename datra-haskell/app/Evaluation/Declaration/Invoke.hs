@@ -14,7 +14,6 @@ module Evaluation.Declaration.Invoke
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Bifunctor (first)
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
@@ -75,6 +74,7 @@ import Evaluation.Declaration
   , evaluateDeclarationPayload
   , evaluateSourceWitnessPayload
   , groupedPayloadInput
+  , payloadSourceWitness
   , prepareDependentDeclarationBranch
   , prepareSelectedDeclarationBranch
   , preparedDeclarationValue
@@ -203,25 +203,11 @@ withDirectArgValue (DirectSyntaxArg slot _) val = DirectSyntaxArg slot val
 
 prepareDirectArg
   :: DirectBranchArg
-  -> Either InterpretingError (PreparedDependentSlotCapture, PayloadCaptureEntry)
-prepareDirectArg (DirectSemanticArg slot val) = do
-  prepared <- prepareDependentSlotCapture slot val
-  pure (prepared, semanticPayloadEntry prepared)
-prepareDirectArg (DirectSyntaxArg slot val) = do
-  prepared <- prepareDependentSlotWitness slot val
-  pure (prepared, syntaxPayloadEntry prepared)
-
-declarationBranchWitness
-  :: BranchIndex
-  -> PreparedDependentDeclaration
-  -> [PreparedDependentSlotCapture]
-  -> DeclarationSourceWitness
-declarationBranchWitness branchOrdinal prepared entries =
-  let witnessBranch = case (prepared, map preparedCaptureSlot entries) of
-        (ParameterizedDeclarationBranch _ rawTemplate, firstSlot : restSlots) ->
-          ParameterizedDeclarationBranch (firstSlot :| restSlots) rawTemplate
-        _ -> prepared
-  in DeclarationSourceWitness branchOrdinal witnessBranch (map preparedCaptureRawValue entries)
+  -> Either InterpretingError PayloadCaptureEntry
+prepareDirectArg (DirectSemanticArg slot val) =
+  semanticPayloadEntry <$> prepareDependentSlotCapture slot val
+prepareDirectArg (DirectSyntaxArg slot val) =
+  syntaxPayloadEntry <$> prepareDependentSlotWitness slot val
 
 invokeSelectedDeclarationApplication
   :: DeclarationBranchReference Expression
@@ -316,12 +302,11 @@ evaluateDirectBranchApplication scoped admitted caller branchOrdinal
     maybeAnn implementation prepared syntaxBindings groupedArgs =
   withProtectedScopeContainer directArgValue withDirectArgValue groupedArgs $ \authorized -> do
     preparedGroup <- liftEitherEval (traverse prepareDirectArg authorized)
+    let payloadInput = groupedPayloadInput preparedGroup syntaxBindings
     raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just caller)
-      maybeAnn implementation
-      (groupedPayloadInput (fmap snd preparedGroup) syntaxBindings)
-      (preparedDeclarationTemplate prepared)
+      maybeAnn implementation payloadInput (preparedDeclarationTemplate prepared)
     attachCanonicalWitness scoped admitted
-      (declarationBranchWitness branchOrdinal prepared (map fst (toList preparedGroup))) raw
+      (payloadSourceWitness branchOrdinal prepared payloadInput) raw
 
 evaluateSelectedDeclarationBranch
   :: DeclarationBranchReference Expression
@@ -451,8 +436,7 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal maybeBra
           (makeMatchedArgumentBindings Map.empty (preparedDependentSlotBindings prepared)))
   invoke <- captureEval $ \(callId, prepared) -> withEvalIdentity callId $ do
     let rawValues = matchedSlotValues (functionPreparedBindings prepared)
-    paired <- liftEitherEval $ maybe (Left (OverloadError OverloadNoMatch)) Right (zipExact captures rawValues)
-    preparedCaps <- liftEitherEval (traverse (uncurry prepareDependentSlotWitness) paired)
+    preparedCaps <- liftEitherEval (prepareDependentSlotWitnessCaptures captures rawValues)
     raw <- evaluateDeclarationPayload
       DemandMemberValue scoped admitted (Just absentScope)
       maybeAnnotation implementation

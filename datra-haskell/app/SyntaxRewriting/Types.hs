@@ -27,6 +27,11 @@ module SyntaxRewriting.Types
   , RewriteBinding
   , concreteRewriteBinding
   , openInhabitantRewriteBinding
+  , ObservedCapture
+  , observedCapture
+  , pureObservedCapture
+  , observedCaptureResult
+  , observedCaptureInlineBindings
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
@@ -34,6 +39,7 @@ module SyntaxRewriting.Types
   , rebaseCandidateContinuation
   , extendNamedBindings
   , CompletedCaptureState (..)
+  , completedCaptureObserved
   , CompletedCandidateCapture (..)
   , completedCaptureSlot
   , completedCaptureExpected
@@ -268,6 +274,23 @@ concreteRewriteBinding = ConcreteRewriteBinding
 openInhabitantRewriteBinding :: BinderName -> InterpretedValue -> RewriteBinding
 openInhabitantRewriteBinding = OpenInhabitantRewriteBinding
 
+-- | Opaque lazy result of observing one capture expression: pairs its
+-- 'SemanticObservation' with any dynamically evaluated inline 'RewriteBinding's
+-- without forcing either field until demanded.
+data ObservedCapture = ObservedCapture SemanticObservation [RewriteBinding]
+
+observedCapture :: SemanticObservation -> [RewriteBinding] -> ObservedCapture
+observedCapture = ObservedCapture
+
+pureObservedCapture :: SemanticObservation -> ObservedCapture
+pureObservedCapture obs = ObservedCapture obs []
+
+observedCaptureResult :: ObservedCapture -> SemanticObservation
+observedCaptureResult (ObservedCapture obs _) = obs
+
+observedCaptureInlineBindings :: ObservedCapture -> [RewriteBinding]
+observedCaptureInlineBindings (ObservedCapture _ bindings) = bindings
+
 data CandidateContinuationEffect
   = CandidateBlockPublications [DeclarationPublication]
   | CandidateNamedBindings [RewriteBinding]
@@ -325,8 +348,13 @@ rebaseCandidateContinuation environment continuation = continuation
 -- (such as a deferred target paired with a structural capture).
 data CompletedCaptureState
   = CaptureStructural (Maybe (PreparedDependentSlot, InterpretedValue))
-  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) SemanticObservation [RewriteBinding]
-  | CaptureDeferredTarget MissingDeclaration SemanticObservation [RewriteBinding]
+  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) ObservedCapture
+  | CaptureDeferredTarget MissingDeclaration ObservedCapture
+
+completedCaptureObserved :: CompletedCaptureState -> Maybe ObservedCapture
+completedCaptureObserved (CaptureStructural _) = Nothing
+completedCaptureObserved (CaptureSemantic _ obs) = Just obs
+completedCaptureObserved (CaptureDeferredTarget _ obs) = Just obs
 
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: !(MatchedCapture DeclarativeCapture)
@@ -339,7 +367,7 @@ completedCaptureTargetPair
   -> Maybe (PreparedDependentSlot, InterpretedValue)
 completedCaptureTargetPair capture = case completedCaptureState capture of
   CaptureStructural pair -> pair
-  CaptureSemantic pair _ _ -> pair
+  CaptureSemantic pair _ -> pair
   CaptureDeferredTarget {} -> Nothing
 
 completedCaptureSlot :: CompletedCandidateCapture -> Maybe PreparedDependentSlot
@@ -356,7 +384,8 @@ completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, Int
 completedCaptureInputValues captures =
   [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
   | capture <- captures
-  , CaptureSemantic _ (SemanticProved actual) _ <- [completedCaptureState capture]
+  , CaptureSemantic _ obs <- [completedCaptureState capture]
+  , SemanticProved actual <- [observedCaptureResult obs]
   ]
 
 data CandidateRejectionDetails = CandidateRejectionDetails

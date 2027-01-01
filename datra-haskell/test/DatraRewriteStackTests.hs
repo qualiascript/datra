@@ -438,8 +438,7 @@ testTree =
             testPr3cCoalizedMapSemantics
         , testCase "PR 3D coalized capture groups [...] in backtick heads"
             testPr3dCoalizedCaptureGroups
-        , testCase "PR 3E mixed value & lazy syntax rule invocation (if) with branch refinement"
-            testPr3eConditionalAndRefinement
+        , pr3eConditionalAndRefinementTests
         ]
     ]
 
@@ -4900,192 +4899,179 @@ testPr3dCoalizedCaptureGroups = do
   assertBool "wrap \"a\" | \"b\" equals (wrap \"a\") | \"b\" identically with or without parens"
     (valuesProveEqual precBareVal precParenVal)
 
-testPr3eConditionalAndRefinement :: IO ()
-testPr3eConditionalAndRefinement = do
-  let req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
-      ifPreamble =
-        [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
-        , "false := (0 = 1)"
-        , "true := (0 = 0)"
-        , "Bool := false | true"
-        , "_Direction := $up | $down"
-        , "let `from %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
-        , "let Nat := from 0 up"
-        , "let NatLimit := from 0 to Infinity"
-        , "let Int := [Nat; $Complement?]"
-        , "let IntLimit := [NatLimit; $Complement?]"
-        , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
-        ]
-      evalIf extraDecls exprSrc = do
-        (sc, rwRes) <- rewriteHostFixture (ifPreamble <> extraDecls) exprSrc
-        rw <- req ("rewrite " <> exprSrc) rwRes
-        req ("eval " <> exprSrc) (executeExpressionInScope sc rw >>= canonicalValueText)
-
-  -- 1. Concrete branching, missing else -> (), strict laziness on unselected arm.
-  assertEqual "if true skips failing else arm" "7"
-    =<< evalIf [] "if true then 7 else (1 + \"bad\")"
-  assertEqual "if false skips failing then arm" "9"
-    =<< evalIf [] "if false then (1 + \"bad\") else 9"
-  assertEqual "if false without else yields unit" "()"
-    =<< evalIf [] "if false then (1 + \"bad\")"
-  assertEqual "if true without else evaluates then" "7"
-    =<< evalIf [] "if true then 7"
-  assertEqual "nested if stays lazy on every unselected arm" "4"
-    =<< evalIf [] "if true then (if false then (1 + \"bad\") else 4) else (1 + \"bad\")"
-
-  -- Selected failing arm rewrites cleanly in Stage 3 and raises the runtime error in Stage 4.
-  (scFailArm, rwFailArmRes) <- rewriteHostFixture ifPreamble "if true then (1 ~> from 5 up) else 9"
-  rwFailArm <- req "rewrite selected failing arm" rwFailArmRes
-  case executeExpressionInScope scFailArm rwFailArm of
-    Left (AtlasMapFederationOperationRefuted _) -> pure ()
-    other -> assertFailure ("expected specification failure on selected arm, got: " <> show (fmap (const "val") other))
-
-  -- Non-Boolean condition is rejected by `if %Bool ...` and by `if_body` directly.
-  (scNonBool, nonBoolRes) <- rewriteHostFixture ifPreamble "if 1 then 2 else 3"
-  case nonBoolRes of
-    Left _ -> pure ()
-    Right rw -> case executeExpressionInScope scNonBool rw of
-      Left _ -> pure ()
-      Right val -> assertFailure ("expected non-Boolean if condition to be rejected, got: " <> show (canonicalValueText val))
-  case runEval rootEvaluationIdentity hostScope
-      (evaluateConditionalCall
-        (makeFlatAtlasMap
-          [ naturalValue 1
-          , coalizeValue (makeFlatAtlasMap
-              [ makeSyntaxExpressionValue hostScope (natural 2)
-              , makeSyntaxExpressionValue hostScope (natural 3)
-              ])
-          ])) of
-    Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
-    other -> assertFailure ("expected NoApplicableFunctionAlternative from if_body on non-Boolean, got: " <> show (fmap (const "val") other))
-
-  -- 2. Condition-local inline bindings, faithful named-value equality, and scope isolation.
-  assertEqual "comparison operand inline binding visible in else" "2"
-    =<< evalIf [] "if 1 >= (next := 2) then 1 else next"
-  assertEqual "payload access with inline binding visible in then" "2"
-    =<< evalIf [] "if (next := 2)@1 = 2 then next else 0"
-  assertEqual "named value equality stays distinct from bare payload" "0"
-    =<< evalIf [] "if (next := 2) = 2 then next else 0"
-  assertEqual "tagged wrapper equality stays distinct from bare payload" "\"neq\""
-    =<< evalIf [] "if (Just := 1) = 1 then \"eq\" else \"neq\""
-
-  (scLeak, rwLeakRes) <- rewriteHostFixture
-    (ifPreamble <> ["x := if 1 >= (next := 2) then 1 else next"])
-    "next"
-  case rwLeakRes of
-    Left _ -> pure ()
-    Right rwLeak -> case executeExpressionInScope scLeak rwLeak of
-      Left (UnknownIdentifier "next") -> pure ()
-      other -> assertFailure ("expected next to stay local to if, got: " <> show (fmap (const "val") other))
-
-  -- Counted single evaluation of the condition during Stage-4 execution.
-  condCount <- newIORef (0 :: Int)
-  let bumpBody = makePrimitiveFunctionBody ConditionalBody Nothing (\_ ->
-        unsafePerformIO $ do
-          atomicModifyIORef' condCount (\n -> (n + 1, ()))
-          pure (Right (booleanValue True)))
-      bumpRaw = evaluatedDependentDeclaration "bump_raw" bumpBody
-      boolTyExpr = EitherType (Equality (natural 0) (natural 1)) (Equality (natural 0) (natural 0))
-      bumpFnExpr = FunctionApplication (FunctionTypeExpression (AtlasMap []) boolTyExpr) (ref "bump_raw")
-  (scCount, rwCountRes) <- rewriteHostFixture
-    (ifPreamble <> ["check_once := (_f : (() -> Bool) -> Any) (do yield if _f () then 10 else 20)"])
-    "check_once"
-  rwCount <- req "rewrite counted condition fixture" rwCountRes
-  checkOnceVal <- req "eval check_once" (executeExpressionInScope scCount rwCount)
-  let scopeWithBump = extendDependentDeclarations
-        [ evaluatedDependentDeclaration "check_once_fn" checkOnceVal
-        , bumpRaw
-        ] scCount
-  writeIORef condCount 0
-  valCount <- req "eval counted condition fixture"
-    (evaluateExpressionInScope scopeWithBump (FunctionApplication (ref "check_once_fn") bumpFnExpr) >>= canonicalValueText)
-  finalCount <- readIORef condCount
-  assertEqual "counted if evaluates to then arm" "10" valCount
-  assertEqual "condition is evaluated exactly once during execution" 1 finalCount
-
-  -- 3. Path-sensitive branch type refinement, dead-branch pruning, and nested boolean conditions.
-  assertEqual "if x > 10 refines then arm to from 11 up" "15"
-    =<< evalIf
-      [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
-      "check 15"
-  assertEqual "if x > 10 refines else arm to from 0 to 10 (interior)" "5"
-    =<< evalIf
-      [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
-      "check 5"
-  assertEqual "if x > 10 refines else arm to from 0 to 10 (boundary x = 10)" "10"
-    =<< evalIf
-      [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
-      "check 10"
-  assertEqual "dead-branch pruning under nested if skips impossible failing arm" "42"
-    =<< evalIf
-      [ "let prune := (_x : Nat -> Any) (do yield if _x > 10 then (if _x > 5 then 42 else (0 < \"nope\")) else 0)" ]
-      "prune 15"
-  assertEqual "nested boolean if condition refines outer branches" "12"
-    =<< evalIf
-      [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
-      "nested 12"
-  assertEqual "nested boolean if condition refines outer else branch" "3"
-    =<< evalIf
-      [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
-      "nested 3"
-  -- Cross-variable refinement under (x > 10) or (y < 10) expressed via nested boolean if:
-  -- inside the function body, Stage 3 observes `if` under open `_x : Nat, _y : Nat` inhabitants.
-  assertEqual "cross-variable nested boolean if refines (x > 10) or (y < 10)"
-    "(15; 4; (3; 12))"
-    =<< evalIf
-      [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
-      "(cross (15; 20); cross (5; 4); cross (3; 12))"
-  -- Negative control: over-tightening x ~> from 12 up under x > 10 fails (at x = 11).
-  (scOverTight, rwOverTightRes) <- rewriteHostFixture
-    (ifPreamble <> ["let tight := (_x : Nat -> Any) (do yield if _x > 10 then (_x ~> from 12 up) else (_x ~> from 0 to 10))"])
-    "tight 11"
-  case rwOverTightRes of
-    Left _ -> pure ()
-    Right rwOverTight -> case executeExpressionInScope scOverTight rwOverTight of
-      Left (AtlasMapFederationOperationRefuted _) -> pure ()
-      other -> assertFailure ("expected over-tight x ~> from 12 up at x=11 to fail, got: " <> show (fmap (const "val") other))
-  -- Optional-value and optional-name interaction in if arms.
-  assertEqual "if preserves optional value branches" "5"
-    =<< evalIf
-      [ "let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())" ]
-      "(opt true) !? it"
-  assertEqual "if preserves optional-name declaration arm" "a? : 5"
-    =<< evalIf [] "if true then (a? := 5) else (a? := 0)"
-
-  -- 4. Recursive function using if settles cleanly in Stage 3 and executes in Stage 4.
-  assertEqual "recursive factorial via if evaluates to 120" "120"
-    =<< evalIf
-      [ "let fact := (_n : Nat -> Nat) (do yield if _n = 0 then 1 else _n * fact (_n - 1))" ]
-      "fact 5"
-
-  -- 5. Renamed rules (unnamed and named slots), qualified calls, and forwarding rules.
-  assertEqual "renamed rule with unnamed slots (2 arms)" "10"
-    =<< evalIf
-      [ "rule `when %Bool [(yes %(Expr)); (no %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
-      "when true yes 10 no (1 + \"bad\")"
-  assertEqual "renamed rule with unnamed slots (1 arm false -> ())" "()"
-    =<< evalIf
-      [ "rule `when %Bool [(yes %(Expr)); (no %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
-      "when false yes (1 + \"bad\")"
-  assertEqual "renamed rule with named private slots" "22"
-    =<< evalIf
-      [ "rule `choose %(_c : Bool) [(first %(_t : Expr)); (second %(_e : Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
-      "choose false first (1 + \"bad\") second 22"
-  assertEqual "qualified provider@(if ...) stays lazy and resolves in caller scope" "99"
-    =<< evalIf
-      [ "caller_v := 99"
-      , "prov := ((() -> Any) (do rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"
+pr3eConditionalAndRefinementTests :: TestTree
+pr3eConditionalAndRefinementTests =
+  testGroup "PR 3E mixed value & lazy syntax rule invocation (if) with branch refinement"
+    [ testCase "concrete branching, missing else, laziness, and non-Boolean rejection" $ do
+        assertEqual "if true skips failing else arm" "7"
+          =<< evalIf [] "if true then 7 else (1 + \"bad\")"
+        assertEqual "if false skips failing then arm" "9"
+          =<< evalIf [] "if false then (1 + \"bad\") else 9"
+        assertEqual "if false without else yields unit" "()"
+          =<< evalIf [] "if false then (1 + \"bad\")"
+        assertEqual "if true without else evaluates then" "7"
+          =<< evalIf [] "if true then 7"
+        assertEqual "nested if stays lazy on every unselected arm" "4"
+          =<< evalIf [] "if true then (if false then (1 + \"bad\") else 4) else (1 + \"bad\")"
+        (scFailArm, rwFailArmRes) <- rewriteHostFixture ifPreamble "if true then (1 ~> from 5 up) else 9"
+        rwFailArm <- req "rewrite selected failing arm" rwFailArmRes
+        case executeExpressionInScope scFailArm rwFailArm of
+          Left (AtlasMapFederationOperationRefuted _) -> pure ()
+          other -> assertFailure ("expected specification failure on selected arm, got: " <> show (fmap (const "val") other))
+        (scNonBool, nonBoolRes) <- rewriteHostFixture ifPreamble "if 1 then 2 else 3"
+        case nonBoolRes of
+          Left _ -> pure ()
+          Right rw -> case executeExpressionInScope scNonBool rw of
+            Left _ -> pure ()
+            Right val -> assertFailure ("expected non-Boolean if condition to be rejected, got: " <> show (canonicalValueText val))
+        case runEval rootEvaluationIdentity hostScope
+            (evaluateConditionalCall
+              (makeFlatAtlasMap
+                [ naturalValue 1
+                , coalizeValue (makeFlatAtlasMap
+                    [ makeSyntaxExpressionValue hostScope (natural 2)
+                    , makeSyntaxExpressionValue hostScope (natural 3)
+                    ])
+                ])) of
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+          other -> assertFailure ("expected NoApplicableFunctionAlternative from if_body on non-Boolean, got: " <> show (fmap (const "val") other))
+    , testCase "condition-local inline bindings, faithful equality, isolation, and single evaluation" $ do
+        assertEqual "comparison operand inline binding visible in else" "2"
+          =<< evalIf [] "if 1 >= (next := 2) then 1 else next"
+        assertEqual "payload access with inline binding visible in then" "2"
+          =<< evalIf [] "if (next := 2)@1 = 2 then next else 0"
+        assertEqual "named value equality stays distinct from bare payload" "0"
+          =<< evalIf [] "if (next := 2) = 2 then next else 0"
+        assertEqual "tagged wrapper equality stays distinct from bare payload" "\"neq\""
+          =<< evalIf [] "if (Just := 1) = 1 then \"eq\" else \"neq\""
+        (scLeak, rwLeakRes) <- rewriteHostFixture
+          (ifPreamble <> ["x := if 1 >= (next := 2) then 1 else next"])
+          "next"
+        case rwLeakRes of
+          Left _ -> pure ()
+          Right rwLeak -> case executeExpressionInScope scLeak rwLeak of
+            Left (UnknownIdentifier "next") -> pure ()
+            other -> assertFailure ("expected next to stay local to if, got: " <> show (fmap (const "val") other))
+        condCount <- newIORef (0 :: Int)
+        let bumpBody = makePrimitiveFunctionBody ConditionalBody Nothing (\_ ->
+              unsafePerformIO $ do
+                atomicModifyIORef' condCount (\n -> (n + 1, ()))
+                pure (Right (booleanValue True)))
+            bumpRaw = evaluatedDependentDeclaration "bump_raw" bumpBody
+            boolTyExpr = EitherType (Equality (natural 0) (natural 1)) (Equality (natural 0) (natural 0))
+            bumpFnExpr = FunctionApplication (FunctionTypeExpression (AtlasMap []) boolTyExpr) (ref "bump_raw")
+        (scCount, rwCountRes) <- rewriteHostFixture
+          (ifPreamble <> ["check_once := (_f : (() -> Bool) -> Any) (do yield if _f () then 10 else 20)"])
+          "check_once"
+        rwCount <- req "rewrite counted condition fixture" rwCountRes
+        checkOnceVal <- req "eval check_once" (executeExpressionInScope scCount rwCount)
+        let scopeWithBump = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "check_once_fn" checkOnceVal
+              , bumpRaw
+              ] scCount
+        writeIORef condCount 0
+        valCount <- req "eval counted condition fixture"
+          (evaluateExpressionInScope scopeWithBump (FunctionApplication (ref "check_once_fn") bumpFnExpr) >>= canonicalValueText)
+        finalCount <- readIORef condCount
+        assertEqual "counted if evaluates to then arm" "10" valCount
+        assertEqual "condition is evaluated exactly once during execution" 1 finalCount
+    , testCase "branch type refinement, dead-branch pruning, and cross-variable constraints" $ do
+        assertEqual "if x > 10 refines then arm to from 11 up" "15"
+          =<< evalIf
+            [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+            "check 15"
+        assertEqual "if x > 10 refines else arm to from 0 to 10 (interior)" "5"
+          =<< evalIf
+            [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+            "check 5"
+        assertEqual "if x > 10 refines else arm to from 0 to 10 (boundary x = 10)" "10"
+          =<< evalIf
+            [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+            "check 10"
+        assertEqual "dead-branch pruning under nested if skips impossible failing arm" "42"
+          =<< evalIf
+            [ "let prune := (_x : Nat -> Any) (do yield if _x > 10 then (if _x > 5 then 42 else (0 < \"nope\")) else 0)" ]
+            "prune 15"
+        assertEqual "nested boolean if condition refines outer branches" "12"
+          =<< evalIf
+            [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
+            "nested 12"
+        assertEqual "nested boolean if condition refines outer else branch" "3"
+          =<< evalIf
+            [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
+            "nested 3"
+        assertEqual "cross-variable nested boolean if refines (x > 10) or (y < 10)"
+          "(15; 4; (3; 12))"
+          =<< evalIf
+            [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
+            "(cross (15; 20); cross (5; 4); cross (3; 12))"
+        (scOverTight, rwOverTightRes) <- rewriteHostFixture
+          (ifPreamble <> ["let tight := (_x : Nat -> Any) (do yield if _x > 10 then (_x ~> from 12 up) else (_x ~> from 0 to 10))"])
+          "tight 11"
+        case rwOverTightRes of
+          Left _ -> pure ()
+          Right rwOverTight -> case executeExpressionInScope scOverTight rwOverTight of
+            Left (AtlasMapFederationOperationRefuted _) -> pure ()
+            other -> assertFailure ("expected over-tight x ~> from 12 up at x=11 to fail, got: " <> show (fmap (const "val") other))
+        assertEqual "if preserves optional value branches" "5"
+          =<< evalIf
+            [ "let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())" ]
+            "(opt true) !? it"
+        assertEqual "if preserves optional-name declaration arm" "a? : 5"
+          =<< evalIf [] "if true then (a? := 5) else (a? := 0)"
+    , testCase "recursive factorial settles in Stage 3 and executes in Stage 4" $
+        assertEqual "recursive factorial via if evaluates to 120" "120"
+          =<< evalIf
+            [ "let fact := (_n : Nat -> Nat) (do yield if _n = 0 then 1 else _n * fact (_n - 1))" ]
+            "fact 5"
+    , testCase "renamed rules, qualified calls, and forwarding rules" $ do
+        assertEqual "renamed rule with unnamed slots (2 arms)" "10"
+          =<< evalIf
+            [ "rule `when %Bool [(yes %(Expr)); (no %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
+            "when true yes 10 no (1 + \"bad\")"
+        assertEqual "renamed rule with unnamed slots (1 arm false -> ())" "()"
+          =<< evalIf
+            [ "rule `when %Bool [(yes %(Expr)); (no %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
+            "when false yes (1 + \"bad\")"
+        assertEqual "renamed rule with named private slots" "22"
+          =<< evalIf
+            [ "rule `choose %(_c : Bool) [(first %(_t : Expr)); (second %(_e : Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
+            "choose false first (1 + \"bad\") second 22"
+        assertEqual "qualified provider@(if ...) stays lazy and resolves in caller scope" "99"
+          =<< evalIf
+            [ "caller_v := 99"
+            , "prov := ((() -> Any) (do rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"
+            ]
+            "prov@(if true then caller_v else (1 + \"bad\"))"
+        assertEqual "forwarding rule preserves condition-local inline bindings" "2"
+          =<< evalIf
+            [ "rule `my_if %(_c : Bool) [(then %(_t : Expr)); (else %(_e : Expr))?]` := if _c then _t else _e" ]
+            "my_if (1 >= (next := 2)) then 1 else next"
+        assertEqual "mixed-scope forwarding evaluates then in caller scope and else in definer scope"
+          "(\"caller_val\"; \"definer_val\")"
+          =<< evalIf
+            [ "definer_mod := ((() -> Any) (do fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this)) ()"
+            , "fallback := \"caller_shadow\""
+            , "caller_x := \"caller_val\""
+            ]
+            "(definer_mod@(with_default true then caller_x); definer_mod@(with_default false then caller_x))"
+    ]
+  where
+    req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+    ifPreamble =
+      [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+      , "false := (0 = 1)"
+      , "true := (0 = 0)"
+      , "Bool := false | true"
+      , "_Direction := $up | $down"
+      , "let `from %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
+      , "let Nat := from 0 up"
+      , "let NatLimit := from 0 to Infinity"
+      , "let Int := [Nat; $Complement?]"
+      , "let IntLimit := [NatLimit; $Complement?]"
+      , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
       ]
-      "prov@(if true then caller_v else (1 + \"bad\"))"
-  assertEqual "forwarding rule preserves condition-local inline bindings" "2"
-    =<< evalIf
-      [ "rule `my_if %(_c : Bool) [(then %(_t : Expr)); (else %(_e : Expr))?]` := if _c then _t else _e" ]
-      "my_if (1 >= (next := 2)) then 1 else next"
-  assertEqual "mixed-scope forwarding evaluates then in caller scope and else in definer scope"
-    "(\"caller_val\"; \"definer_val\")"
-    =<< evalIf
-      [ "definer_mod := ((() -> Any) (do fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this)) ()"
-      , "fallback := \"caller_shadow\""
-      , "caller_x := \"caller_val\""
-      ]
-      "(definer_mod@(with_default true then caller_x); definer_mod@(with_default false then caller_x))"
+    evalIf extraDecls exprSrc = do
+      (sc, rwRes) <- rewriteHostFixture (ifPreamble <> extraDecls) exprSrc
+      rw <- req ("rewrite " <> exprSrc) rwRes
+      req ("eval " <> exprSrc) (executeExpressionInScope sc rw >>= canonicalValueText)

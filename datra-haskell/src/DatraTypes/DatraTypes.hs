@@ -522,6 +522,7 @@ module DatraTypes
   , prepareDependentSlotApplication
   , prepareDependentSlotCapture
   , prepareDependentSlotWitness
+  , prepareDependentSlotWitnessCaptures
   , prepareDependentSlotWitnesses
   , orderedArgumentSchema
   , unorderedArgumentSchema
@@ -810,6 +811,7 @@ import Evaluation.Overload
   , prepareDependentSlotApplication
   , prepareDependentSlotCapture
   , prepareDependentSlotWitness
+  , prepareDependentSlotWitnessCaptures
   , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
   , projectedArgumentSchema

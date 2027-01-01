@@ -142,16 +142,28 @@ evaluateShortCircuitOr leftExpr rightExpr = do
             >>= liftEitherEval . refineValueInScope falseScope
           liftEitherEval (booleanOrValues leftVal rightVal)
 
+-- | One lazy conditional arm bound to its lexical capture scope.
+data ConditionalArm = ConditionalArm
+  { conditionalArmScope :: !Scope
+  , conditionalArmExpression :: !Expression
+  }
+
+-- | Unpacked payload of @Datra.if_body@: condition value, required @then@ arm,
+-- and optional @else@ arm.
+data ConditionalCall = ConditionalCall
+  { conditionalCallCondition :: !InterpretedValue
+  , conditionalCallThen :: !ConditionalArm
+  , conditionalCallElse :: !(Maybe ConditionalArm)
+  }
+
 -- | Path-sensitive @if cond then thenArm (else elseArm)?@ evaluation with
 -- explicit per-arm origin scopes: refines the condition in the active scope,
 -- prunes unsatisfiable branches lazily, and merges reachable open branches via
 -- 'coverFederations' + 'SymbolicIf'.
-evaluateConditionalArms
-  :: InterpretedValue
-  -> (Scope, Expression)
-  -> Maybe (Scope, Expression)
-  -> EvalM InterpretedValue
-evaluateConditionalArms condVal (thenScope, thenExpr) maybeElse = do
+evaluateConditionalArms :: ConditionalCall -> EvalM InterpretedValue
+evaluateConditionalArms (ConditionalCall condVal thenArm maybeElse) = do
+  let thenScope = conditionalArmScope thenArm
+      thenExpr = conditionalArmExpression thenArm
   refinedCond <- liftEitherEval (refineValueInScope thenScope condVal)
   condView <- liftEitherEval (classifyBooleanValue refinedCond)
   case condView of
@@ -163,9 +175,9 @@ evaluateConditionalArms condVal (thenScope, thenExpr) maybeElse = do
       trueOutcome <- liftEitherEval (imposeConditionInScope condTerm AssumeTrue thenScope)
       callerFalse <- liftEitherEval (imposeConditionInScope condTerm AssumeFalse thenScope)
       falseOutcome <- case (maybeElse, callerFalse) of
-        (Just (elseScope, _), RefinedScope _)
-          | scopeEvaluationIdentity elseScope /= scopeEvaluationIdentity thenScope ->
-              liftEitherEval (imposeConditionInScope condTerm AssumeFalse elseScope)
+        (Just elseArm, RefinedScope _)
+          | scopeEvaluationIdentity (conditionalArmScope elseArm) /= scopeEvaluationIdentity thenScope ->
+              liftEitherEval (imposeConditionInScope condTerm AssumeFalse (conditionalArmScope elseArm))
         _ -> pure callerFalse
       case (trueOutcome, falseOutcome) of
         (RefinedScope sT, UnsatisfiableBranch) ->
@@ -183,7 +195,7 @@ evaluateConditionalArms condVal (thenScope, thenExpr) maybeElse = do
   where
     evalElse pickScope = case maybeElse of
       Nothing -> pure emptyAtlasMap
-      Just (elseScope, elseExpr) ->
+      Just (ConditionalArm elseScope elseExpr) ->
         withEvalScope (pickScope elseScope) (evalExpression elseExpr)
 
 -- | Convenience wrapper evaluating both arms in the ambient 'EvalM' scope.
@@ -194,27 +206,25 @@ evaluateConditionalInScope
   -> EvalM InterpretedValue
 evaluateConditionalInScope condVal thenExpr maybeElseExpr = do
   scope <- askScope
-  evaluateConditionalArms condVal (scope, thenExpr) ((scope,) <$> maybeElseExpr)
+  evaluateConditionalArms $
+    ConditionalCall condVal (ConditionalArm scope thenExpr) (ConditionalArm scope <$> maybeElseExpr)
 
 -- | Entry point for @Datra.if_body@, unpacking @(Bool; [Datra.Expr; Datra.Expr])@
 -- or @(Bool; [Datra.Expr])@ and dispatching to 'evaluateConditionalArms'.
 evaluateConditionalCall :: InterpretedValue -> EvalM InterpretedValue
-evaluateConditionalCall arg = do
-  (condVal, thenArm, maybeElseArm) <- liftEitherEval (extractConditionalCall arg)
-  evaluateConditionalArms condVal thenArm maybeElseArm
+evaluateConditionalCall arg =
+  liftEitherEval (extractConditionalCall arg) >>= evaluateConditionalArms
 
-extractConditionalCall
-  :: InterpretedValue
-  -> Either InterpretingError (InterpretedValue, (Scope, Expression), Maybe (Scope, Expression))
+extractConditionalCall :: InterpretedValue -> Either InterpretingError ConditionalCall
 extractConditionalCall arg = do
   members <- finiteMapValuesChecked arg
   case members of
     Just [condVal, armsVal] -> do
       (thenCap, maybeElseCap) <- extractConditionalArms armsVal
-      Right (condVal, armPair thenCap, armPair <$> maybeElseCap)
+      Right (ConditionalCall condVal (armFromCapture thenCap) (armFromCapture <$> maybeElseCap))
     _ -> noAlt
   where
-    armPair cap = (capturedSyntaxOrigin cap, capturedSyntaxExpression cap)
+    armFromCapture cap = ConditionalArm (capturedSyntaxOrigin cap) (capturedSyntaxExpression cap)
     noAlt = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     extractConditionalArms armsVal = do
       inner <- maybe noAlt Right (coalizedUnderlyingValue armsVal)
