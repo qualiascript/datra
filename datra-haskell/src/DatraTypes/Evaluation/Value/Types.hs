@@ -1546,6 +1546,7 @@ symbolicTermFreeOccurrences = go
       SymbolicAnd a b -> Set.union (go a) (go b)
       SymbolicOr a b -> Set.union (go a) (go b)
       SymbolicIf c t e -> Set.unions [go c, go t, go e]
+      SymbolicApplication f a -> Set.union (go f) (go a)
 
 isNeverValue :: InterpretedValue -> Bool
 isNeverValue value = case exactValueForm value of

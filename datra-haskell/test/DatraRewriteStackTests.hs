@@ -4988,13 +4988,17 @@ testPr3eConditionalAndRefinement = do
       boolTyExpr = EitherType (Equality (natural 0) (natural 1)) (Equality (natural 0) (natural 0))
       bumpFnExpr = FunctionApplication (FunctionTypeExpression (AtlasMap []) boolTyExpr) (ref "bump_raw")
   (scCount, rwCountRes) <- rewriteHostFixture
-    (ifPreamble <> ["check_once := (f : (() -> Bool) -> Any) (do yield if f () then 10 else 20)"])
+    (ifPreamble <> ["check_once := (_f : (() -> Bool) -> Any) (do yield if _f () then 10 else 20)"])
     "check_once"
   rwCount <- req "rewrite counted condition fixture" rwCountRes
-  let scopeWithBump = extendDependentDeclarations [bumpRaw] scCount
+  checkOnceVal <- req "eval check_once" (executeExpressionInScope scCount rwCount)
+  let scopeWithBump = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "check_once_fn" checkOnceVal
+        , bumpRaw
+        ] scCount
   writeIORef condCount 0
   valCount <- req "eval counted condition fixture"
-    (executeExpressionInScope scopeWithBump (FunctionApplication rwCount bumpFnExpr) >>= canonicalValueText)
+    (executeExpressionInScope scopeWithBump (FunctionApplication (ref "check_once_fn") bumpFnExpr) >>= canonicalValueText)
   finalCount <- readIORef condCount
   assertEqual "counted if evaluates to then arm" "10" valCount
   assertEqual "condition is evaluated exactly once during execution" 1 finalCount
@@ -5002,38 +5006,38 @@ testPr3eConditionalAndRefinement = do
   -- 3. Path-sensitive branch type refinement, dead-branch pruning, and nested boolean conditions.
   assertEqual "if x > 10 refines then arm to from 11 up" "15"
     =<< evalIf
-      [ "let check := (x : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+      [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
       "check 15"
   assertEqual "if x > 10 refines else arm to from 0 to 10 (interior)" "5"
     =<< evalIf
-      [ "let check := (x : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+      [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
       "check 5"
   assertEqual "if x > 10 refines else arm to from 0 to 10 (boundary x = 10)" "10"
     =<< evalIf
-      [ "let check := (x : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+      [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
       "check 10"
   assertEqual "dead-branch pruning under nested if skips impossible failing arm" "42"
     =<< evalIf
-      [ "let prune := (x : Nat -> Any) (do yield if x > 10 then (if x > 5 then 42 else (0 < \"nope\")) else 0)" ]
+      [ "let prune := (_x : Nat -> Any) (do yield if _x > 10 then (if _x > 5 then 42 else (0 < \"nope\")) else 0)" ]
       "prune 15"
   assertEqual "nested boolean if condition refines outer branches" "12"
     =<< evalIf
-      [ "let nested := (x : Nat -> Any) (do yield if (if x > 10 then true else false) then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+      [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
       "nested 12"
   assertEqual "nested boolean if condition refines outer else branch" "3"
     =<< evalIf
-      [ "let nested := (x : Nat -> Any) (do yield if (if x > 10 then true else false) then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+      [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
       "nested 3"
   -- Cross-variable refinement under (x > 10) or (y < 10) expressed via nested boolean if:
-  -- inside the function body, Stage 3 observes `if` under open `x : Nat, y : Nat` inhabitants.
+  -- inside the function body, Stage 3 observes `if` under open `_x : Nat, _y : Nat` inhabitants.
   assertEqual "cross-variable nested boolean if refines (x > 10) or (y < 10)"
     "(15; 4; (3; 12))"
     =<< evalIf
-      [ "let cross := (x : Nat; y : Nat -> Any) (do yield if (if x > 10 then true else (y < 10)) then (if x <= 10 then (y ~> from 0 to 9) else (x ~> from 11 up)) else ((x ~> from 0 to 10); (y ~> from 10 up)))" ]
+      [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
       "(cross (15; 20); cross (5; 4); cross (3; 12))"
   -- Negative control: over-tightening x ~> from 12 up under x > 10 fails (at x = 11).
   (scOverTight, rwOverTightRes) <- rewriteHostFixture
-    (ifPreamble <> ["let tight := (x : Nat -> Any) (do yield if x > 10 then (x ~> from 12 up) else (x ~> from 0 to 10))"])
+    (ifPreamble <> ["let tight := (_x : Nat -> Any) (do yield if _x > 10 then (_x ~> from 12 up) else (_x ~> from 0 to 10))"])
     "tight 11"
   case rwOverTightRes of
     Left _ -> pure ()
@@ -5043,7 +5047,7 @@ testPr3eConditionalAndRefinement = do
   -- Optional-value and optional-name interaction in if arms.
   assertEqual "if preserves optional value branches" "5"
     =<< evalIf
-      [ "let opt := (b : Bool -> Nat?) (do yield if b then 5 else ())" ]
+      [ "let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())" ]
       "(opt true) !? it"
   assertEqual "if preserves optional-name declaration arm" "a? : 5"
     =<< evalIf [] "if true then (a? := 5) else (a? := 0)"
@@ -5051,7 +5055,7 @@ testPr3eConditionalAndRefinement = do
   -- 4. Recursive function using if settles cleanly in Stage 3 and executes in Stage 4.
   assertEqual "recursive factorial via if evaluates to 120" "120"
     =<< evalIf
-      [ "let fact := (n : Nat -> Nat) (do yield if n = 0 then 1 else n * fact (n - 1))" ]
+      [ "let fact := (_n : Nat -> Nat) (do yield if _n = 0 then 1 else _n * fact (_n - 1))" ]
       "fact 5"
 
   -- 5. Renamed rules (unnamed and named slots), qualified calls, and forwarding rules.

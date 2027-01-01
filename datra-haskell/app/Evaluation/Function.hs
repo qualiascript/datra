@@ -348,21 +348,32 @@ applyFunction
 applyFunction identity activation callable input =
   case attachBodyToSignature callable input of
     Just attached -> attached
-    Nothing -> case selectFunctionCandidate preparations of
-      Right (function, preparedCall)
-        | Just invoke <- functionInvoker function -> do
-          invocation <- invoke identity activation preparedCall
-          let value = functionInvocationValue invocation
-          if functionValidatesResult function
-            then do
-              checked <- contextuallySpecify value (functionCodomain function)
-              pure (checked, Just (functionCodomain function))
-            else pure (value, functionInvocationContract invocation)
-      Right _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      Left failure -> Left failure
+    Nothing -> case interpretedInhabitant callable of
+      Just (bound, fnTerm) ->
+        case selectFunctionCandidate (preparationsFor bound) of
+          Right (function, _) ->
+            let codomain = functionCodomain function
+            in Right
+              ( makeInhabitantValue codomain
+                  (SymbolicApplication fnTerm (symbolicTermOf input))
+              , Just codomain
+              )
+          Left failure -> Left failure
+      Nothing -> case selectFunctionCandidate (preparationsFor callable) of
+        Right (function, preparedCall)
+          | Just invoke <- functionInvoker function -> do
+            invocation <- invoke identity activation preparedCall
+            let value = functionInvocationValue invocation
+            if functionValidatesResult function
+              then do
+                checked <- contextuallySpecify value (functionCodomain function)
+                pure (checked, Just (functionCodomain function))
+              else pure (value, functionInvocationContract invocation)
+        Right _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        Left failure -> Left failure
   where
-    preparations = [(function, prepare function)
-      | function <- functionAlternatives callable]
+    preparationsFor target = [(function, prepare function)
+      | function <- functionAlternatives target]
     prepare function =
       case attempt input of
         Right prepared -> Right prepared

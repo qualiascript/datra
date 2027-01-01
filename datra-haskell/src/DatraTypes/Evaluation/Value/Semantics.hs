@@ -221,6 +221,7 @@ data SymbolicTermF val
   | SymbolicAnd !(SymbolicTermF val) !(SymbolicTermF val)
   | SymbolicOr !(SymbolicTermF val) !(SymbolicTermF val)
   | SymbolicIf !(SymbolicTermF val) !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicApplication !(SymbolicTermF val) !(SymbolicTermF val)
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
 canonicalLessThanTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
