@@ -37,6 +37,7 @@ newtype StableConfederalDataKleisliHom
       (StableConfederalDataHom source (transform target))
 
 -- | Regard a base-category arrow into @T target@ as a Kleisli arrow.
+-- ALIGN: STACONFDA-KLEISLI-WRAP.
 stableConfederalKleisliHom
   :: StableConfederalDataHom source (transform target)
   -> StableConfederalDataKleisliHom transform source target
@@ -44,6 +45,7 @@ stableConfederalKleisliHom =
   StableConfederalDataKleisliHom
 
 -- | Forget a Kleisli arrow to its underlying natural transformation.
+-- ALIGN: STACONFDA-KLEISLI-UNWRAP.
 stableConfederalKleisliArrow
   :: StableConfederalDataKleisliHom transform source target
   -> StableConfederalDataHom source (transform target)
@@ -51,6 +53,7 @@ stableConfederalKleisliArrow
   (StableConfederalDataKleisliHom arrow) = arrow
 
 -- | Evaluate a Kleisli arrow at one Atlas confederation.
+-- ALIGN: STACONFDA-KLEISLI-APPLY.
 mapStableConfederalKleisliHom
   :: StableConfederalDataKleisliHom transform source target
   -> StableConfederalDataValue source object
@@ -59,6 +62,8 @@ mapStableConfederalKleisliHom =
   mapStableConfederalDataHom . stableConfederalKleisliArrow
 
 -- | The identity Kleisli arrow, supplied by the monad unit.
+-- ALIGN: STACONFDA-KLEISLI-RETURN.
+-- ALIGN: STACONFDA-KLEISLI-EVAL-RETURN.
 stableConfederalKleisliReturn
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
@@ -67,6 +72,11 @@ stableConfederalKleisliReturn monad =
   stableConfederalKleisliHom . stableConfederalReturn monad
 
 -- | Compose Kleisli arrows in categorical order.
+-- ALIGN: STACONFDA-KLEISLI-COMPOSE.
+-- ALIGN: STACONFDA-KLEISLI-LEFT.
+-- ALIGN: STACONFDA-KLEISLI-RIGHT.
+-- ALIGN: STACONFDA-KLEISLI-ASSOC.
+-- ALIGN: STACONFDA-KLEISLI-EVAL-COMP.
 composeStableConfederalKleisliHoms
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData middle
@@ -84,6 +94,7 @@ composeStableConfederalKleisliHoms monad middle target second first =
       (stableConfederalKleisliArrow second))
 
 -- | Haskell-style bind order: computation first, continuation second.
+-- ALIGN: STACONFDA-KLEISLI-BIND.
 stableConfederalKleisliBind
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData middle

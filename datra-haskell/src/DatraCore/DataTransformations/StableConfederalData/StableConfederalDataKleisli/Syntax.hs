@@ -70,6 +70,7 @@ data ProgramResult
              transform source target)
 
 -- | Introduce an existing Kleisli arrow as one syntax step.
+-- ALIGN: STACONFDA-PROGRAM-STEP.
 step
   :: StableConfederalData target
   -> StableConfederalDataKleisliHom transform source target
@@ -77,6 +78,8 @@ step
 step target arrow = ProgramResult target (const arrow)
 
 -- | Lift a base-category arrow into the Kleisli syntax.
+-- ALIGN: STACONFDA-PROGRAM-LIFT.
+-- ALIGN: STACONFDA-PROGRAM-LIFT-COMP.
 lift
   :: StableConfederalData target
   -> StableConfederalDataHom source target
@@ -87,6 +90,7 @@ lift target arrow =
       (stableConfederalReturn monad target Category.. arrow)
 
 -- | Interpret a program using one commutative stable-confederal monad.
+-- ALIGN: STACONFDA-PROGRAM-TARGET.
 run
   :: CommutativeStableConfederalDataMonad transform
   -> Program transform source target
@@ -94,6 +98,9 @@ run
 run monad (ProgramResult _ build) = build monad
 
 -- | The identity program, given by the Kleisli-category identity.
+-- ALIGN: STACONFDA-PROGRAM-RETURN.
+-- ALIGN: STACONFDA-PROGRAM-FIRST.
+-- ALIGN: STACONFDA-PROGRAM-LAST.
 return
   :: StableConfederalData values
   -> Program transform values values
@@ -105,6 +112,9 @@ return values =
 --
 -- This is the operation used for expression statements by @QualifiedDo@.
 infixl 1 >>
+-- ALIGN: STACONFDA-PROGRAM-SEQUENCE.
+-- ALIGN: STACONFDA-PROGRAM-SEQUENCE-TARGET.
+-- ALIGN: STACONFDA-PROGRAM-ASSOC.
 (>>)
   :: Program transform source middle
   -> Program transform middle target
@@ -120,6 +130,7 @@ ProgramResult middle buildFirst >> ProgramResult target buildSecond =
 
 -- | Left-to-right Kleisli composition.
 infixr 1 >=>
+-- ALIGN: STACONFDA-PROGRAM-FORWARD.
 (>=>)
   :: Program transform source middle
   -> Program transform middle target
@@ -128,6 +139,7 @@ infixr 1 >=>
 
 -- | Right-to-left Kleisli composition.
 infixr 1 <=<
+-- ALIGN: STACONFDA-PROGRAM-REVERSE.
 (<=<)
   :: Program transform middle target
   -> Program transform source middle

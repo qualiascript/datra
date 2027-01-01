@@ -62,6 +62,7 @@ data StableConfederalDataEndofunctor
 
 -- | Construct an endofunctor from its object and arrow actions and the two
 -- functor-law witnesses.
+-- ALIGN: STACONFDA-MONAD-FUNCTOR.
 stableConfederalDataEndofunctor
   :: (forall values.
        StableConfederalData values
@@ -106,6 +107,7 @@ mapStableConfederalDataArrow
   (StableConfederalDataEndofunctor _ arrowMap _ _) = arrowMap
 
 -- | Invoke the endofunctor identity-law witness.
+-- ALIGN: STACONFDA-MONAD-FUNCTOR-IDENTITY.
 stableConfederalEndofunctorIdentity
   :: StableConfederalDataEndofunctor transform
   -> StableConfederalData values
@@ -114,6 +116,7 @@ stableConfederalEndofunctorIdentity
   (StableConfederalDataEndofunctor _ _ law _) = law
 
 -- | Invoke the endofunctor composition-law witness.
+-- ALIGN: STACONFDA-MONAD-FUNCTOR-COMP.
 stableConfederalEndofunctorComposition
   :: StableConfederalDataEndofunctor transform
   -> StableConfederalData source
@@ -164,6 +167,7 @@ data CommutativeStableConfederalDataMonad
 
 -- | Construct a commutative monad from an endofunctor, unit, multiplication,
 -- Fubini map, the three monad laws, and the commutativity law.
+-- ALIGN: STACONFDA-MONAD-INTERCHANGE.
 commutativeStableConfederalDataMonad
   :: StableConfederalDataEndofunctor transform
   -> (forall values.
@@ -197,6 +201,8 @@ commutativeStableConfederalDataMonad =
   CommutativeStableConfederalDataMonad
 
 -- | Monad unit, analogous to Haskell's 'return'.
+-- ALIGN: STACONFDA-MONAD-PURE.
+-- ALIGN: STACONFDA-MONAD-PURE-NATURAL.
 stableConfederalReturn
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
@@ -206,6 +212,7 @@ stableConfederalReturn
     unit
 
 -- | Monad endofunctor action, analogous to Haskell's 'fmap'.
+-- ALIGN: STACONFDA-MONAD-FMAP.
 stableConfederalFmap
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData source
@@ -218,6 +225,8 @@ stableConfederalFmap
     mapStableConfederalDataArrow functor
 
 -- | Monad multiplication, analogous to Haskell's 'join'.
+-- ALIGN: STACONFDA-MONAD-JOIN.
+-- ALIGN: STACONFDA-MONAD-JOIN-NATURAL.
 stableConfederalJoin
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
@@ -228,6 +237,8 @@ stableConfederalJoin
     multiplication
 
 -- | Haskell-style Kleisli bind in the stable-confederal presheaf category.
+-- ALIGN: STACONFDA-MONAD-BIND.
+-- ALIGN: STACONFDA-MONAD-EVALUATE.
 stableConfederalBind
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData middle
@@ -253,6 +264,11 @@ mapMonadObject
     mapStableConfederalDataObject functor
 
 -- | The symmetric Fubini map witnessing compatibility with horizontal sum.
+-- ALIGN: STACONFDA-MONAD-FUBINI.
+-- ALIGN: STACONFDA-MONAD-FUBINI-NATURAL.
+-- ALIGN: STACONFDA-MONAD-FUBINI-ASSOC.
+-- ALIGN: STACONFDA-MONAD-FUBINI-PURE.
+-- ALIGN: STACONFDA-MONAD-FUBINI-JOIN.
 stableConfederalFubini
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData left
@@ -264,6 +280,7 @@ stableConfederalFubini
   (CommutativeStableConfederalDataMonad _ _ _ fubini _ _ _ _) =
     fubini
 
+-- ALIGN: STACONFDA-MONAD-LEFT.
 stableConfederalMonadLeftIdentity
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
@@ -271,6 +288,7 @@ stableConfederalMonadLeftIdentity
 stableConfederalMonadLeftIdentity
   (CommutativeStableConfederalDataMonad _ _ _ _ law _ _ _) = law
 
+-- ALIGN: STACONFDA-MONAD-RIGHT.
 stableConfederalMonadRightIdentity
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
@@ -278,6 +296,7 @@ stableConfederalMonadRightIdentity
 stableConfederalMonadRightIdentity
   (CommutativeStableConfederalDataMonad _ _ _ _ _ law _ _) = law
 
+-- ALIGN: STACONFDA-MONAD-ASSOC.
 stableConfederalMonadAssociativity
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
@@ -285,6 +304,7 @@ stableConfederalMonadAssociativity
 stableConfederalMonadAssociativity
   (CommutativeStableConfederalDataMonad _ _ _ _ _ _ law _) = law
 
+-- ALIGN: STACONFDA-MONAD-COMMUTES.
 stableConfederalMonadCommutativity
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData left

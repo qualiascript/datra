@@ -68,6 +68,8 @@ type instance
 
 -- | Introduce a generator at the horizontal sum of its two indexing
 -- confederations.
+-- ALIGN: HOR-SUM-INTRO.
+-- ALIGN: HOR-SUM-OBSERVERS.
 horizontalSumValue
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation rightScope rightIndex
@@ -85,6 +87,11 @@ horizontalSumValue left right =
   HorizontalSumValue left right identityAtlasConfederationHom
 
 -- | Day convolution extending Atlas horizontal sum to stable confederal data.
+-- ALIGN: HOR-SUM-ACTION.
+-- ALIGN: HOR-SUM-LOOKUP.
+-- ALIGN: HOR-SUM-OBSERVE.
+-- ALIGN: HOR-SUM-OBSERVE-LOOKUP.
+-- ALIGN: HOR-SUM-COHERENCE.
 horizontalSum
   :: StableConfederalData left
   -> StableConfederalData right
@@ -111,6 +118,7 @@ horizontalSum _ _ =
 -- | Infix form of 'horizontalSum'.
 infixr 6 |+|
 
+-- ALIGN: HOR-SUM-BIFUNCTOR.
 (|+|)
   :: StableConfederalData left
   -> StableConfederalData right
@@ -118,6 +126,9 @@ infixr 6 |+|
 (|+|) = horizontalSum
 
 -- | Apply two natural transformations under horizontal sum.
+-- ALIGN: HOR-SUM-HOM.
+-- ALIGN: HOR-SUM-OBSERVE-MAP.
+-- ALIGN: HOR-SUM-TENSOR-MAP.
 horizontalSumHom
   :: forall leftSource rightSource leftTarget rightTarget.
      StableConfederalData leftSource
