@@ -549,6 +549,18 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(retained, case)
             self.assertNotIn(omitted, case)
 
+    def test_singleton_guard_reuses_only_verified_local_interfaces(self):
+        source = guards.SINGLETON_PUBLIC_SOURCE
+        modules = liquid.source_modules()
+        self.assertIn("import Data.Maybe (fromJust)", source)
+        with patch.object(liquid, "checked_interfaces", return_value=None) as interfaces:
+            self.assertIsNone(guards.guard_context(source, None, [], {}, modules))
+            interfaces.assert_called_once()
+            self.assertIn("StableConfederalData", interfaces.call_args.args[-1])
+            interfaces.return_value = "verified"
+            self.assertIsNotNone(guards.guard_context(source, None, [], {}, modules))
+            self.assertIsNone(guards.guard_context(source + "import Untracked\n", None, [], {}, modules))
+
     def test_singleton_restriction_observes_lookups_before_kan_elimination(self):
         source = guards.SINGLETON_PUBLIC_SOURCE
         cases = guards.SINGLETON_PUBLIC_GUARDS

@@ -19431,7 +19431,7 @@
         "embeddedAtlasFederationLookup"
       ],
       "lean_target": "Datra.Executable.StableConfederalData",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "SingletonFamily",
         "ForgottenAtlasFederation"

@@ -151,7 +151,8 @@ def guard_context(source, directory, command, configuration, modules):
     imports = liquid.source_imports(source)
     if (configuration is None
             or set(imports) - modules.keys() - {
-                "Control.Category", "Data.Coerce", "Data.List.NonEmpty", "Data.Proxy", "Data.Void", "Numeric.Natural",
+                "Control.Category", "Data.Coerce", "Data.List.NonEmpty", "Data.Maybe",
+                "Data.Proxy", "Data.Void", "Numeric.Natural",
             }
             or len(imports) != len(re.findall(r"^\s*import\b", source, re.M))
             or re.search(r'^\s*#(?!include "[^"]*LiquidPlugin.h")', source, re.M)):
@@ -2867,7 +2868,7 @@ observedFederation = embeddedAtlasFederationLookup
 
 {-@ ple observedForget @-}
 {-@ observedForget :: a:AtlasFederation s i
-      -> {d:DataTransformation (ForgottenAtlasFederation s i) |
+      -> {d:DataTransformation (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
            d == forgetStableConfederalDataToDataTransformation (embedAtlasFederation a)} @-}
 observedForget :: AtlasFederation s i -> DataTransformation (ForgottenAtlasFederation s i)
 observedForget = forgetAtlasFederationToDataTransformation

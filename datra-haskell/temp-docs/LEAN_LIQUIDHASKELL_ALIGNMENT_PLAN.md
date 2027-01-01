@@ -71,10 +71,10 @@ retains each component and its identity path in both directions.
 Federation separation checks the two selected owners and retains the
 certificate for every pair of distinct ranks. All twelve `AtlasSequence`
 modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has eleven aligned and five partial modules.
+`DataTransformations` has twelve aligned and four partial modules.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) checks
 the observer at its selected action. The [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
-needs the public checks of both singleton equations and both lookup paths.
+checks both singleton equations and both lookup paths at that action.
 The Atlas map federation must also cover each navigation owner.
 The [Day tensor, monad and Kleisli models](#day-lookup-and-monadic-sequencing)
 verify the equations for lawful actions. The Day client checks the stored
@@ -543,10 +543,11 @@ The inventory check passes with 2,310 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 290 inventoried modules have executable models. Of these, 285 are
-aligned and five are partial. Singleton restriction needs public
-verification. Atlas map federation needs construction and contract work. The commutative monad needs checks on
-its stored laws. Both Kleisli modules need proof coverage.
+All 290 inventoried modules have executable models. Of these, 286 are
+aligned and four are partial. Atlas map federation needs a checked
+callback and an interpretation of its navigation owners. The commutative
+monad needs checks on its stored laws. Both Kleisli modules need proof
+coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
@@ -2073,8 +2074,14 @@ The focused Core tests observe 41 before and after the identity,
 42 after incrementing and 43 after applying the increment twice.
 LiquidHaskell checks all 106 constraints in `StableConfederalData.Internal`.
 The public `StableConfederalData` interface exports the singleton lookup
-and observer laws. The 25 cases in `SingletonRestrictionPublicGuard`
-need verification through those exports.
+and observer laws. `SingletonRestrictionPublicGuard` accepts its baseline
+and rejects all 25 mutations in two compiler calls. The cold run takes
+811 seconds, including 360 seconds of cooling. Use a 64 GB heap cap with
+compacting GC, heap growth 1.5 and a 1 GB stack for this client and the
+worker export. The focused root reuses all 132 interfaces. With the
+same inputs the baseline and all 25 mutations replay in 0.3 seconds
+with zero compiler calls. The guard cache checks the local interfaces
+and recognizes `Data.Maybe` from the pinned `base` package.
 
 [The empty map](../../datra-lean/Executable/StableConfederalData/EmptyMap.lean)
 acts by precomposition into the empty confederation. `dayIso` identifies
@@ -5149,7 +5156,7 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=25 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=StableConfederalData
 make -C datra-haskell verify-liquid-focused MODULES=StableConfederalData MAX_CHECKS=4
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
+GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
   GUARD_CLIENTS=SingletonRestrictionPublicGuard \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=HorizontalSum
@@ -5262,7 +5269,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [StableConfederalData.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs) | P | Medium | Check the 25 public singleton, represented lookup and Kan observation cases against the exported interface. |
 | [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C | Large | Check the stored action and callback. Supply the owners in `Native.covers_iff_owners` and test which decoders the public Kan eliminator permits in the one-cell example. |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Require `CommutativeStableConfederalDataMonad` to check the endofunctor and monad laws, naturality of unit and join, Fubini coherence and compatibility of Fubini with both unit and join. Tie each equation to the stored operations. |
 | [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public wrapper and composition against `eval_compose`. Check both identities and associativity with the selected monad, actual intermediate action and retained target. |
@@ -5276,11 +5282,12 @@ The two chains share the checked confederal presheaf interface.
 
 | Chain | Start here | What it unlocks |
 | --- | --- | --- |
-| Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses its forgotten action. The Lean arrow construction can proceed independently. |
+| Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses the checked forgotten action and the Lean arrow construction. |
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
 
-The endofunctor contracts and the Kleisli wrapper round trip can proceed
-independently of navigation coverage. Reassess the cheapest unblocked
+Check the stored federation and the two kinds of navigation endpoint
+first. The endofunctor contracts and the Kleisli wrapper round trip can
+proceed independently of navigation coverage. Reassess the cheapest unblocked
 step after each check. Run one compiler at a time.
 
 ### Singleton restriction
