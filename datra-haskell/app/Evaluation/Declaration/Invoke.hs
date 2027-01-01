@@ -90,6 +90,7 @@ import Evaluation.Declaration.Canonical
 import Evaluation.Expression.Block (constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (withProtectedScope, withProtectedScopeContainer)
+import Evaluation.Expression.Recursion (staticDeclarationPrimitiveBodyKind)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , bindSyntaxSlot
@@ -112,6 +113,7 @@ import Evaluation.Scope.Lookup
   , SelectedMember (..)
   , selectForwardedDeclarationSyntax
   )
+import Evaluation.Scope.Refinement (evaluateShortCircuitBoolCaptures)
 
 type ForwardedSyntax = Expression -> Either InterpretingError (Maybe (Scope, Expression))
 
@@ -222,22 +224,27 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
   mSeed <- askDeclarationSeed (scopedDeclarationOccurrence scoped)
   case mSeed of
     Just seed -> invokeSeededDeclarationBranch seed captures
-    Nothing -> do
-      prepared <- prepareSelectedDeclarationBranch selected targets
-      select <- captureSelectMember
-      let slots = preparedDeclarationCaptures prepared
-          forward = selectForwardedDeclarationSyntax select caller
-      case scopedDependentDeclarationSource scoped of
-        Just (maybeAnn, implementation) | Just pairs <- zipExact slots captures -> do
-          ((syntaxBindings, groupedArgs), _) <- runStateT
-            (traverseBranchCaptureGroupWith (classifyLeaf forward caller) isolateSiblings branch pairs)
-            []
-          evaluateDirectBranchApplication scoped
-            caller (dependentDeclarationBranchOrdinal branch)
-            maybeAnn implementation prepared syntaxBindings groupedArgs
-        _ -> do
-          callable <- selectedDeclarationBranchValue caller reference selected prepared slots []
-          invokeDeclarationBranch forward select callable captures
+    Nothing -> case (staticDeclarationPrimitiveBodyKind scoped, captures) of
+      (Just ShortCircuitAndBody, [leftCap, rightCap]) ->
+        evaluateShortCircuitBoolCaptures AssumeTrue leftCap rightCap
+      (Just ShortCircuitOrBody, [leftCap, rightCap]) ->
+        evaluateShortCircuitBoolCaptures AssumeFalse leftCap rightCap
+      _ -> do
+        prepared <- prepareSelectedDeclarationBranch selected targets
+        select <- captureSelectMember
+        let slots = preparedDeclarationCaptures prepared
+            forward = selectForwardedDeclarationSyntax select caller
+        case scopedDependentDeclarationSource scoped of
+          Just (maybeAnn, implementation) | Just pairs <- zipExact slots captures -> do
+            ((syntaxBindings, groupedArgs), _) <- runStateT
+              (traverseBranchCaptureGroupWith (classifyLeaf forward caller) isolateSiblings branch pairs)
+              []
+            evaluateDirectBranchApplication scoped
+              caller (dependentDeclarationBranchOrdinal branch)
+              maybeAnn implementation prepared syntaxBindings groupedArgs
+          _ -> do
+            callable <- selectedDeclarationBranchValue caller reference selected prepared slots []
+            invokeDeclarationBranch forward select callable captures
   where
     isolateSiblings members = StateT $ \entryBindings -> do
       results <- traverse (\member -> fst <$> runStateT member entryBindings) members
@@ -264,6 +271,16 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
               in pure ((synBinding, positional), ambientBindings)
             Nothing -> evalSemanticLeaf activeCaller ambientBindings slot capture
         Nothing
+          | Just elemTarget <- syntaxListElement target
+          , syntaxCaptureCategory elemTarget == Just ExpressionAST -> do
+              mStructural <- liftEitherEval
+                (prepareStructuralDeclarationCapture forward activeCaller slot capture)
+              case mStructural of
+                Just (origin, expressionValue) ->
+                  let origin' = extendParameterBindings ambientBindings origin
+                      packed = packSyntaxExpressionList origin' expressionValue
+                  in pure (([], Just (DirectSyntaxArg slot packed)), ambientBindings)
+                Nothing -> evalSemanticLeaf activeCaller ambientBindings slot capture
           | isDeclarationExpressionTarget target -> do
               mStructural <- liftEitherEval
                 (prepareStructuralDeclarationCapture forward activeCaller slot capture)
@@ -276,6 +293,17 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
                         )
                 _ -> evalSemanticLeaf activeCaller ambientBindings slot capture
           | otherwise -> evalSemanticLeaf activeCaller ambientBindings slot capture
+
+    packSyntaxExpressionList origin expressionValue =
+      let rawItems = extractListItems expressionValue
+          wrapped = map (makeSyntaxExpressionValue origin) rawItems
+      in coalizeValue (buildAtlasMapFromValues makeAtlasMap rawItems wrapped)
+      where
+        extractListItems (CoalizedMap items) = items
+        extractListItems (AtlasMap items) = items
+        extractListItems (MapConcatenation left right) =
+          extractListItems left <> extractListItems right
+        extractListItems single = [single]
 
     evalSemanticLeaf activeCaller ambientBindings slot capture = do
       (val, collected) <- case capture of

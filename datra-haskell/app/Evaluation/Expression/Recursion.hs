@@ -4,6 +4,8 @@
 module Evaluation.Expression.Recursion
   ( RecursivePrefix (..)
   , RecursiveCollection (..)
+  , staticDeclarationPrimitiveBodyKind
+  , staticBranchPrimitiveBodyKind
   , isFixedPointBranch
   , lazyRecursivePrefix
   , accessRepeatedPrefix
@@ -93,24 +95,23 @@ resolvesToOccurrence findDeclaration startScope targetOccurrence =
                      Nothing -> False
       _ -> False
 
--- | Non-forcing structural check whether a static declaration branch reference
--- resolves to a rule backed by @Datra.fun_body@ ('FixedPointBody'). Never
--- forces user declaration bodies or matches surface rule names by string.
-isFixedPointBranch :: DeclarationBranchReference Expression -> Scope -> Bool
-isFixedPointBranch reference scope =
-  maybe False (declIsFixedPoint Set.empty . scopedDependentDeclarationBranchDeclaration)
-    (resolveStaticDeclarationBranch reference scope)
+-- | Non-forcing structural lookup of the 'PrimitiveFunctionBodyKind' backing a
+-- declaration (following static alias chains without forcing user bodies or
+-- matching surface rule names by string).
+staticDeclarationPrimitiveBodyKind
+  :: ScopedDependentDeclaration
+  -> Maybe PrimitiveFunctionBodyKind
+staticDeclarationPrimitiveBodyKind = declPrimitiveKind Set.empty
   where
-    declIsFixedPoint visited decl
-      | Set.member occ visited = False
+    declPrimitiveKind visited decl
+      | Set.member occ visited = Nothing
       | otherwise = case scopedDependentDeclarationEvaluatedImplementation decl of
           Just (InterpretedDependentDeclarationValue val) ->
-            functionPrimitiveBodyKind val == Just FixedPointBody
-          _ -> maybe False
-            (\impl -> maybe False (declIsFixedPoint (Set.insert occ visited))
-              (resolveStaticDecl (Set.insert occ visited)
-                (scopedDependentDeclarationScope decl) (bodyOf impl)))
-            (scopedDependentDeclarationImpl decl)
+            functionPrimitiveBodyKind val
+          _ -> scopedDependentDeclarationImpl decl >>= \impl ->
+            resolveStaticDecl (Set.insert occ visited)
+              (scopedDependentDeclarationScope decl) (bodyOf impl)
+              >>= declPrimitiveKind (Set.insert occ visited)
       where
         occ = scopedDeclarationOccurrence decl
 
@@ -139,6 +140,22 @@ isFixedPointBranch reference scope =
 
     singleCandidate [only] = Just only
     singleCandidate _ = Nothing
+
+-- | Non-forcing lookup of the 'PrimitiveFunctionBodyKind' backing a static
+-- declaration branch reference.
+staticBranchPrimitiveBodyKind
+  :: DeclarationBranchReference Expression
+  -> Scope
+  -> Maybe PrimitiveFunctionBodyKind
+staticBranchPrimitiveBodyKind reference scope =
+  resolveStaticDeclarationBranch reference scope
+    >>= staticDeclarationPrimitiveBodyKind . scopedDependentDeclarationBranchDeclaration
+
+-- | Non-forcing structural check whether a static declaration branch reference
+-- resolves to a rule backed by @Datra.fun_body@ ('FixedPointBody').
+isFixedPointBranch :: DeclarationBranchReference Expression -> Scope -> Bool
+isFixedPointBranch reference scope =
+  staticBranchPrimitiveBodyKind reference scope == Just FixedPointBody
 
 fixedPointOperandIn :: Scope -> Expression -> Maybe Expression
 fixedPointOperandIn scope expression = case expression of

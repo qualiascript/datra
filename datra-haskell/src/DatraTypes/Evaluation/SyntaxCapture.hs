@@ -7,6 +7,7 @@ module Evaluation.SyntaxCapture
   , isBlockCaptureTarget
   , isLazySyntaxCaptureTarget
   , syntaxCaptureCategory
+  , syntaxListElement
   ) where
 
 import Data.List.NonEmpty qualified as NonEmpty
@@ -14,6 +15,7 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( Expression
       ( AtlasMap
+      , CoalizedMap
       , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
@@ -132,12 +134,12 @@ isBlockCaptureTarget target = case syntaxCaptureCategory target of
   _ -> False
 
 -- | Test whether a capture target carries unevaluated lazy syntax
--- (@Datra.Expr@ or @Datra.Block@).
+-- (@Datra.Expr@, @Datra.Block@, or a syntax list such as @List Datra.Expr@).
 isLazySyntaxCaptureTarget :: InterpretedValue -> Bool
 isLazySyntaxCaptureTarget target = case syntaxCaptureCategory target of
   Just ExpressionAST -> True
   Just BlockAST -> True
-  _ -> False
+  _ -> maybe False isLazySyntaxCaptureTarget (syntaxListElement target)
 
 -- | Project the underlying 'SyntaxCategory' of a capture target (after
 -- stripping outer identifier and optional wrappers), if any.
@@ -157,6 +159,7 @@ captureSyntaxList
   -> Expression
   -> Maybe Expression
 captureSyntaxList element captured = case captured of
+  CoalizedMap members -> CoalizedMap <$> traverse captureMember members
   AtlasMap members -> AtlasMap <$> traverse captureMember members
   MapConcatenation left right ->
     MapConcatenation

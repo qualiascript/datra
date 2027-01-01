@@ -162,6 +162,12 @@ data PrimitiveFunctionBodyKind
   | FixedPointBody
   | FixedPointTypeBody
   | JustBody
+  | WithBody
+  | LengthBody
+  | SubfederationBody
+  | LogicalNotBody
+  | ShortCircuitAndBody
+  | ShortCircuitOrBody
   deriving (Eq, Ord, Show)
 
 -- | Opaque structural equality identity for concrete function values.

@@ -147,6 +147,7 @@ module DatraTypes
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , syntaxCaptureCategory
+  , syntaxListElement
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
   , isLazySyntaxCaptureTarget
@@ -643,6 +644,7 @@ import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , syntaxCaptureCategory
+  , syntaxListElement
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
   , isLazySyntaxCaptureTarget

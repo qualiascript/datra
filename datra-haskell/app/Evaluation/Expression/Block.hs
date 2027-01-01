@@ -10,6 +10,7 @@ module Evaluation.Expression.Block
   , resolveExpressionBlock
   , installResolvedBlock
   , executeExpressionBlockM
+  , executeExpressionBlockWithImportsM
   ) where
 
 import Control.Applicative ((<|>))
@@ -44,6 +45,7 @@ import Evaluation.Closure
 import Evaluation.Scope
   ( enterScopeM
   , extendClosedBlockInputs
+  , extendStrictImports
   , handoffScopeValue
   , pushLocalDeclarationGroup
   , rebindScopeActivation
@@ -269,11 +271,31 @@ installResolvedBlock mode resolved resultBase =
       UncheckedBlockFrame -> pure target
 
 executeExpressionBlockM :: EvaluatedExpressionBlock -> EvalM InterpretedValue
-executeExpressionBlockM evaluatedBlock = do
+executeExpressionBlockM = executeExpressionBlockWithImportsM []
+
+executeExpressionBlockWithImportsM
+  :: [InterpretedValue]
+  -> EvaluatedExpressionBlock
+  -> EvalM InterpretedValue
+executeExpressionBlockWithImportsM strictImports evaluatedBlock = do
   scope <- askScope
   replayId <- freshEvalIdentity
   let resolved = resolveExpressionBlock replayId scope evaluatedBlock
-  liveBase <- enterScopeM (rebindScopeActivation scope (blockResultScope (blockOriginScopes resolved)))
-  completed <- installResolvedBlock AdmittedBlockFrame resolved liveBase
-  result <- withEvalScope completed (evalExpression (blockOriginResult resolved))
+      withImports s
+        | null strictImports = s
+        | otherwise = extendStrictImports strictImports s
+      importedResolved = case blockOriginScopes resolved of
+        SharedBlockScope s ->
+          makeExpressionBlockOrigin (SharedBlockScope (withImports s))
+            (blockOriginDeclarations resolved)
+            (blockOriginResult resolved)
+        SplitBlockScopes declsScope resultScope ->
+          makeExpressionBlockOrigin
+            (SplitBlockScopes (withImports declsScope) (withImports resultScope))
+            (blockOriginDeclarations resolved)
+            (blockOriginResult resolved)
+  liveBase <- enterScopeM
+    (rebindScopeActivation scope (blockResultScope (blockOriginScopes importedResolved)))
+  completed <- installResolvedBlock AdmittedBlockFrame importedResolved liveBase
+  result <- withEvalScope completed (evalExpression (blockOriginResult importedResolved))
   pure (handoffScopeValue completed result)

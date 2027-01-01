@@ -40,12 +40,12 @@ Datra@(
                 (((Bool; [Datra.Expr; Datra.Expr]) | (Bool; [Datra.Expr])) -> Any) Datra.if_body
             rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body
             rule `with %(List Datra.Expr) %(Datra.ExpressionBlock)` :=
-                (List Datra.Expr; Datra.ExpressionBlock -> Datra.Expr) Datra.with_body
+                (List Datra.Expr; Datra.ExpressionBlock -> Any) Datra.with_body
 
             # These parsing rules are ordered from lower to higher precedence.
             rule `%Bool or %Bool` := (Bool; Bool -> Bool) Datra.or_body
             rule `%Bool and %Bool` := (Bool; Bool -> Bool) Datra.and_body
-            rule `%(Datra.Expr) of %(Datra.Expr)` := (Datra.Expr; Datra.Expr -> Datra.Expr) Datra.of_body
+            rule `%(Datra.Expr) of %(Datra.Expr)` := (Datra.Expr; Datra.Expr -> Bool) Datra.of_body
             rule `not %Bool` := (Bool -> Bool) Datra.not_body
 
             let List := (&T? -> Any) (do yield [fun (() | (T; this))])

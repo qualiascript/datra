@@ -3184,6 +3184,12 @@ testDatraHost = do
     , "range_body"
     , "if_body"
     , "fun_body"
+    , "with_body"
+    , "len_body"
+    , "of_body"
+    , "not_body"
+    , "and_body"
+    , "or_body"
     , "fun_type"
     ]
     names
@@ -3195,7 +3201,7 @@ testDatraHost = do
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  assertEqual "complete family retains the unnamed descriptor" 27
+  assertEqual "complete family retains the unnamed descriptor" 33
     (length complete)
   let openHost name = either (fail . show) pure $
         evaluateClosedWithDeclarations [declaration]

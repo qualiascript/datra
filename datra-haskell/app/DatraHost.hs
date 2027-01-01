@@ -27,6 +27,7 @@ import Evaluation.Expression
   , runEval
   , unseededDeclarationEvidencePolicy
   )
+import Evaluation.Expression.With (evaluateWithCall)
 import Evaluation.Scope
   ( evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
@@ -34,7 +35,14 @@ import Evaluation.Scope
   , isolatedScopeAt
   , withDeclarationEvidencePolicy
   )
-import Evaluation.Scope.Refinement (evaluateConditionalCall)
+import Evaluation.Scope.Refinement
+  ( evaluateConditionalCall
+  , evaluateLengthCall
+  , evaluateLogicalNotCall
+  , evaluateShortCircuitAndCall
+  , evaluateShortCircuitOrCall
+  , evaluateSubfederationCall
+  )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration = hostValue >>= canonicalMember "Datra"
@@ -86,6 +94,12 @@ hostDeclarations = do
     , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
     , canonicalMember "if_body" (hostPrimitiveBody ConditionalBody evaluateConditionalCall)
     , canonicalMember "fun_body" (hostPrimitiveBody FixedPointBody evaluateFixedPointCall)
+    , canonicalMember "with_body" (hostPrimitiveBody WithBody evaluateWithCall)
+    , canonicalMember "len_body" (hostPrimitiveBody LengthBody evaluateLengthCall)
+    , canonicalMember "of_body" (hostPrimitiveBody SubfederationBody evaluateSubfederationCall)
+    , canonicalMember "not_body" (hostPrimitiveBody LogicalNotBody evaluateLogicalNotCall)
+    , canonicalMember "and_body" (hostPrimitiveBody ShortCircuitAndBody evaluateShortCircuitAndCall)
+    , canonicalMember "or_body" (hostPrimitiveBody ShortCircuitOrBody evaluateShortCircuitOrCall)
     , canonicalMember "fun_type"
         (makeCallableFunctionValue
           (syntaxCategoryTypeValue ExpressionAST)
