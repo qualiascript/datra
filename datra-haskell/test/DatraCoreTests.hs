@@ -3543,6 +3543,34 @@ testAtlasConfederationRealization =
           && map (folioPageOrderType (atlasFolio result)) [0, 1, 2, 3, 4, 5, 8]
              == map finiteOrdinal [1, 2, 3, 5, 6, 7, 7])
 
+-- The Kan move can change the component path, but cannot change its tag.
+forgottenTag :: ForgottenAtlasFederation (scope :: Type) index atlas -> index
+forgottenTag value =
+  withLeftKanExtensionValue value $ \_ _ restricted ->
+    withRestrictedStableConfederalDataValue restricted $ \witness report ->
+      withAtlasWitness witness $ \AtlasObjectEquality owner ->
+        withEmbeddedAtlasFederationValue report $ \arrow ->
+          mapAtlasConfederationIndex
+            (atlasConfederationWitness (singletonAtlasConfederation owner)) arrow ()
+
+checkForgottenTag :: AtlasFederation scope Bool -> Bool -> IO ()
+checkForgottenTag federation tag =
+  withAtlasConfederationComponent (atlasFederationComponent federation tag) $ \witness ->
+    withAtlasWitness witness $ \AtlasObjectEquality owner -> do
+      let source = singletonAtlasConfederation owner
+          route = atlasConfederationHom source (atlasFederationConfederation federation)
+            (const tag) (\() -> identityAtlasConfederationComponentHom
+              (atlasConfederationComponent source ()))
+          report = restrictedStableConfederalDataValue witness (embeddedAtlasFederationValue route)
+          stable = restrictStableConfederalDataToStableAtlases (embedAtlasFederation federation)
+          original = leftKanExtensionValue witness Category.id report
+          moved = leftKanExtensionValue witness Category.id
+            (mapStableDataTransversal stable identityStableAtlasTransversal report)
+          pulled = mapDataTransformation (forgetAtlasFederationToDataTransformation federation)
+            Category.id original
+      assert "the forgotten report keeps its actual tag through singleton and Atlas lookup"
+        (all ((== tag) . forgottenTag) [original, moved, pulled])
+
 testAtlasFederation :: IO ()
 testAtlasFederation = do
   let emptyFederation =
@@ -3583,6 +3611,7 @@ testAtlasFederation = do
                 orderAt tag page =
                   withAtlasConfederationComponent (atlasFederationComponent different tag) $ \owner ->
                     withAtlasWitness owner $ \_ value -> folioPageOrderType (atlasFolio value) page
+            mapM_ (checkForgottenTag different) [False, True]
             assert "the federation separates the actual owners on the first unequal page"
               ( orderAt False 0 == orderAt True 0
                 && orderAt False 1 == finiteOrdinal 2 && orderAt True 1 == finiteOrdinal 1

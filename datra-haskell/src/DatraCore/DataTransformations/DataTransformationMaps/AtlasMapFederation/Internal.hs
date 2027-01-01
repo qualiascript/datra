@@ -32,6 +32,11 @@ data AtlasMapFederation federationScope index = AtlasMapFederation
 
 -- | Refine an Atlas federation after proving that its canonical forgotten
 -- DaTra object is a Data Transformation Map.
+-- ALIGN: ATLAS-MAP-FEDERATION-NAVIGATION.
+-- ALIGN: ATLAS-MAP-FEDERATION-MAP-CRITERION.
+-- ALIGN: ATLAS-MAP-FEDERATION-COVERAGE.
+-- ALIGN: ATLAS-MAP-FEDERATION-CHOOSE.
+-- ALIGN: ATLAS-MAP-FEDERATION-INTERPRET.
 atlasMapFederation
   :: AtlasFederation federationScope index
   -> (forall atlas.
@@ -45,12 +50,17 @@ atlasMapFederation federation isDaTraMap =
       (forgetAtlasFederationToDataTransformation federation)
       isDaTraMap)
 
+-- ALIGN: ATLAS-MAP-FEDERATION-FEDERATION.
 atlasMapFederationAtlasFederation
   :: AtlasMapFederation federationScope index
   -> AtlasFederation federationScope index
 atlasMapFederationAtlasFederation (AtlasMapFederation federation _) =
   federation
 
+-- ALIGN: ATLAS-MAP-FEDERATION-ROUTES.
+-- ALIGN: ATLAS-MAP-FEDERATION-RETAINED.
+-- ALIGN: ATLAS-MAP-FEDERATION-FORGOTTEN.
+-- ALIGN: ATLAS-MAP-FEDERATION-NATIVE-ONTO.
 atlasMapFederationForgottenMap
   :: AtlasMapFederation federationScope index
   -> DataTransformationMap

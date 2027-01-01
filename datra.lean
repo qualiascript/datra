@@ -21,7 +21,8 @@ import Executable.Atlas.Public
 import Executable.Atlas.CoveredObservation
 import Executable.Atlas.TransposalObjectIndex
 import Executable.Atlas.TransposalLookup
-import Executable.StableConfederalData
+import Executable.StableConfederalData.EmptyMap
+import Executable.AtlasMapFederation
 import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation

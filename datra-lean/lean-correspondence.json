@@ -14658,6 +14658,258 @@
       "haskell_declaration": "stableDataTransversalExtensionFunctor",
       "lean_namespace": "Datra.Executable.StableDataTransversal",
       "lean_declaration": "extensionIso"
+    },
+    {
+      "id": "STACONFDA-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "stableConfederalData",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "checked"
+    },
+    {
+      "id": "STACONFDA-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "stableConfederalDataHom",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "hom"
+    },
+    {
+      "id": "STACONFDA-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "stableConfederalDataHomNaturality",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "composite_natural"
+    },
+    {
+      "id": "STACONFDA-YONEDA",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "embedAtlasMap",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "represented"
+    },
+    {
+      "id": "STACONFDA-YONEDA-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "mapStableConfederalData",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "represented_map"
+    },
+    {
+      "id": "STACONFDA-RETAINED-IDENTITIES",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "embedAtlasMap",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "represented_steps"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-COMPATIBILITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "compatible_iff"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "action"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataHomToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "arrow"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataHomToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "retained"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "report_identity"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-COMP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "report_comp"
+    },
+    {
+      "id": "STACONFDA-FORGET-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetStableConfederalDataToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "present_reindex"
+    },
+    {
+      "id": "STACONFDA-FORGET-MOVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetStableConfederalDataToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "present_move"
+    },
+    {
+      "id": "STACONFDA-FORGET-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetStableConfederalDataHomToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "present_map"
+    },
+    {
+      "id": "STACONFDA-FORGET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "stableConfederalDataForgetfulFunctor",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "forgetIso"
+    },
+    {
+      "id": "STACONFDA-FEDERATION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "embedAtlasFederation",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "federationObservation"
+    },
+    {
+      "id": "STACONFDA-FORGET-FEDERATION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetAtlasFederationToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData",
+      "lean_declaration": "forgetFederationIso"
+    },
+    {
+      "id": "STACONFDA-EMPTY-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "emptyMap",
+      "lean_namespace": "Datra.Executable.StableConfederalData.EmptyMap",
+      "lean_declaration": "dayIso"
+    },
+    {
+      "id": "STACONFDA-EMPTY-OBSERVATION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "emptyMap",
+      "lean_namespace": "Datra.Executable.StableConfederalData.EmptyMap",
+      "lean_declaration": "observe"
+    },
+    {
+      "id": "STACONFDA-EMPTY-ONTO",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "emptyMap",
+      "lean_namespace": "Datra.Executable.StableConfederalData.EmptyMap",
+      "lean_declaration": "onto"
+    },
+    {
+      "id": "STACONFDA-ROUTE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetAtlasFederationToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Federation",
+      "lean_declaration": "routeEquiv"
+    },
+    {
+      "id": "STACONFDA-ROUTE-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetAtlasFederationToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Federation",
+      "lean_declaration": "route_reindex"
+    },
+    {
+      "id": "STACONFDA-ROUTE-STORED",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "withEmbeddedAtlasFederationValue",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Federation",
+      "lean_declaration": "native_route"
+    },
+    {
+      "id": "STACONFDA-ROUTE-PRESENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "embeddedAtlasFederationValue",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Federation",
+      "lean_declaration": "native_present"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-ROUTES",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation",
+      "lean_declaration": "routes"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-NAVIGATION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation",
+      "lean_declaration": "navigation_path"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-MAP-CRITERION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation",
+      "lean_declaration": "map_iff"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-COVERAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation",
+      "lean_declaration": "covers_iff"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-RETAINED",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Package",
+      "lean_declaration": "retained"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-CHOOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Package",
+      "lean_declaration": "chosen"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Package",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-FEDERATION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationAtlasFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Package",
+      "lean_declaration": "interpret_federation"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-FORGOTTEN",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Package",
+      "lean_declaration": "interpret_forgotten"
+    },
+    {
+      "id": "STACONFDA-ROUTE-REACHABLE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgetAtlasFederationToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Federation",
+      "lean_declaration": "reachable_iff"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-NATIVE-ONTO",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation",
+      "lean_declaration": "fromNative_onto_iff"
     }
   ],
   "modules": [
@@ -17245,7 +17497,7 @@
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.AtlasMapFederation",
-      "coverage": "pending",
+      "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17542,7 +17794,7 @@
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.StableConfederalData",
-      "coverage": "pending",
+      "coverage": "partial",
       "aliases": [
         "ForgottenStableConfederalData",
         "ForgottenAtlasFederation"
@@ -23868,6 +24120,7 @@
       "AtlasHorizontalSum",
       "AtlasInclusionTrace",
       "AtlasMap",
+      "AtlasMapFederation",
       "AtlasMerge.Action",
       "AtlasMerge.Component",
       "AtlasMerge.Data",
@@ -23908,6 +24161,7 @@
       "PageElements",
       "Pagination",
       "RankedDominionAtlas",
+      "StableConfederalData",
       "StableDataTransversal"
     ],
     "declarations": [
@@ -24131,7 +24385,50 @@
       "Datra.Executable.StableDataTransversal.extend",
       "Datra.Executable.StableDataTransversal.extendHom",
       "Datra.Executable.StableDataTransversal.Raw.present_identity",
-      "Datra.Executable.StableDataTransversal.lookupPath_present"
+      "Datra.Executable.StableDataTransversal.lookupPath_present",
+      "Datra.Executable.StableConfederalData.wrap",
+      "Datra.Executable.StableConfederalData.wrapIso",
+      "Datra.Executable.StableConfederalData.wrap_map",
+      "Datra.Executable.StableConfederalData.wrap_composition",
+      "Datra.Executable.StableConfederalData.represented_interpretation",
+      "Datra.Executable.StableConfederalData.represented_distinguishes",
+      "Datra.Executable.StableConfederalData.restrict_equal",
+      "Datra.Executable.StableConfederalData.Singleton.lift_interpret",
+      "Datra.Executable.StableConfederalData.Singleton.step",
+      "Datra.Executable.StableConfederalData.Singleton.transform",
+      "Datra.Executable.StableConfederalData.Singleton.naturality",
+      "Datra.Executable.StableConfederalData.Singleton.step_identity",
+      "Datra.Executable.StableConfederalData.Singleton.step_comp",
+      "Datra.Executable.StableConfederalData.Singleton.represented_incompatible",
+      "Datra.Executable.StableConfederalData.Singleton.semantic_compatible",
+      "Datra.Executable.StableConfederalData.Singleton.arrow_between",
+      "Datra.Executable.StableConfederalData.representedObservation",
+      "Datra.Executable.StableConfederalData.Observation.report",
+      "Datra.Executable.StableConfederalData.Observation.report_step",
+      "Datra.Executable.StableConfederalData.Observation.present",
+      "Datra.Executable.StableConfederalData.Observation.transformRaw",
+      "Datra.Executable.StableConfederalData.forgetFunctor",
+      "Datra.Executable.StableConfederalData.EmptyMap.toDay",
+      "Datra.Executable.StableConfederalData.EmptyMap.fromDay",
+      "Datra.Executable.StableConfederalData.EmptyMap.fromDay_point",
+      "Datra.Executable.StableConfederalData.EmptyMap.toDay_identity",
+      "Datra.Executable.StableConfederalData.EmptyMap.unique_arrow",
+      "Datra.Executable.StableConfederalData.Federation.route",
+      "Datra.Executable.StableConfederalData.Federation.select",
+      "Datra.Executable.StableConfederalData.Federation.select_factor",
+      "Datra.Executable.StableConfederalData.Federation.present",
+      "Datra.Executable.StableConfederalData.Federation.route_present",
+      "Datra.Executable.StableConfederalData.Federation.present_route",
+      "Datra.Executable.StableConfederalData.Federation.native",
+      "Datra.Executable.StableConfederalData.Federation.underlying",
+      "Datra.Executable.StableConfederalData.Federation.underlying_interpret",
+      "Datra.Executable.AtlasMapFederation.routes_natural",
+      "Datra.Executable.AtlasMapFederation.navigation_mono",
+      "Datra.Executable.AtlasMapFederation.navigationAt",
+      "Datra.Executable.AtlasMapFederation.empty_covers",
+      "Datra.Executable.AtlasMapFederation.Package.forgottenMap",
+      "Datra.Executable.AtlasMapFederation.fromNative",
+      "Datra.Executable.AtlasMapFederation.fromNative_routes"
     ]
   }
 }

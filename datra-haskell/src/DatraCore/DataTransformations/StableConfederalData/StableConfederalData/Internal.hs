@@ -107,6 +107,7 @@ data StableConfederalData (values :: Type) =
       -> ())
 
 -- | Construct a stable confederal data object.
+-- ALIGN: STACONFDA-OBJECT.
 stableConfederalData
   :: (forall source target.
        AtlasConfederationHom source target
@@ -124,6 +125,7 @@ stableConfederalData
 stableConfederalData = StableConfederalData
 
 -- | Reindex a value contravariantly along an Atlas-confederation arrow.
+-- ALIGN: STACONFDA-YONEDA-LOOKUP.
 mapStableConfederalData
   :: StableConfederalData values
   -> AtlasConfederationHom source target
@@ -175,6 +177,7 @@ data StableConfederalDataHom
     -> StableConfederalDataHom source target
 
 -- | Construct a natural transformation.
+-- ALIGN: STACONFDA-HOM.
 stableConfederalDataHom
   :: StableConfederalData source
   -> StableConfederalData target
@@ -204,6 +207,7 @@ mapStableConfederalDataHom
       . mapStableConfederalDataHom first
 
 -- | Invoke or derive the naturality witness for a natural transformation.
+-- ALIGN: STACONFDA-NATURALITY.
 stableConfederalDataHomNaturality
   :: StableConfederalDataHom source target
   -> AtlasConfederationHom sourceConfederation targetConfederation
@@ -239,6 +243,9 @@ type instance
       (AtlasConfederationObject EmptyAtlasConfederationScope Void)
 
 -- | The empty map, represented by the empty Atlas confederation.
+-- ALIGN: STACONFDA-EMPTY-UNIT.
+-- ALIGN: STACONFDA-EMPTY-OBSERVATION.
+-- ALIGN: STACONFDA-EMPTY-ONTO.
 emptyMap :: StableConfederalData EmptyMapValues
 emptyMap =
   stableConfederalData
@@ -263,6 +270,8 @@ type instance
 
 -- | Embed an Atlas map into stable confederal data by the singleton-family
 -- embedding followed by Yoneda.
+-- ALIGN: STACONFDA-YONEDA.
+-- ALIGN: STACONFDA-RETAINED-IDENTITIES.
 embedAtlasMap
   :: AtlasMap atlasObject
   -> StableConfederalData (EmbeddedAtlasMap atlasObject)
@@ -322,6 +331,10 @@ withRestrictedStableConfederalDataValue
 
 -- | Restrict stable confederal data along the singleton-confederation
 -- embedding.  This is the first half of @StaConfDa.forgetToDaTra@.
+-- ALIGN: STACONFDA-SINGLETON-COMPATIBILITY.
+-- ALIGN: STACONFDA-SINGLETON-ACTION.
+-- ALIGN: STACONFDA-SINGLETON-IDENTITY.
+-- ALIGN: STACONFDA-SINGLETON-COMP.
 restrictStableConfederalDataToStableAtlases
   :: forall confederalValues.
      StableConfederalData confederalValues
@@ -350,6 +363,8 @@ restrictStableConfederalDataToStableAtlases stableData =
 
 -- | Restrict a stable-confederal natural transformation along the
 -- singleton-confederation embedding.
+-- ALIGN: STACONFDA-SINGLETON-HOM.
+-- ALIGN: STACONFDA-SINGLETON-OWNERS.
 restrictStableConfederalDataHomToStableAtlases
   :: forall source target.
      StableConfederalDataHom source target
@@ -394,6 +409,8 @@ type ForgottenStableConfederalData confederalValues =
 
 -- | Forget stable confederal data to a DaTra presheaf by restriction to
 -- singleton confederations followed by left Kan extension.
+-- ALIGN: STACONFDA-FORGET-REINDEX.
+-- ALIGN: STACONFDA-FORGET-MOVE.
 forgetStableConfederalDataToDataTransformation
   :: StableConfederalData confederalValues
   -> DataTransformation (ForgottenStableConfederalData confederalValues)
@@ -402,6 +419,7 @@ forgetStableConfederalDataToDataTransformation =
     . restrictStableConfederalDataToStableAtlases
 
 -- | The arrow action of stable-confederal forgetting.
+-- ALIGN: STACONFDA-FORGET-MAP.
 forgetStableConfederalDataHomToDataTransformation
   :: StableConfederalDataHom source target
   -> DataTransformationHom
@@ -427,6 +445,7 @@ data StableConfederalDataForgetfulFunctor =
              (ForgottenStableConfederalData target)
     }
 
+-- ALIGN: STACONFDA-FORGET.
 stableConfederalDataForgetfulFunctor
   :: StableConfederalDataForgetfulFunctor
 stableConfederalDataForgetfulFunctor =
@@ -457,6 +476,7 @@ type instance
       EmbeddedAtlasFederationValue
         federationScope index confederation
 
+-- ALIGN: STACONFDA-ROUTE-PRESENT.
 embeddedAtlasFederationValue
   :: AtlasConfederationHom
        confederation
@@ -465,6 +485,7 @@ embeddedAtlasFederationValue
        federationScope index confederation
 embeddedAtlasFederationValue = EmbeddedAtlasFederationValue
 
+-- ALIGN: STACONFDA-ROUTE-STORED.
 withEmbeddedAtlasFederationValue
   :: EmbeddedAtlasFederationValue
        federationScope index confederation
@@ -479,6 +500,7 @@ withEmbeddedAtlasFederationValue
   useValue value
 
 -- | Embed an Atlas federation in stable confederal data by Yoneda.
+-- ALIGN: STACONFDA-FEDERATION.
 embedAtlasFederation
   :: AtlasFederation federationScope index
   -> StableConfederalData
@@ -499,6 +521,10 @@ type ForgottenAtlasFederation federationScope index =
 
 -- | Forget an Atlas federation to DaTra.  This is Yoneda into stable
 -- confederal data followed by singleton restriction and left Kan extension.
+-- ALIGN: STACONFDA-FORGET-FEDERATION.
+-- ALIGN: STACONFDA-ROUTE.
+-- ALIGN: STACONFDA-ROUTE-REINDEX.
+-- ALIGN: STACONFDA-ROUTE-REACHABLE.
 forgetAtlasFederationToDataTransformation
   :: AtlasFederation federationScope index
   -> DataTransformation

@@ -10,6 +10,7 @@ universe u
 law uses the same identity removal and reassociation as the public Category. -/
 abbrev Action := Objectᵒᵖ ⥤ Type u
 
+-- ALIGN: STACONFDA-OBJECT.
 def checked (Value : Object → Type u)
     (act : ∀ {X Y}, Syntax X Y → Value Y → Value X)
     (unit : ∀ {X} (x : Value X), act .identity x = x)
@@ -22,12 +23,14 @@ def checked (Value : Object → Type u)
 
 variable {F G H : Action.{u}} {X Y Z : Object}
 
+-- ALIGN: STACONFDA-HOM.
 def hom (F G : Action.{u}) (component : ∀ X, F.obj (op X) → G.obj (op X))
     (law : ∀ {X Y} (f : X ⟶ Y) x,
       component X (F.map f.op x) = G.map f.op (component Y x)) : F ⟶ G where
   app X := component X.unop
   naturality _ _ f := funext (law f.unop)
 
+-- ALIGN: STACONFDA-NATURALITY.
 theorem composite_natural (second : G ⟶ H) (first : F ⟶ G)
     (f : X ⟶ Y) (x : F.obj (op Y)) :
     second.app (op X) (first.app (op X) (F.map f.op x)) =
@@ -56,8 +59,10 @@ theorem wrap_composition (Value : Object → Type u) (layer : ∀ X, F.obj (op X
 
 /-- Both the empty map and the singleton embedding store syntax into a
 fixed representing family. The observer below evaluates that exact syntax. -/
+-- ALIGN: STACONFDA-YONEDA.
 def represented (r : Object) := CategoryTheory.yoneda.obj r
 
+-- ALIGN: STACONFDA-YONEDA-LOOKUP.
 theorem represented_map {r : Object} (f : X ⟶ Y) (v : Y ⟶ r) :
     (represented r).map f.op v = AtlasHom.composeAtlasHoms v f := rfl
 
@@ -129,6 +134,7 @@ def observe (v : Value (represented (family X)) X) : Nat :=
   primitiveCount ((run v.payload).component ())
 
 /-- This is the observation made by the public Atlas map client. -/
+-- ALIGN: STACONFDA-RETAINED-IDENTITIES.
 theorem represented_steps (X : Atlas) :
     let v : Value (represented (family X)) X := ⟨atlasWitness X, rfl, 𝟙 (family X)⟩
     observe v = 0 ∧ observe (step .identity v) = 1 ∧
@@ -161,6 +167,7 @@ theorem step_comp (h : Compatible F) (g : Atlas.StableTransversal Y Z)
   rw [h.comp]
   exact congrFun (F.map_comp (lift g).op (lift f).op) v.payload
 
+-- ALIGN: STACONFDA-SINGLETON-COMPATIBILITY.
 theorem compatible_iff (F : Action.{u}) : Compatible F ↔
     (∀ {X : Atlas} (v : Value F X), step .identity v = v) ∧
     (∀ {X Y Z : Atlas} (g : Atlas.StableTransversal Y Z) (f : Atlas.StableTransversal X Y)
