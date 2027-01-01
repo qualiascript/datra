@@ -18882,7 +18882,7 @@
         "atlasMapFederationAtlasMap"
       ],
       "lean_target": "Datra.Executable.AtlasMapFederation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],

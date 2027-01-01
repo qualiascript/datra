@@ -71,11 +71,11 @@ retains each component and its identity path in both directions.
 Federation separation checks the two selected owners and retains the
 certificate for every pair of distinct ranks. All twelve `AtlasSequence`
 modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has twelve aligned and four partial modules.
+`DataTransformations` has thirteen aligned and three partial modules.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) checks
 the observer at its selected action. The [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
 checks both singleton equations and both lookup paths at that action.
-The Atlas map federation must also cover each navigation owner.
+The [Atlas map federation](#atlas-map-federation) covers every semantic navigation at its actual owner.
 The [Day tensor, monad and Kleisli models](#day-lookup-and-monadic-sequencing)
 verify the equations for lawful actions. The Day client checks the stored
 actions and the public eliminator. Check the laws of the selected monad
@@ -543,17 +543,15 @@ The inventory check passes with 2,311 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 290 inventoried modules have executable models. Of these, 286 are
-aligned and four are partial. Atlas map federation needs a checked
-callback and an interpretation of its navigation owners. The commutative
-monad needs checks on its stored laws. Both Kleisli modules need proof
-coverage.
+All 290 inventoried modules have executable models. Of these, 287 are
+aligned and three are partial. The commutative monad needs checks on
+its stored laws. Both Kleisli modules need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,272 distinct qualified Lean names in the
-manifest and checks the axioms of 1,921 declarations. Its selection covers
+manifest and checks the axioms of 1,939 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -561,7 +559,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,767 use only
+Across all selected declarations the only axioms are
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -569,8 +567,9 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,921 roots and 657 other name checks. The
-shared run with ten individual federation checks takes 7.8 seconds.
+Both modes select the same 1,939 roots and 657 other name checks. The
+shared run with 45 individual Atlas and federation checks takes 13.3 seconds
+including four seconds of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1919,7 +1918,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 | `DomInc ⊣ Coa` and the Cartography adjunction | Lean supplies both semantic adjunctions. The native Domanial worker and indexed `coaToDomInc` adapter pass their full checks. The indexed client checks the `Produced` carrier. Both public hom clients check both inverses and both naturalities on the assembled maps. | Preserve each supplied partial inverse, including its off-image results. Semantic equality alone leaves these choices open. |
 | Confederations and the Atlas tensor | `StableAtlasFamily` requires a tag-to-leaf equivalence and exact component equality. The indexed tree selects the components. The component Hom constructor and composition still admit unrelated owners. | Repair the representation before proving tensor coherence. The existing semantic result covers finite presentations; arbitrary countable merging is not established. |
 | Federations | [`Separation.checked_iff`](../../datra-lean/Executable/Atlas/FederationEvidence.lean) characterizes valid hints by actual page orders, cell lookups and accepted data. `Federation.certifies` proves the predicate required by `Certifies.interpret`. | The Haskell certificate carries both owners and checks the chosen page and ordinal. Its eliminator recovers the original occurrences. Federation evidence is independent of the confederation tensor. |
-| Presheaves, navigations and expeditions | `DataTransversal`, `StableDataTransversal` and `StableConfederalData.Presheaf` check identity, composition, naturality and the actual intermediate action. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps require that owner for each navigation into the stored presheaf. | Attach equations to the retained actions and exact owners. The Atlas map federation must provide representative coverage for the actual forgotten presheaf. |
+| Presheaves, navigations and expeditions | `DataTransversal`, `StableDataTransversal` and `StableConfederalData.Presheaf` check identity, composition, naturality and the actual intermediate action. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps require that owner for each navigation into the stored presheaf. | Attach equations to the retained actions and exact owners. `Native.cover_navigation` gives representative coverage for the actual forgotten presheaf. |
 | Stable Kan extension | [`universal` and `extensionIso`](#stable-lookups-and-the-kan-extension) identify the quotient and arrow action with `StaDaTrav.extendToDaTra`. The native test follows both presentations through a nonidentity lookup. | `withLeftKanExtensionValue` requires a `KanObserver` whose law covers both symbolic composition and presheaf composition. Apply this criterion at the chosen observation when forgetting singleton reports. |
 | Day convolution and its unit | [`Model.comparison`](#day-lookup-and-monadic-sequencing) carries tensor coherence to the quotient of the two reports. `Native.factors_iff` characterizes the operations that descend to this quotient. | Require both lookup laws on public consumers and verify the stored actions against `observe_map`. `leftUnit_observe` and `rightUnit_observe` check the two unitors against the represented empty family. |
 | Commutative monads and Kleisli execution | [`Effect.interchange` and `eval_compose`](#day-lookup-and-monadic-sequencing) check Fubini compatibility and sequencing for a lawful effect. `CommutativeStableConfederalDataMonad` still accepts bare `()` law callbacks. | Check naturality, monad laws and Fubini coherence for the stored Haskell operations. Check composition and execution using this same package. |
@@ -2101,53 +2100,81 @@ before imposing separation. The core test follows both tags through the
 actual forgotten action with the presentation order reversed.
 
 [Atlas map federations](../../datra-lean/Executable/AtlasMapFederation.lean)
-have two separate coverage obligations.
+store the federation and the data transformation map built from its
+canonical forgotten action. `atlasMapFederationAtlasMap` evaluates the
+stored callback at the supplied navigation. Its `NavigationInto` premise
+checks the concrete target or the endpoint of a symbolic identity.
+`ExpeditionOwner` ties the returned Atlas map to the navigation's witness.
 
-**Values.** At any executable source `B`, `fromNative_onto` realizes
-each semantic value. The [Atlas arrow construction](../../datra-lean/Executable/Atlas/Realization.lean)
-uses the functor on genuine pages and transports each component from
-the normalized source cell. `Hom.finiteSemantics_surjective` then supplies
-the arrow in `fromNative_onto_iff`. The native representative uses the
-chosen tag, target witness and identity report. `Native.fromNative_reindex`
-checks the observation after reindexing the stored path.
+**Values.** At any executable source, [`fromNative_onto`](../../datra-lean/Executable/AtlasMapFederation/Routes.lean)
+realizes each semantic value. The [arrow construction](../../datra-lean/Executable/Atlas/Realization.lean)
+transports each map of data from the normalized source cell. The native
+representative uses the chosen tag, target witness and identity report.
+`Native.fromNative_reindex` checks lookup after reindexing the stored path.
 
-**Owners.** Every semantic navigation selects a tag and a mono into its
-component. Conversely `navigationAt` constructs a navigation from each
-such mono. The empty family has no tags. For a nonempty family,
-[`Native.represents_route`](../../datra-lean/Executable/AtlasMapFederation/Native.lean)
-constructs a navigation with the right owner and route at each executable
-source. `Native.covers_iff_owners` reduces the remaining coverage question
-to whether every source of an incoming mono is the interpretation of an
-executable Atlas. `Package.interpret` still requires the observation and
-coverage fields of `DataTransformationMap.Presentation`.
+**Owners.** A semantic navigation selects one component and a mono into
+it. [`Atlas.Realization.onto`](../../datra-lean/Executable/Atlas/Owners.lean) reconstructs its
+source with the same pagination and data functor. Ordinal coefficients
+recover the original order on each chain. The prefix construction retains
+every transition, including composites and repeated final pages. The
+genuine cell key shares the data family across padded occurrences.
+[`Native.cover_navigation`](../../datra-lean/Executable/AtlasMapFederation/Decoder.lean)
+realizes the navigation at this owner. Its component agrees with the
+given semantic arrow on every input. `Package.interpret` applies the stored
+callback to that representative and transports the chosen map's coverage
+along the owner equality.
 
-**Which navigations a callback accepts matters.** A decoder on raw
-syntax can distinguish paths with equal semantic observations.
-[`Probe.semantic` and `Probe.no_callback`](../../datra-lean/Executable/AtlasMapFederation/Probe.lean)
-separate the two conditions using one component with one cell and one
-datum. Every mono into that Atlas comes from a one-cell Atlas, whose
-origin is covered. This federation satisfies `IsAtlasMapFederation`.
+**Decoders.** The public left inverse recovers the exact syntax of each
+input. For interpretation, `Native.Presented` also requires the matching
+owner and endpoint, the observed Yoneda unit and the decoder condition
+from `Navigation.Presentation`. By `Native.respects_iff`, the evaluated
+optional result must factor through the forgotten value. Different
+presentations of a single value have to agree even on whether the
+decoder succeeds. For a fresh representative of a mono, `decode` first
+tries the inverse on raw syntax. On a miss it lifts the semantic inverse.
+`decode_denote` verifies both cases. No supplied decoder is replaced.
 
-Now take a two-page Atlas with one datum at the origin and no datum at
-the final cell. Its origin is uncovered. Map both cells to the sole
-target cell. This arrow is not monic. Yet `Native.send` keeps the input
-syntax recoverable by giving identities, primitives and composites
-different left branches in the stored tree. A callback on every such navigation would
-have to return an Atlas map for the uncovered source. More generally,
+**A two-page test.** [`Probe.component_criterion`](../../datra-lean/Executable/AtlasMapFederation/Probe.lean)
+says that each component with nonempty extent must have exactly one cell.
+To see necessity, take two pages with a datum only at the origin. The
+origin is uncovered. Choose a datum in the component and send the final
+cell to any cell distinct from its origin. This gives a mono because
+the cells stay distinct and each map of data is an embedding. Conversely,
+a mono into a one-cell component has a one-cell source. Its final cell
+covers the origin. A source mapping into a component with empty extent
+has no origin datum to cover. Thus `Probe.mono_test` detects every failure
+using this one stored Atlas.
+
+`Native.map_iff_callback` proves the equivalence for callbacks on presented
+navigations at actual raw owners. The reverse construction uses
+`findAtlasCoverage` at the supplied owner. The Haskell constructor accepts
+a callback with the stronger obligation to work on all navigations into
+its action. The one-cell federation of `Probe.semantic` satisfies the
+paper's property. In the raw Lean model, `Native.send` can keep even a
+nonmonic arrow injective on syntax by keeping identities, primitives
+and composites distinct. `Probe.no_callback` rules out a callback on
+all such raw navigations for the same federation. More generally,
 `Native.empty_component` forces empty extent at every component under
-that quantifier. `Native.map_of_raw_callback` proves the implication to
-the paper's property in this case.
+that quantifier. `Native.map_of_raw_callback` proves the implication
+to the paper's property.
 
-The raw decoder uses a classical partial inverse. `Native.kan_collision`
-specializes the two `forgottenLookup` laws to a stable identity. One
-input is a primitive and the other retains a leading identity. For each
-fixed singleton reader, every matching balanced Kan observer gives their
-images the same result. By `Native.no_kan_decoder`, a decoder using that
-observation cannot recover both Yoneda inputs exactly. The Core fixture
+This example uses classical partial inverses. `Native.kan_collision`
+compares a primitive with the same path under a leading identity.
+`Native.no_kan_decoder`
+rules out recovering this particular syntax through any fixed singleton
+reader and matching balanced Kan observer. The Core fixture
 `checkForgottenTag` compares paths of sizes 3 and 5 and reads the correct
-tag on both paths at each occurrence. This rules out the example's
-decoder through that eliminator. The
-[general callback question](#atlas-map-federation) remains open.
+tag at both occurrences. The Lean construction gives mathematical
+representatives. It does not claim all of those partial inverses are
+definable by public Haskell clients.
+
+**Verification.** LiquidHaskell checks nine constraints in
+`AtlasMapFederation.Internal` and verifies the public module. The focused
+plan reuses all 140 targets and dependencies. The public client passes
+and all nine false laws fail. The two compiler calls take 798 seconds
+including 355 seconds of cooling. A cached replay takes 0.3 seconds with
+zero compiler calls. The 67 focused Core tests include the empty family
+and two distinct tags.
 
 ### Day lookup and monadic sequencing
 
@@ -3064,8 +3091,8 @@ need to be in place to begin a particular proof.
 -  **Prove presheaf laws and the two quotient constructions.** Attach
    identity, composition and Hom naturality to each stored action. The
    data transformation map callback supplies the navigation's actual
-   owner at the stored target action. Prove representative coverage when
-   applying it to the forgotten Atlas federation by using `covers_iff`.
+   owner at the stored target action. For the forgotten Atlas federation,
+   `Native.cover_navigation` realizes each semantic navigation at its owner.
    The stable extension uses the public eliminator checked by `factors_iff`.
    On the Day branch, instantiate
    [the generator quotient](../../datra-lean/Executable/HorizontalSum.lean) with checked
@@ -4760,8 +4787,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 801
-  compiler calls across 3,599 guards. A batch size of eight schedules 989 calls.
+  clients. The default batch of 16 independent public cases schedules 843
+  compiler calls across 3,996 guards. A batch size of eight schedules 1,060 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -5180,6 +5207,11 @@ make -C datra-haskell verify-liquid-focused MODULES=DataTransformationMap MAX_CH
 make verify-proof-guards GUARD_BATCH_SIZE=19 \
   GUARD_CLIENTS='NavigationPublicGuard ExpeditionPublicGuard DataTransformationMapPublicGuard' \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=AtlasMapFederation
+make -C datra-haskell verify-liquid-focused MODULES=AtlasMapFederation MAX_CHECKS=4
+GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
+  GUARD_CLIENTS=AtlasMapFederationPublicGuard \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=DataTransformation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^presheaf hom ' GUARD_BATCH_SIZE=32 \
@@ -5275,7 +5307,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C | Large | Check the stored action and callback. Supply the owners in `Native.covers_iff_owners` and establish which navigation decoders respect equal Kan observations. |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Require `CommutativeStableConfederalDataMonad` to check the endofunctor and monad laws, naturality of unit and join, Fubini coherence and compatibility of Fubini with both unit and join. Tie each equation to the stored operations. |
 | [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public wrapper and composition against `eval_compose`. Check both identities and associativity with the selected monad, actual intermediate action and retained target. |
 | [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Large | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
@@ -5291,10 +5322,10 @@ The two chains share the checked confederal presheaf interface.
 | Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses the checked forgotten action and the Lean arrow construction. |
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
 
-Check the stored federation and the two kinds of navigation endpoint
-first. The endofunctor contracts and the Kleisli wrapper round trip can
-proceed independently of navigation coverage. Reassess the cheapest unblocked
-step after each check. Run one compiler at a time.
+Start with the endofunctor contracts and the Kleisli wrapper round trip.
+Use the checked endpoints and component equations to tackle bind before
+the monoidal coherence diagrams. Reassess the cheapest unblocked step
+after each check. Run one compiler at a time.
 
 ### Singleton restriction
 
@@ -5328,37 +5359,31 @@ lookup counts 0, 1 and 2, preserve both federation tags, and read 41,
 
 **AtlasMapFederation.Internal** · [Haskell](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) · [Lean](../../datra-lean/Executable/AtlasMapFederation.lean)
 
-1. Refine the private pair so the underlying action of
-   `atlasMapFederationForgottenMap` is exactly
-   `forgetAtlasFederationToDataTransformation` of the stored federation.
-   Restrict the callback to `NavigationInto` that action. Expose the
-   selected map through `atlasMapFederationAtlasMap` and check
-   `ExpeditionOwner` for the very same navigation.
-2. Use `fromNative_onto` and `Native.fromNative_reindex` for the stored
-   values and action. In each normalization test compare the full
-   component, including data on repeated final pages. Retain the given
-   decoder off the image whenever the implementation supplies one.
-3. Apply `Native.represents_route` at executable sources and
-   `Native.covers_iff_owners` at the remaining mono sources. Do not infer
-   representative coverage from value surjectivity. An unproved owner
-   hypothesis keeps this part open.
-4. Use the [one-cell example](#singleton-reports-the-day-unit-and-forgotten-federations)
-   and `Native.no_kan_decoder` as a negative test. The decoder of
-   `Native.send` cannot factor through a fixed lawful
-   `withForgottenStableConfederalDataValue` observation. For a general
-   navigation, check whether its decoder respects equal observations,
-   including the optional result off the image, as required by
-   `Navigation.Presentation.decode`. Separate coverage of semantic mono
-   sources from totality on arbitrary raw syntax. Changing which decoders
-   the callback receives requires an explicit API decision.
+1. Check that `atlasMapFederationForgottenMap` stores
+   `forgetAtlasFederationToDataTransformation` of the retained federation.
+   Restrict the callback to `NavigationInto` that action. Check
+   `atlasMapFederationAtlasMap` at the very same navigation and require
+   `ExpeditionOwner` of its result.
+2. Use `fromNative_onto` and `Native.fromNative_reindex` for values and
+   actions. Reconstruct each semantic Atlas at its original indices with
+   `Atlas.Realization.onto`. Use `Native.cover_navigation` for owners and
+   routes, including the data on repeated final pages.
+3. Test the full optional result of a supplied decoder via
+   `Native.respects_iff`. Use `Native.mono_route` to choose a fresh
+   representative only when constructing a witness. Verify
+   `Package.interpret` at the selected owner.
+4. Use the [two-page test and one-cell example](#singleton-reports-the-day-unit-and-forgotten-federations)
+   to distinguish presented navigations from arbitrary raw syntax. Keep
+   the callback domain unchanged. A fixed balanced observer cannot
+   implement the separating decoder of `Native.send`.
 
 **Acceptance.** Exercise an empty family, distinct occurrences and the
 one-cell example. Distinguish symbolic and primitive identities. Check
 both kinds of navigation target. Reject a substituted federation, a
 different forgotten action, a changed callback result and a different
-owner. Check the stored package through `Package.interpret` with both
-value and representative coverage justified. Keep the implication from
-raw callbacks separate from a claim of equivalence.
+owner. Verify representative coverage and the observed optional results.
+Keep the implication for arbitrary raw callbacks separate from the
+equivalence on presented navigations.
 
 ### Monad and horizontal sum
 
