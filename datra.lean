@@ -26,6 +26,7 @@ import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation
 import Executable.DataTransversal
+import Executable.StableDataTransversal
 import Executable.Navigation
 import Executable.Expedition
 import Executable.DataTransformationMap

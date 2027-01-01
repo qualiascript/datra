@@ -57,6 +57,7 @@ data StableDataTransversal (values :: Type) = StableDataTransversal
     -> ())
 
 -- | Construct a contravariant functor on stable Atlas transversals.
+-- ALIGN: STADATRAV-ACTION.
 stableDataTransversal
   :: (forall source target.
        StableAtlasTransversal source target
@@ -114,6 +115,7 @@ data StableDataTransversalHom (source :: Type) (target :: Type) where
     -> StableDataTransversalHom source middle
     -> StableDataTransversalHom source target
 
+-- ALIGN: STADATRAV-HOM.
 stableDataTransversalHom
   :: StableDataTransversal source
   -> StableDataTransversal target
@@ -127,6 +129,7 @@ stableDataTransversalHom
   -> StableDataTransversalHom source target
 stableDataTransversalHom = PrimitiveStableDataTransversalHom
 
+-- ALIGN: STADATRAV-REPORT-COMPOSE.
 mapStableDataTransversalHom
   :: StableDataTransversalHom source target
   -> StableDataTransversalValue source atlas
@@ -138,6 +141,7 @@ mapStableDataTransversalHom
   (CompositeStableDataTransversalHom second first) =
     mapStableDataTransversalHom second . mapStableDataTransversalHom first
 
+-- ALIGN: STADATRAV-HOM-NATURALITY.
 stableDataTransversalHomNaturality
   :: StableDataTransversalHom source target
   -> StableAtlasTransversal sourceAtlas targetAtlas
@@ -175,6 +179,7 @@ data LeftKanExtensionValue stableValues source where
     -> StableDataTransversalValue stableValues target
     -> LeftKanExtensionValue stableValues source
 
+-- ALIGN: STADATRAV-REPRESENT.
 leftKanExtensionValue
   :: AtlasWitness target
   -> AtlasHom source target
@@ -182,6 +187,8 @@ leftKanExtensionValue
   -> LeftKanExtensionValue stableValues source
 leftKanExtensionValue = LeftKanExtensionValue
 
+-- ALIGN: STADATRAV-ELIM.
+-- ALIGN: STADATRAV-MOVE.
 withLeftKanExtensionValue
   :: LeftKanExtensionValue stableValues source
   -> (forall target.
@@ -197,6 +204,9 @@ withLeftKanExtensionValue
 -- | Left Kan extend a presheaf on the wide stable-transversal subcategory to
 -- a presheaf on all Atlases.  Atlas reindexing precomposes the coend arrow;
 -- the coend relation accounts for stable reindexing of the stored value.
+-- ALIGN: STADATRAV-EXTEND.
+-- ALIGN: STADATRAV-REINDEX.
+-- ALIGN: STADATRAV-KAN.
 extendStableDataTransversalToDataTransformation
   :: StableDataTransversal stableValues
   -> DataTransformation (ExtendedStableDataTransversal stableValues)
@@ -212,6 +222,8 @@ extendStableDataTransversalToDataTransformation _ =
 
 -- | The arrow action of left Kan extension.  It changes only the stored
 -- presheaf value and retains the representing Atlas arrow.
+-- ALIGN: STADATRAV-EXTEND-HOM.
+-- ALIGN: STADATRAV-REPORT.
 extendStableDataTransversalHomToDataTransformation
   :: StableDataTransversalHom source target
   -> DataTransformationHom
@@ -248,6 +260,8 @@ data StableDataTransversalExtensionFunctor =
              (ExtendedStableDataTransversal target)
     }
 
+-- ALIGN: STADATRAV-EXTEND-FUNCTOR.
+-- ALIGN: STADATRAV-KAN-NATURAL.
 stableDataTransversalExtensionFunctor
   :: StableDataTransversalExtensionFunctor
 stableDataTransversalExtensionFunctor =

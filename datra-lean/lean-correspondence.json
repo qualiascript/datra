@@ -14560,6 +14560,104 @@
       "haskell_declaration": "forgetAtlasFederationTags",
       "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
       "lean_declaration": "forgetTagsIso"
+    },
+    {
+      "id": "STADATRAV-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversal",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "restrict"
+    },
+    {
+      "id": "STADATRAV-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHom",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "hom"
+    },
+    {
+      "id": "STADATRAV-REPORT-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "mapStableDataTransversalHom",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "map_compose"
+    },
+    {
+      "id": "STADATRAV-HOM-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHomNaturality",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "naturality"
+    },
+    {
+      "id": "STADATRAV-REPRESENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "leftKanExtensionValue",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "present"
+    },
+    {
+      "id": "STADATRAV-ELIM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "withLeftKanExtensionValue",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "factors_iff"
+    },
+    {
+      "id": "STADATRAV-MOVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "withLeftKanExtensionValue",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "move_lookup"
+    },
+    {
+      "id": "STADATRAV-EXTEND",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "extension"
+    },
+    {
+      "id": "STADATRAV-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "Raw.present_reindex"
+    },
+    {
+      "id": "STADATRAV-KAN",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "universal"
+    },
+    {
+      "id": "STADATRAV-EXTEND-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalHomToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "extensionHom"
+    },
+    {
+      "id": "STADATRAV-REPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalHomToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "Raw.present_map"
+    },
+    {
+      "id": "STADATRAV-EXTEND-FUNCTOR",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalExtensionFunctor",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "extensionFunctor"
+    },
+    {
+      "id": "STADATRAV-KAN-NATURAL",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalExtensionFunctor",
+      "lean_namespace": "Datra.Executable.StableDataTransversal",
+      "lean_declaration": "extensionIso"
     }
   ],
   "modules": [
@@ -17402,7 +17500,7 @@
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.StableDataTransversal",
-      "coverage": "pending",
+      "coverage": "partial",
       "aliases": [
         "ExtendedStableDataTransversal"
       ],
@@ -23809,7 +23907,8 @@
       "OrderedAtlasTransposal",
       "PageElements",
       "Pagination",
-      "RankedDominionAtlas"
+      "RankedDominionAtlas",
+      "StableDataTransversal"
     ],
     "declarations": [
       "Datra.Executable.Atlas.Hom.materialize_forIndices",
@@ -24008,7 +24107,31 @@
       "Datra.Executable.AtlasConfederation.lookup_iff",
       "Datra.Executable.AtlasConfederation.selected_data",
       "Datra.Executable.AtlasConfederation.exclude_accepted_iff",
-      "Datra.Executable.AtlasConfederation.self_separation_iff"
+      "Datra.Executable.AtlasConfederation.self_separation_iff",
+      "Datra.Executable.StableDataTransversal.introduce",
+      "Datra.Executable.StableDataTransversal.move",
+      "Datra.Executable.StableDataTransversal.eliminate",
+      "Datra.Executable.StableDataTransversal.reindex",
+      "Datra.Executable.StableDataTransversal.map",
+      "Datra.Executable.StableDataTransversal.unit",
+      "Datra.Executable.StableDataTransversal.evaluate_respects",
+      "Datra.Executable.StableDataTransversal.desc",
+      "Datra.Executable.StableDataTransversal.desc_unit",
+      "Datra.Executable.StableDataTransversal.desc_unique",
+      "Datra.Executable.StableDataTransversal.interpretationIso",
+      "Datra.Executable.StableDataTransversal.interpret_unit",
+      "Datra.Executable.StableDataTransversal.interpret_map",
+      "Datra.Executable.StableDataTransversal.lookupPath",
+      "Datra.Executable.StableDataTransversal.lookupEquiv",
+      "Datra.Executable.StableDataTransversal.hom_between",
+      "Datra.Executable.StableDataTransversal.Raw.map_identity",
+      "Datra.Executable.StableDataTransversal.Raw.map_reindex",
+      "Datra.Executable.StableDataTransversal.Raw.cannot_observe_target",
+      "Datra.Executable.StableDataTransversal.finite_presheafCompose",
+      "Datra.Executable.StableDataTransversal.extend",
+      "Datra.Executable.StableDataTransversal.extendHom",
+      "Datra.Executable.StableDataTransversal.Raw.present_identity",
+      "Datra.Executable.StableDataTransversal.lookupPath_present"
     ]
   }
 }

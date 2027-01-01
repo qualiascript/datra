@@ -4030,6 +4030,55 @@ testSurveyLookups =
     assert "switching one inclusion changes the selected tag"
       (destinations (early first first) == [Left (Left ()), Right (Left ())])
 
+-- A representable stable presheaf. Moving the lookup changes the stored
+-- report, so an observer that drops either arrow fails the test.
+data LookupReports target
+
+type instance StableDataTransversalValue (LookupReports target) source =
+  StableAtlasTransversal source target
+
+lookupReports :: AtlasWitness target -> StableDataTransversal (LookupReports target)
+lookupReports _ =
+  stableDataTransversal
+    (\arrow report -> composeStableAtlasTransversals report arrow)
+    (const ())
+    (\_ _ _ -> ())
+
+postLookup
+  :: AtlasWitness target
+  -> StableAtlasTransversal target target
+  -> StableDataTransversalHom (LookupReports target) (LookupReports target)
+postLookup witness arrow =
+  stableDataTransversalHom reports reports (composeStableAtlasTransversals arrow) (\_ _ -> ())
+  where
+    reports = lookupReports witness
+
+checkKanLookups
+  :: AtlasWitness a
+  -> StableAtlasTransversal a a
+  -> StableAtlasTransversal a a
+  -> (AtlasHom a a -> Natural)
+  -> IO ()
+checkKanLookups witness doubleArrow incrementArrow runPath = do
+  let reports = lookupReports witness
+      extension = stableDataTransversalExtensionObject stableDataTransversalExtensionFunctor reports
+      extendArrow = stableDataTransversalExtensionHom stableDataTransversalExtensionFunctor
+      start = leftKanExtensionValue witness Category.id identityStableAtlasTransversal
+      along arrow = mapDataTransformation extension (stableAtlasTransversalHom arrow)
+      late = along doubleArrow (along incrementArrow start)
+      early = leftKanExtensionValue witness (stableAtlasTransversalHom doubleArrow)
+        (mapStableDataTransversal reports incrementArrow identityStableAtlasTransversal)
+      staged = incrementArrow Category.. doubleArrow
+      follow = postLookup witness incrementArrow Category.. postLookup witness doubleArrow
+      observe value = withLeftKanExtensionValue value $ \_ represented report ->
+        runPath (composeAtlasHoms (stableAtlasTransversalHom report) represented)
+  assert "moving the stable lookup across a Kan representative preserves 2*4+1"
+    (map observe [late, early, along staged start] == [9, 9, 9]
+      && observe (along incrementArrow (along doubleArrow start)) == 10)
+  assert "Kan extension maps identity and composite reports in order"
+    (observe (mapDataTransformationHom (extendArrow Category.id) early) == 9
+      && all ((== 19) . observe . mapDataTransformationHom (extendArrow follow)) [late, early])
+
 testRestrictedDataTransformations :: IO ()
 testRestrictedDataTransformations = do
   let input = TestRestrictedDataValue 29 :: TestRestrictedDataValue ()
@@ -5953,6 +6002,9 @@ testDomanialInclusion =
                         == dominionCellDataValue
                           (applyInsertion stagedComponent sourceDatum)
                       )
+                    checkKanLookups includedWitness doubleArrow incrementArrow $ \path ->
+                      withAtlasMorphismImage (mapAtlasHomData includedWitness path origin) $ \image ->
+                        dominionCellDataValue (applyInsertion (ownedInsertionMapping image) sourceDatum)
                     domanialInclusionFunctorIdentity naturals 7 `seq`
                       domanialInclusionFunctorComposition naturals naturals naturals
                         double increment 7 mappedSeven `seq` pure ()
