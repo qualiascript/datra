@@ -12,7 +12,7 @@ import DatraLanguage.Diagnostics.Application (ParseFailure (..))
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope (Scope)
-import Evaluation.Module (installPreparedModules, prepareModule)
+import Evaluation.Module (installPreparedModules, prepareModuleModes)
 import Interpreting.Rewrite (parseAndRewriteSourceInScope, rewrittenLocatedExpression)
 import LibraryFiles (requiredBundledLibrarySource, standardLibraryFileName)
 
@@ -23,21 +23,22 @@ standardLibraryScope visibility = runExceptT $ do
   base <- ExceptT (pure (Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope))
   case visibility of
     NoStandardLibrary -> pure base
-    QualifiedStandardLibrary -> install base QualifiedModuleImport
-    AllStandardLibrary -> install base UnqualifiedModuleImport
+    QualifiedStandardLibrary -> install base [QualifiedModuleImport]
+    AllStandardLibrary -> install base [QualifiedModuleImport, UnqualifiedModuleImport]
   where
-    install base mode = do
-      stdModule <- prepareStandardLibrary base mode
-      pure (installPreparedModules (singletonPreparedModules stdModule) base)
+    install base modes = do
+      stdModules <- prepareStandardLibrary base modes
+      let prepared = foldl (flip appendPreparedModule) emptyPreparedModules stdModules
+      pure (installPreparedModules prepared base)
 
 prepareStandardLibrary
   :: Scope
-  -> ModuleImportMode
-  -> ExceptT ParseFailure IO PreparedModule
-prepareStandardLibrary base mode = do
+  -> [ModuleImportMode]
+  -> ExceptT ParseFailure IO [PreparedModule]
+prepareStandardLibrary base modes = do
   sourceText <- lift (requiredBundledLibrarySource standardLibraryFileName)
   rewritten <- ExceptT . pure . Bifunctor.first (StandardLibraryParseFailure standardLibraryFileName) $
     parseAndRewriteSourceInScope base standardLibraryFileName sourceText
   ExceptT . pure . Bifunctor.first SyntaxEnvironmentParseFailure $
-    prepareModule mode base
+    prepareModuleModes modes base
       (ModuleSource standardLibraryFileName (locatedValue (rewrittenLocatedExpression rewritten)))

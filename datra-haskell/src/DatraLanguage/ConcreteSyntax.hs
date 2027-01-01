@@ -23,6 +23,7 @@ module DatraLanguage.ConcreteSyntax
   , sourceLineFeedCharacter
   , lineFeedEscapeCharacter
   , semicolonCharacter
+  , commaCharacter
   , canonicalFormSeparatorCharacter
   , sourceSpace
   , sourceLineFeed
@@ -31,7 +32,11 @@ module DatraLanguage.ConcreteSyntax
 
 import Data.List (find)
 import DatraLanguage.AST.Operator
-  ( SourceCharacterOperator (MinusCharacterOperator, SequentialCharacterOperator)
+  ( SourceCharacterOperator
+      ( ConcatenationCharacterOperator
+      , MinusCharacterOperator
+      , SequentialCharacterOperator
+      )
   , sourceOperatorCharacter
   )
 import DatraTypes.Strings.Internal.Byte (DatraByte, asciiCharByte, datraByteToChar)
@@ -43,7 +48,7 @@ data StructuralDelimiter
   | CloseBrace
   | OpenBracket
   | CloseBracket
-  deriving (Bounded, Enum, Eq, Show)
+  deriving (Bounded, Enum, Eq, Ord, Show)
 
 delimiterCharacter :: StructuralDelimiter -> Char
 delimiterCharacter OpenParenthesis = '('
@@ -109,6 +114,9 @@ lineFeedEscapeCharacter = 'n'
 
 semicolonCharacter :: Char
 semicolonCharacter = sourceOperatorCharacter SequentialCharacterOperator
+
+commaCharacter :: Char
+commaCharacter = sourceOperatorCharacter ConcatenationCharacterOperator
 
 canonicalFormSeparatorCharacter :: Char
 canonicalFormSeparatorCharacter = sourceOperatorCharacter MinusCharacterOperator

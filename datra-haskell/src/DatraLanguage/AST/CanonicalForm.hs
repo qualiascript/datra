@@ -18,6 +18,7 @@ data CanonicalForm
   | DeclarationBranchForm
   | DeclarationBranchApplicationForm
   | BlockCaptureForm
+  | CaptureGroupForm
   | DeclarationForm
   | StringTemplateForm
   | LiteralTemplateForm
@@ -34,6 +35,7 @@ canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"
 canonicalFormName DeclarationBranchForm = "declaration-branch"
 canonicalFormName DeclarationBranchApplicationForm = "declaration-application"
 canonicalFormName BlockCaptureForm = "block-capture"
+canonicalFormName CaptureGroupForm = "capture-group"
 canonicalFormName DeclarationForm = "declaration"
 canonicalFormName StringTemplateForm = "string-template"
 canonicalFormName LiteralTemplateForm = "literal-template"

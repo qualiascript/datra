@@ -15,8 +15,13 @@ module DatraLanguage.Identifier
   ) where
 
 import Data.Char (isSpace)
+import DatraLanguage.AST.Operator
+  ( SourceCharacterOperator (IdentifierExpressionCharacterOperator)
+  , sourceOperatorCharacter
+  )
 import DatraLanguage.ConcreteSyntax
-  ( delimiterCharacter
+  ( commaCharacter
+  , delimiterCharacter
   , escapeCharacter
   , identifierPrimeByte
   , privateIdentifierPrefixByte
@@ -80,5 +85,10 @@ isSymbolicSourceCharacter character =
     && not (isSpace character)
     && character `notElem`
       ( map delimiterCharacter [minBound .. maxBound]
-          <> [stringQuoteCharacter, escapeCharacter, semicolonCharacter]
+          <> [ stringQuoteCharacter
+             , escapeCharacter
+             , semicolonCharacter
+             , commaCharacter
+             , sourceOperatorCharacter IdentifierExpressionCharacterOperator
+             ]
       )

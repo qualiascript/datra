@@ -7,6 +7,7 @@ module DatraHost
   , doHead
   ) where
 
+import BooleanType (DatraBoolean (DatraFalse, DatraTrue))
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( DeclarationModifier (..)
@@ -20,12 +21,27 @@ import DatraTypes
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
-  ( dependentDeclarationFamilyValueForBindings )
+  ( dependentDeclarationFamilyValueForBindings
+  , evaluateFixedPointCall
+  , evaluateFixedPointTypeCall
+  , runEval
+  , unseededDeclarationEvidencePolicy
+  )
+import Evaluation.Expression.With (evaluateWithCall)
 import Evaluation.Scope
   ( evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
   , extendDependentDeclarations
   , isolatedScopeAt
+  , withDeclarationEvidencePolicy
+  )
+import Evaluation.Scope.Refinement
+  ( evaluateConditionalCall
+  , evaluateLengthCall
+  , evaluateLogicalNotCall
+  , evaluateShortCircuitAndCall
+  , evaluateShortCircuitOrCall
+  , evaluateSubfederationCall
   )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
@@ -35,7 +51,9 @@ datraDeclaration = hostValue >>= canonicalMember "Datra"
 datraHostScope :: Either InterpretingError Scope
 datraHostScope = do
   host <- datraDeclaration
-  pure (extendDependentDeclarations [host] (isolatedScopeAt rootEvaluationIdentity))
+  let base = withDeclarationEvidencePolicy unseededDeclarationEvidencePolicy
+        (isolatedScopeAt rootEvaluationIdentity)
+  pure (extendDependentDeclarations [host] base)
 
 hostValue :: Either InterpretingError InterpretedValue
 hostValue = do
@@ -51,8 +69,6 @@ hostDeclarations = do
   let directionTokens = RangeDirectionTokens upDirection downDirection
   members <- sequence
     [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
-    , canonicalMember "Argument"
-        (syntaxCategoryTypeValue DependentArgumentAST)
     , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
     , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
     , canonicalMember "IdentifierExpr"
@@ -64,6 +80,10 @@ hostDeclarations = do
     , canonicalMember "Ordinal" ordinalTypeValue
     , canonicalMember "Char" charTypeValue
     , canonicalMember "Infinity" positiveInfinityValue
+    , canonicalMember "false" (makeBoolean DatraFalse)
+    , canonicalMember "true" (makeBoolean DatraTrue)
+    , canonicalMember "nothing" nothingValue
+    , canonicalMember "just_body" (hostPrimitiveBody JustBody (pure . justValue))
     , canonicalMember "Range" rangeTypeValue
     , canonicalMember "ValuedRange" valuedRangeTypeValue
     , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)
@@ -72,11 +92,39 @@ hostDeclarations = do
     , canonicalMember "parse_natural_body" parseNatural
     , canonicalMember "from_body" (integerRangeFunctionBody directionTokens ValuedIntegerRangeKind)
     , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
+    , canonicalMember "if_body" (hostPrimitiveBody ConditionalBody evaluateConditionalCall)
+    , canonicalMember "fun_body" (hostPrimitiveBody FixedPointBody evaluateFixedPointCall)
+    , canonicalMember "with_body" (hostPrimitiveBody WithBody evaluateWithCall)
+    , canonicalMember "len_body" (hostPrimitiveBody LengthBody evaluateLengthCall)
+    , canonicalMember "of_body" (hostPrimitiveBody SubfederationBody evaluateSubfederationCall)
+    , canonicalMember "not_body" (hostPrimitiveBody LogicalNotBody evaluateLogicalNotCall)
+    , canonicalMember "and_body" (hostPrimitiveBody ShortCircuitAndBody evaluateShortCircuitAndCall)
+    , canonicalMember "or_body" (hostPrimitiveBody ShortCircuitOrBody evaluateShortCircuitOrCall)
+    , canonicalMember "fun_type"
+        (makeCallableFunctionValue
+          (syntaxCategoryTypeValue ExpressionAST)
+          anyTypeValue
+          Nothing
+          (makePrimitiveFunctionBodyIdentity FixedPointTypeBody)
+          []
+          (\callId _ preparedCall ->
+            hostEval callId $
+              EvaluatedFunctionInvocation
+                <$> evaluateFixedPointTypeCall (functionPreparedArgument preparedCall)
+                <*> pure (Just anyTypeValue))
+          InvokerValidatesCodomain
+          Nothing
+          Nothing)
     ]
   pure
     ( members
         <> [ evaluatedRuleHookBinding doHeadExpr ExpressionBlockDeclarationHook ]
     )
+  where
+    hostEval callId = runEval callId (isolatedScopeAt callId)
+    hostPrimitiveBody kind run =
+      makePrimitiveFunctionBodyWithIdentity kind Nothing
+        (\callId _ arg -> hostEval callId (run arg))
 
 hostIdentifier :: String -> Either InterpretingError SimpleIdentifierString
 hostIdentifier = fmap SimpleIdentifierString . Strings.validateNonEmptyDatraString

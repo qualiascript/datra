@@ -43,7 +43,8 @@ import DatraOrdinal (finiteOrdinal)
 import DatraTypes
 import DatraTypes.Scope
   ( Scope
-  , declarationGroupEntries
+  , declarationGroupMembers
+  , scopedDeclarationEvidence
   )
 import Evaluation.Expression
   ( evaluateDeclarationScope
@@ -353,8 +354,8 @@ valInjectivityTests =
               (ref "this")
             group <- maybe (assertFailure "expected admitted declarations in this" >> fail "unreachable") pure
               (scopedDeclarationGroupForValue valFamily)
-            case declarationGroupEntries group of
-              [(_, Just zeroEv), (_, Just stepEv), _, (_, Just fnStepEv)] -> do
+            case map scopedDeclarationEvidence (declarationGroupMembers group) of
+              [Just zeroEv, Just stepEv, _, Just fnStepEv] -> do
                 zeroCanon <- maybe (assertFailure "missing zero canonical evidence")
                   (either (fail . show) pure) (declarationCanonicalEvidence zeroEv)
                 stepCanon <- maybe (assertFailure "missing step canonical evidence")
@@ -453,8 +454,8 @@ valInjectivityTests =
             specThis <- expectBlock base [specDecl] (ref "this")
             specGroup <- maybe (assertFailure "expected admitted specval declaration" >> fail "unreachable") pure
               (scopedDeclarationGroupForValue specThis)
-            case declarationGroupEntries specGroup of
-              [(_, Just specEv)] -> do
+            case map scopedDeclarationEvidence (declarationGroupMembers specGroup) of
+              [Just specEv] -> do
                 specCanon <- maybe (assertFailure "missing specval canonical evidence")
                   (either (fail . show) pure) (declarationCanonicalEvidence specEv)
                 assertEqual "(3 ~> Int) recovers specval 3 via specificationSlotInverter"
@@ -523,8 +524,8 @@ valInjectivityTests =
             rangeVal <- expectBlock base [] (SuperEllipsisRange (nat 1) (nat 5))
             group <- maybe (assertFailure "expected admitted declarations in this" >> fail "unreachable") pure
               (scopedDeclarationGroupForValue valFamily)
-            case declarationGroupEntries group of
-              [(_, Just signEv), (_, Just spanEv)] -> do
+            case map scopedDeclarationEvidence (declarationGroupMembers group) of
+              [Just signEv, Just spanEv] -> do
                 signCanon <- maybe (assertFailure "missing sign canonical evidence")
                   (either (fail . show) pure) (declarationCanonicalEvidence signEv)
                 spanCanon <- maybe (assertFailure "missing span canonical evidence")
@@ -579,8 +580,8 @@ valInjectivityTests =
               "shifted 4" (renderInterpretedValue selected)
             group <- maybe (assertFailure "expected admitted declarations in provider" >> fail "unreachable") pure
               (scopedDeclarationGroupForValue provider)
-            case declarationGroupEntries group of
-              [_, (_, Just shiftedEv)] -> do
+            case map scopedDeclarationEvidence (declarationGroupMembers group) of
+              [_, Just shiftedEv] -> do
                 shiftedCanon <- maybe (assertFailure "missing shifted canonical evidence")
                   (either (fail . show) pure) (declarationCanonicalEvidence shiftedEv)
                 assertEqual "present 14 recovers shifted 4 using defining offset 10"

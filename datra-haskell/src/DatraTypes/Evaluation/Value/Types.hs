@@ -48,6 +48,7 @@ module Evaluation.Value.Types
   , EvaluatedFunctionInvocation (..)
   , FunctionInvoker
   , CodomainValidation (..)
+  , FunctionSignatureAttachment (..)
   , FunctionKind (..)
   , EvaluatedFunction (..)
     -- * Expression blocks
@@ -56,6 +57,7 @@ module Evaluation.Value.Types
   , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
     -- * Core value forms & carriers
+  , CapturedSyntaxExpression (..)
   , SymbolicTerm
   , ValueForm (..)
   , ValueSpecification (..)
@@ -81,6 +83,7 @@ module Evaluation.Value.Types
   , DeclarationCanonicalEvidence (..)
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
+  , PreparedBranchCache (..)
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
@@ -92,6 +95,10 @@ module Evaluation.Value.Types
   , ScopeConstraints (..)
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
+  , DeclarationEvidencePolicy
+  , noDeclarationEvidence
+  , makeDeclarationEvidencePolicy
+  , applyDeclarationEvidencePolicy
   , Scope (..)
   , ContextualTarget (..)
   , ContextualChain
@@ -102,6 +109,8 @@ module Evaluation.Value.Types
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
   , OpenedDeclarationProvider (..)
+  , GroupAdmissionStatus (..)
+  , DeclarationGroupIndex (..)
   , DeclarationGroup (..)
   , ScopeProtection (..)
   , LazyMember (..)
@@ -170,6 +179,7 @@ module Evaluation.Value.Types
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , primitiveTypeValue
   , anyTypeValue
   , ordinalTypeValue
@@ -211,7 +221,8 @@ import DatraLanguage.DependentDeclaration
   , blockModifiersToList
   )
 import DatraLanguage.SlotIndex
-  ( SlotIndex
+  ( PriorityKeyIndex
+  , SlotIndex
   , SlotMap
   , emptySlotMap
   , nullSlotMap
@@ -260,6 +271,8 @@ import OrdinalSequence
   , emptyOrdinalSequence
   , singletonOrdinalSequence
   )
+import StringInterpolation (DeclarativeCapture)
+import StringInterpolation.Matching (MatcherIndex)
 import SuperEllipsisInsertion (SomeSuperEllipsisInsertion)
 import SuperEllipsisRange qualified as Range
 import SuperEllipsisValue (SuperEllipsisValue)
@@ -537,15 +550,25 @@ data CodomainValidation
   | EnforceStaticCodomain
   deriving (Eq, Show)
 
+-- | Unified body-attachment capability carried by an evaluated function
+-- signature so both block bodies and primitive host bodies go through the same
+-- dependent-signature authority (whether applied directly or via a binding).
+data FunctionSignatureAttachment = FunctionSignatureAttachment
+  { signatureAttachBlock
+      :: EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue
+  , signatureAttachPrimitive
+      :: InterpretedValue -> Either InterpretingError InterpretedValue
+  }
+
 -- | Sum over function roles so impossible combinations (a function type with
 -- closed-block inputs, existential views, or an invoker; a primitive body with
--- syntax or existential views; or a callable with @attachBlock@) are
+-- syntax or existential views; or a callable with an attachment) are
 -- unrepresentable at the type level.
 data FunctionKind
   = FunctionSignature
       Expression
       (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
-      (Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue))
+      (Maybe FunctionSignatureAttachment)
   | DeclarationTemplateCallable
       (Maybe (CompiledTemplateResult InterpretedValue))
       (Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument))
@@ -608,6 +631,14 @@ data EvaluatedExpressionBlock
       (Maybe EvaluatedExpressionBlockClosure)
   | ClosedExpressionBlock !EvaluatedExpressionBlockClosure
 
+-- | Unevaluated syntax expression paired with its lexical origin scope,
+-- inhabiting @Datra.Expr@ for lazy syntax rules. Constructors are kept private
+-- outside 'Evaluation.Value.*'.
+data CapturedSyntaxExpression = CapturedSyntaxExpression
+  { capturedSyntaxOrigin :: !Scope
+  , capturedSyntaxExpression :: !Expression
+  }
+
 type SymbolicTerm = SymbolicTermF InterpretedValue
 
 data ValueForm
@@ -620,6 +651,7 @@ data ValueForm
   | ExpressionBlockTypeForm
   | DeclarationExpressionForm (DependentDeclaration Expression)
   | DeclarationExpressionTypeForm
+  | SyntaxExpressionForm !CapturedSyntaxExpression
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | IntegerLimitForm IntegerLimit
@@ -816,13 +848,22 @@ data DeclarationCanonicalWitness = DeclarationCanonicalWitness
 type DeclarationNameSelector = String
   -> Either InterpretingError (Maybe DeclarationSourceWitness)
 
+-- | Lazy per-slot and whole-branch preparation cache for one branch of a
+-- dependent declaration. 'branchSlotTargets' evaluates each capture slot's
+-- target independently on demand so checking slot 0 never forces sibling
+-- slots, while 'branchPrepared' reuses those exact slot thunks.
+data PreparedBranchCache = PreparedBranchCache
+  { branchSlotTargets :: [Either InterpretingError PreparedDependentSlot]
+  , branchPrepared :: Either InterpretingError PreparedDependentDeclaration
+  }
+
 -- | Projections, name lookup, canonical evidence, and optional lazy
--- implementation memoization for one admitted declaration. Every field stays
+-- implementation memoization for one declaration. Every field stays
 -- individually lazy so selecting one branch, checking an annotation, or
 -- projecting a descriptor never forces sibling branches or bodies.
 data DeclarationNameEvidence = DeclarationNameEvidence
   { declarationNameSelector :: DeclarationNameSelector
-  , declarationPreparedBranches :: [Either InterpretingError PreparedDependentDeclaration]
+  , declarationBranchCaches :: [PreparedBranchCache]
   , declarationCanonicalEvidence :: Maybe (Either InterpretingError DeclarationCanonicalEvidence)
   , declarationMemoizedImplementation :: Maybe (Either InterpretingError InterpretedValue)
   }
@@ -883,9 +924,30 @@ scopeConstraintsAreEmpty constraints =
     && nullSlotMap (constraintConstants constraints)
     && implicationStoreIsEmpty (constraintImplication constraints)
 
--- | A scope owns the declaration layers, path-sensitive refinements, and
--- runtime authority active at one lexical point. Syntax visibility uses the
--- same layers.
+-- | Opaque policy carried by a 'Scope' that lazily attaches per-declaration
+-- 'DeclarationNameEvidence' whenever new declarations are tied or installed
+-- in that scope. Automatically inherited by child scopes so frame/block
+-- builders need no extra callback plumbing.
+newtype DeclarationEvidencePolicy = DeclarationEvidencePolicy
+  (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence)
+
+noDeclarationEvidence :: DeclarationEvidencePolicy
+noDeclarationEvidence = DeclarationEvidencePolicy (const Nothing)
+
+makeDeclarationEvidencePolicy
+  :: (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence)
+  -> DeclarationEvidencePolicy
+makeDeclarationEvidencePolicy = DeclarationEvidencePolicy
+
+applyDeclarationEvidencePolicy
+  :: DeclarationEvidencePolicy
+  -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+applyDeclarationEvidencePolicy (DeclarationEvidencePolicy build) = build
+
+-- | A scope owns the declaration layers, path-sensitive refinements, lazy
+-- evidence policy, and runtime authority active at one lexical point. Syntax
+-- visibility uses the same layers.
 data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
   , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
@@ -893,6 +955,7 @@ data Scope = Scope
   , scopeNextDeclarationSlot :: SlotIndex DeclarationOccurrenceTag
   , scopeHandoff :: Maybe ScopeActivation
   , scopeConstraints :: !ScopeConstraints
+  , scopeEvidencePolicy :: DeclarationEvidencePolicy
   }
 
 -- | Whether a contextual binding targets the private indexed accessor
@@ -920,19 +983,21 @@ data DependentDeclarationBinding
   | CapturePlaceholderBinding !Expression
 
 -- | A declaration occurrence closes one binding over the ordinary and family
--- scopes at its lexical position. There are no runtime-singleton or projected
--- namespace constructors.
+-- scopes at its lexical position, together with optional lazy per-declaration
+-- evidence (branch slot caches, name selector, memoized implementation, and
+-- canonical proof). There are no runtime-singleton or projected namespace
+-- constructors.
 data ScopedDependentDeclaration = ScopedDependentDeclaration
   { scopedDeclarationOccurrence :: DeclarationOccurrence
   , scopedDeclarationCapturedScope :: Scope
   , scopedDeclarationBinding :: DependentDeclarationBinding
+  , scopedDeclarationEvidence :: Maybe DeclarationNameEvidence
   }
 
 data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
   { scopedDependentDeclarationBranchDeclaration :: ScopedDependentDeclaration
   , scopedDependentDeclarationBranchValue :: DependentDeclarationBranch
   , scopedDependentDeclarationBranchProvider :: Maybe ProviderDepth
-  , scopedDependentDeclarationBranchEvidence :: Maybe DeclarationNameEvidence
   }
 
 data DeclarationLayerImportPolicy
@@ -954,11 +1019,31 @@ data OpenedDeclarationProvider = OpenedDeclarationProvider
   , openedDeclarationProviderGroup :: DeclarationGroup
   }
 
--- | Admission proves disjointness for this group and retains each member's
--- inverse. Published or assembled groups remain unchecked until admitted.
-data DeclarationGroup
-  = UncheckedDeclarations [ScopedDependentDeclaration]
-  | AdmittedDeclarations [(ScopedDependentDeclaration, DeclarationNameEvidence)]
+-- | Whether frame-wide pairwise name disjointness has been proved for the
+-- group's value declarations. Orthogonal to per-declaration lazy caches.
+data GroupAdmissionStatus
+  = GroupUnchecked
+  | GroupAdmitted
+  deriving (Eq, Show)
+
+-- | Lazy per-group lookup, occurrence, matcher, and flag index built once per
+-- 'DeclarationGroup'. All fields are deliberately lazy so cyclic @let@/@this@
+-- knot construction never forces the declaration list or unused projections.
+data DeclarationGroupIndex = DeclarationGroupIndex
+  { groupIndexNames :: PriorityKeyIndex NonEmptyDatraString StringLang ScopedDependentDeclaration
+  , groupIndexBranches :: MatcherIndex ScopedDependentDeclarationBranch DeclarativeCapture
+  , groupIndexByOccurrence :: Map DeclarationOccurrence ScopedDependentDeclaration
+  , groupIndexHasProtected :: Bool
+  , groupIndexHasForwardedSyntax :: Bool
+  }
+
+-- | Opaque declaration group carrying its admission status, member list, and
+-- lazy 'DeclarationGroupIndex'. Constructed solely via 'makeDeclarationGroup'.
+data DeclarationGroup = DeclarationGroup
+  { declarationGroupAdmission :: !GroupAdmissionStatus
+  , declarationGroupMemberList :: [ScopedDependentDeclaration]
+  , declarationGroupIndex :: DeclarationGroupIndex
+  }
 
 -- | Opaque declaration-occurrence provenance tracking which lexical
 -- declarations (e.g. existential @^T@ witnesses) restrict a value's scope
@@ -1221,6 +1306,7 @@ interpretedTypeFamily value
       ExpressionBlockTypeForm -> ExpressionBlockTypeFamily
       DeclarationExpressionForm _ -> DeclarationExpressionTypeFamily
       DeclarationExpressionTypeForm -> DeclarationExpressionTypeFamily
+      SyntaxExpressionForm _ -> PrimitiveTypeFamily (SyntaxPrimitive ExpressionAST)
       CoalizationForm operand -> interpretedTypeFamily operand
       SkipForm payload -> interpretedTypeFamily payload
       _ -> StructuralTypeFamily
@@ -1240,6 +1326,7 @@ interpretedValueKind value
       ExpressionBlockTypeForm -> ExpressionBlockValueKind
       DeclarationExpressionForm _ -> DeclarationExpressionValueKind
       DeclarationExpressionTypeForm -> DeclarationExpressionValueKind
+      SyntaxExpressionForm _ -> DeclarationExpressionValueKind
       ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
       ExplicitForm _ -> ExplicitOrdinalValueKind
       IntegerForm _ -> IntegerValueKind
@@ -1323,6 +1410,7 @@ formPublicContract form = case form of
   ExpressionBlockTypeForm -> DecisionRefuted
   DeclarationExpressionForm _ -> DecisionRefuted
   DeclarationExpressionTypeForm -> DecisionRefuted
+  SyntaxExpressionForm _ -> DecisionRefuted
   ExplicitForm _ -> DecisionProved ()
   IntegerForm _ -> DecisionProved ()
   IntegerLimitForm _ -> DecisionProved ()
@@ -1533,6 +1621,7 @@ symbolicTermFreeOccurrences = go
       SymbolicAnd a b -> Set.union (go a) (go b)
       SymbolicOr a b -> Set.union (go a) (go b)
       SymbolicIf c t e -> Set.unions [go c, go t, go e]
+      SymbolicApplication f a -> Set.union (go f) (go a)
 
 isNeverValue :: InterpretedValue -> Bool
 isNeverValue value = case exactValueForm value of
@@ -1582,6 +1671,9 @@ valueFreeOccurrences value = case valueView value of
     DependentDeclarationValueForm decl ->
       valueFreeOccurrences (declarationEffectivePayload decl)
     _ -> Set.empty
+
+valueContainsOpenInhabitant :: InterpretedValue -> Bool
+valueContainsOpenInhabitant = not . Set.null . valueFreeOccurrences
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeOpenTypeValue

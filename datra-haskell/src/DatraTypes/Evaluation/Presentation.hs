@@ -104,6 +104,7 @@ presentValueWith resolveInScope tryPositiveOperand value =
       Just (IdentifierExpressionForm text) -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
       Just (SkipForm _) -> Just (ASTPresentation Skip)
       Just (DeclarationExpressionForm decl) -> Just (ASTPresentation (DeclarationExpression decl))
+      Just (SyntaxExpressionForm captured) -> Just (ASTPresentation (capturedSyntaxExpression captured))
       Just (DependentDeclarationValueForm decl)
         | isNothing (ruleDependence (evaluatedDeclHead decl))
         , isNothing (ruleDependence (evaluatedDeclBody decl))
@@ -122,6 +123,9 @@ presentValueWith resolveInScope tryPositiveOperand value =
               else if isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target)
                 then Just (ASTPresentation (AtlasMap []))
                 else Nothing
+      Just (SequentialMapForm items)
+        | not (null items) ->
+            SequencePresentation <$> traverse presentSub items
       _ -> Nothing
     presentDeclarationGroup target =
       case interpretedDependentDeclarationFamily target of

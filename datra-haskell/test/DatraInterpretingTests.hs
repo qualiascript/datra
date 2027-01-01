@@ -1207,7 +1207,6 @@ testCanonicalTypes = do
     , "Nat -> Nat"
     , "Nat | (Nat -> Nat)"
     , "Datra.Expr"
-    , "Datra.Argument"
     , "Datra.DeclarationExpression"
     , "Datra.Block"
     , "(Nat; Datra.Expr)"
@@ -3161,7 +3160,6 @@ testDatraHost = do
         ]
   assertEqual "Datra contains the named host declarations"
     [ "Expr"
-    , "Argument"
     , "DeclarationExpression"
     , "Block"
     , "IdentifierExpr"
@@ -3172,6 +3170,10 @@ testDatraHost = do
     , "Ordinal"
     , "Char"
     , "Infinity"
+    , "false"
+    , "true"
+    , "nothing"
+    , "just_body"
     , "Range"
     , "ValuedRange"
     , "let_body"
@@ -3180,6 +3182,15 @@ testDatraHost = do
     , "parse_natural_body"
     , "from_body"
     , "range_body"
+    , "if_body"
+    , "fun_body"
+    , "with_body"
+    , "len_body"
+    , "of_body"
+    , "not_body"
+    , "and_body"
+    , "or_body"
+    , "fun_type"
     ]
     names
   assert "Datra retains one unnamed native do declaration"
@@ -3190,25 +3201,26 @@ testDatraHost = do
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  assertEqual "complete family retains the unnamed descriptor" 21
+  assertEqual "complete family retains the unnamed descriptor" 33
     (length complete)
   let openHost name = either (fail . show) pure $
         evaluateClosedWithDeclarations [declaration]
           (ScopedExpression (identifierReference "Datra") (identifierReference name))
-      argument = AST.dependentArgumentType "x" testAnyExpr
+      bareIdentifier = identifierReference "x"
+      typedDeclaration = AST.dependentArgumentType "x" testAnyExpr
       declarationExpression = AST.declarationValue "x" (natural 1)
   opened <- openHost "ExpressionBlock"
   assertEqual "Datra opens through the ordinary declaration-family boundary"
     (Right "ExpressionBlock")
     (Types.canonicalValueText opened)
-  argumentCategory <- openHost "Argument"
   declarationCategory <- openHost "DeclarationExpression"
-  assertEqual "Argument retains the argument AST contract"
-    [Types.SyntaxCaptureAccepted argument, Types.SyntaxCaptureRejected]
-    (map (Types.prepareSyntaxCapture argumentCategory) [argument, declarationExpression])
   assertEqual "DeclarationExpression captures raw declarations and defers non-declarations to semantic evaluation"
-    [Types.NotSyntaxCapture, Types.SyntaxCaptureAccepted declarationExpression]
-    (map (Types.prepareSyntaxCapture declarationCategory) [argument, declarationExpression])
+    [ Types.NotSyntaxCapture
+    , Types.SyntaxCaptureAccepted typedDeclaration
+    , Types.SyntaxCaptureAccepted declarationExpression
+    ]
+    (map (Types.prepareSyntaxCapture declarationCategory)
+      [bareIdentifier, typedDeclaration, declarationExpression])
   where
     assertNamedType host name =
       case testNamedAccessValue host name of

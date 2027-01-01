@@ -10,14 +10,20 @@ module DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
   , ReverseOperator (..)
   , FallbackDecomposition (..)
+  , SurfaceSequenceKind (..)
+  , SurfaceContainerView (..)
   , SurfaceSyntaxHandlers (..)
   , foldSurfaceSyntax
   , loweredSurfaceHandlers
   , groupSyntax
   , openSyntaxGroup
+  , unwrapSyntaxGroups
   , isGroupedSyntax
+  , surfaceContainerView
   , unresolvedSequence
   , openUnresolvedSequence
+  , isOpenSequenceExpression
+  , isBlockOnlySequence
   , unresolvedSequenceItems
   , terminatedSequence
   , openTerminatedSequence
@@ -106,9 +112,42 @@ openSyntaxGroup :: Expression -> Maybe Expression
 openSyntaxGroup (SurfaceExpression (Internal.SyntaxGroup inner)) = Just inner
 openSyntaxGroup _ = Nothing
 
+-- | Strip any number of enclosing parenthesized grouping boundaries.
+unwrapSyntaxGroups :: Expression -> Expression
+unwrapSyntaxGroups expr = case openSyntaxGroup expr of
+  Just inner -> unwrapSyntaxGroups inner
+  Nothing -> expr
+
 -- | Test whether an expression is enclosed in an explicit grouping boundary.
 isGroupedSyntax :: Expression -> Bool
 isGroupedSyntax = isJust . openSyntaxGroup
+
+-- | Whether a surface sequence requires statement-block admission or forms an
+-- ordinary open sequence.
+data SurfaceSequenceKind
+  = OpenSequenceKind
+  | TerminatedSequenceKind
+  deriving (Eq, Show)
+
+-- | Opaque classification of surface container boundaries for rewriting:
+-- parenthesized terminated sequences @(a; b;)@ normalize to open sequences,
+-- ordinary parenthesized expressions unwrap transparently, and bare sequences
+-- retain their termination mode.
+data SurfaceContainerView
+  = SurfaceGroupInner !Expression
+  | SurfaceSequence !SurfaceSequenceKind !(NonEmpty Expression)
+
+surfaceContainerView :: Expression -> Maybe SurfaceContainerView
+surfaceContainerView expr = case expr of
+  SurfaceExpression (Internal.SyntaxGroup inner) -> case inner of
+    SurfaceExpression (Internal.TerminatedSequence items) ->
+      Just (SurfaceSequence OpenSequenceKind items)
+    _ -> Just (SurfaceGroupInner inner)
+  SurfaceExpression (Internal.TerminatedSequence items) ->
+    Just (SurfaceSequence TerminatedSequenceKind items)
+  SurfaceExpression (Internal.UnresolvedSequence first rest) ->
+    Just (SurfaceSequence OpenSequenceKind (first :| map snd (NonEmpty.toList rest)))
+  _ -> Nothing
 
 -- | Construct an unparenthesized @;@- and/or @\n@-separated sequence of at
 -- least two elements.
@@ -125,6 +164,10 @@ openUnresolvedSequence
 openUnresolvedSequence (SurfaceExpression (Internal.UnresolvedSequence first rest)) =
   Just (first, rest)
 openUnresolvedSequence _ = Nothing
+
+-- | Whether an expression is an unparenthesized surface sequence.
+isOpenSequenceExpression :: Expression -> Bool
+isOpenSequenceExpression = isJust . openUnresolvedSequence
 
 -- | Project the ordered items of an 'UnresolvedSequence' without separators.
 unresolvedSequenceItems :: Expression -> Maybe (NonEmpty Expression)
@@ -144,6 +187,12 @@ openTerminatedSequence _ = Nothing
 -- | Test whether an expression is a semicolon-terminated statement sequence.
 isTerminatedSequence :: Expression -> Bool
 isTerminatedSequence = isJust . openTerminatedSequence
+
+-- | Whether an expression is an unparenthesized surface sequence (either an
+-- open multi-item sequence @a; b@ / @a\nb@ or a semicolon-terminated sequence
+-- @a;@) that only a @Datra.Block@ capture may accept.
+isBlockOnlySequence :: Expression -> Bool
+isBlockOnlySequence expr = isTerminatedSequence expr || isOpenSequenceExpression expr
 
 -- | Build a single-line unresolved application phrase, preserving empty and
 -- singleton operands without redundant wrapping.

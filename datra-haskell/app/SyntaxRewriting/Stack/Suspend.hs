@@ -10,6 +10,8 @@ module SyntaxRewriting.Stack.Suspend
   , rebaseParentFrame
   , unzipSuspendedSubtree
   , tryWakeSubtree
+  , tryAdvanceHeldScopeOpen
+  , tryAdvanceHeldCandidate
   ) where
 
 import Control.Monad (guard)
@@ -19,25 +21,27 @@ import Data.Foldable (asum, toList)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (Expression)
 import DatraLanguage.SlotIndex (indexTraversable, nextSlot)
-import StringInterpolation.Matching (MatchContinuation (..))
+import StringInterpolation.Matching
+  ( MatchContinuation (..)
+  , MatcherSelectionMode (AllMatchers)
+  )
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (declarationAcceptsName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
-  , CandidateState (..)
   , SelectedRefreshMode (RefreshForWake)
   , TargetResolution (TargetObserved)
+  , candidateStateScope
   , candidatesFor
-  , enumerateDeclarationStructuralCandidates
   , rebaseCandidateState
   , refreshSelectedCandidate
   )
 import SyntaxRewriting.Observe
   ( accessReceiverAdvanced
+  , applicationArgumentBindings
   , classifyAccessReceiver
   , expectedHole
-  , namedBindingsFor
   , openFinalizedIsolatedSource
   , tryOpenFinalizedIsolatedSource
   )
@@ -136,7 +140,7 @@ leafAcceptsPhraseRestart (LeafHeldCandidate held) =
 
 declarationMatchesPhrase :: Scope -> Expression -> Bool
 declarationMatchesPhrase singleDeclScope expr =
-  not (null (candidatesFor enumerateDeclarationStructuralCandidates singleDeclScope expr))
+  not (null (candidatesFor AllMatchers singleDeclScope expr))
 
 leafMatchesWake
   :: ScopedDependentDeclaration
@@ -191,12 +195,13 @@ rebaseSingleFrame newParentEnv frame = case frame of
     opened <- liftEither (openFinalizedIsolatedSource eval newParentEnv srcOutcome)
     let bodyScope = enterDependentDeclarationScope ident opened
     pure (ScopedBodyFrame newParentEnv srcOutcome occ rejs ident, bodyScope)
-  CaptureFrame _ expr occ candidate restSearch k cstate ->
-    let rebasedState = rebaseCandidateState newParentEnv cstate
-    in pure
-         ( CaptureFrame newParentEnv expr occ candidate restSearch k rebasedState
-         , candidateContinuationScope (csContinuation rebasedState)
-         )
+  CaptureFrame _ expr occ candidate restSearch k cstate -> do
+    eval <- askEvaluator
+    let rebasedState = rebaseCandidateState eval candidate newParentEnv cstate
+    pure
+      ( CaptureFrame newParentEnv expr occ candidate restSearch k rebasedState
+      , candidateStateScope rebasedState
+      )
   CandidateEnvFrame _ cont ->
     let rebasedCont = rebaseCandidateContinuation newParentEnv cont
     in pure (CandidateEnvFrame newParentEnv rebasedCont, candidateContinuationScope rebasedCont)
@@ -204,7 +209,7 @@ rebaseSingleFrame newParentEnv frame = case frame of
     pure (ApplyHeadFrame newParentEnv expr occ rejs remaining, newParentEnv)
   ApplyArgFrame _ expr occ rejs fnOutcome argMode later -> do
     eval <- askEvaluator
-    let bindings = namedBindingsFor eval newParentEnv fnOutcome
+    let bindings = applicationArgumentBindings eval newParentEnv fnOutcome
         argEnv = extendNamedBindings bindings newParentEnv
     pure (ApplyArgFrame newParentEnv expr occ rejs fnOutcome argMode later, argEnv)
 
@@ -298,9 +303,19 @@ tryWakeHeldScopeOpen
   -> Maybe DeclarationOccurrence
   -> HeldScopeOpen
   -> StackM (Maybe StackResume)
-tryWakeHeldScopeOpen wakeScoped newEnv maybeOcc held = runMaybeT $ do
-  let prevMissing@(MissingDeclaration name) = heldScopeOpenBlocker held
-  guard (declarationAcceptsName name wakeScoped)
+tryWakeHeldScopeOpen wakeScoped newEnv maybeOcc held =
+  let MissingDeclaration name = heldScopeOpenBlocker held
+  in if declarationAcceptsName name wakeScoped
+       then tryAdvanceHeldScopeOpen newEnv maybeOcc held
+       else pure Nothing
+
+tryAdvanceHeldScopeOpen
+  :: Scope
+  -> Maybe DeclarationOccurrence
+  -> HeldScopeOpen
+  -> StackM (Maybe StackResume)
+tryAdvanceHeldScopeOpen newEnv maybeOcc held = runMaybeT $ do
+  let prevMissing = heldScopeOpenBlocker held
   eval <- lift askEvaluator
   case heldScopeOpenMode held of
     HeldAccessOpen {} ->
@@ -318,16 +333,27 @@ tryWakeHeldCandidate
   -> Maybe DeclarationOccurrence
   -> HeldCandidate
   -> StackM (Maybe StackResume)
-tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held = runMaybeT $ do
-  guard (any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped) (heldCandidateBlockers held))
+tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held =
+  if any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
+       (heldCandidateBlockers held)
+    then tryAdvanceHeldCandidate newEnv expr maybeOcc held
+    else pure Nothing
+
+tryAdvanceHeldCandidate
+  :: Scope
+  -> Expression
+  -> Maybe DeclarationOccurrence
+  -> HeldCandidate
+  -> StackM (Maybe StackResume)
+tryAdvanceHeldCandidate newEnv expr maybeOcc held = runMaybeT $ do
   eval <- lift askEvaluator
   case heldCandidateStage held of
     HoldingCaptureTarget blocked -> do
       let candidate = heldCandidate held
           prevMissing = NonEmpty.head (heldCandidateBlockers held)
-          rebasedState = rebaseCandidateState newEnv (bctState blocked)
+          rebasedState = rebaseCandidateState eval candidate newEnv (bctState blocked)
           obs = expectedHole eval
-            (candidateContinuationScope (csContinuation rebasedState))
+            (candidateStateScope rebasedState)
             candidate
             (bctCapture blocked)
       guard (observationAdvanced prevMissing obs)

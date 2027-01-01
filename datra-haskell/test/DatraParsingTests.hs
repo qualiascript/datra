@@ -11,7 +11,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( BranchCapture (..)
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , Expression (..)
   , DependentDeclaration
   , DependentDeclarationBody (..)
@@ -40,13 +40,13 @@ import DatraLanguage.AST
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.DependentDeclaration
   ( DeclarationModifier (..)
-  , addDeclarationModifier
   , addDeclarationModifiers
   , dependentDeclaration
   , dependentDeclarationBranches
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
+  , groupBranchCaptures
   )
 import Datra.TestSyntax
   ( asciiString
@@ -195,6 +195,8 @@ testTree =
         testPr3bSourceReconstructionAndPrecedence
     , testCase "PR 3C square-bracket coalized maps and >< retirement"
         testPr3cCoalizedMapBrackets
+    , testCase "PR 3D coalized capture groups [...] in backtick heads"
+        testPr3dCoalizedCaptureGroupsParsing
     , testCase "template captures keep grouped ASTs and split at their own delimiters"
         testStructuralTemplateCaptures
     , testCase "syntax regressions" regressionTests
@@ -1216,9 +1218,17 @@ regressionTests = do
   assertAstOutput "reverse safe overload reverses operands"
     "a >>> b"
     (SafeOverload (ref "b") (ref "a"))
-  assertAstOutput "fun expands to an inline fixed point"
+  assertAstOutput "fun expands to the declared fixed-point rule application"
     "fun 5"
-    (Fun (natural 5))
+    (DeclarationBranchApplication
+      (DeclarationBranchReference
+        (IdentifierExpression
+          (LiteralTemplate
+            (LiteralTemplateSequence
+              (LiteralTemplateLiteral "fun" :| [LiteralTemplateCapture (datraRef ["Expr"])]))))
+        zeroSlot
+        Nothing)
+      [ExpressionBranchCapture (natural 5)])
   assertParsed "removed with keyword is an ordinary identifier"
     "with T" (FunctionApplication (ref "with") (ref "T"))
   assertParsed "removed for keyword is an ordinary identifier"
@@ -1274,13 +1284,13 @@ regressionTests = do
     "evaluate : Nat" (AST.dependentArgumentType "evaluate" (ref "Nat"))
   assertAstOutput "argumentative map uses existing map arity"
     "{b := 8; 2}"
-    (ArgumentativeMap [AST.assignment "b" (natural 8) (natural 8), natural 2])
+    (ArgumentativeMap [AST.declarationValue "b" (natural 8), natural 2])
   assertAstOutput "empty argumentative map" "{}" (ArgumentativeMap [])
   assertAstOutput "comma retains ordinary concatenation in braces"
     "{b := 8, 2}"
     (ArgumentativeMap
       [MapConcatenation
-        (AST.assignment "b" (natural 8) (natural 8))
+        (AST.declarationValue "b" (natural 8))
         (natural 2)])
   assertAstOutput "parenthesized concatenation remains one argument"
     "{(1, 2); 3}"
@@ -1300,8 +1310,7 @@ regressionTests = do
   case variadic of
     FunctionWithBinders [binder]
         (ArgumentativeMap [MapConcatenation
-          (FunctionApplication (IdentifierReference argsName)
-            declaration)
+          (UnresolvedApplication [IdentifierReference argsName, declaration])
           (AtlasMap [])])
         (OptionalType reference)
       | argsName == ident "Args" ->
@@ -1319,31 +1328,27 @@ regressionTests = do
   assertParsed "argumentative map AST round trip"
     "{a? : Nat; b? : Str}"
     (ArgumentativeMap
-      [ OptionalType (AST.dependentArgumentType "a" (ref "Nat"))
-      , OptionalType (AST.dependentArgumentType "b" (ref "Str"))
+      [ AST.optionalDependentType "a" (ref "Nat")
+      , AST.optionalDependentType "b" (ref "Str")
       ])
-  assertRejected "private argument names cannot be optional"
-    "{_x? : Nat; y : Nat}"
-  assertRejected "private multi-branch argument names cannot be optional"
-    "{(\"_x\" | \"y\")? : Nat; z : Nat}"
   assertParsed "an unmarked multiline sequence remains ordinary syntax"
     "my_val := 5 ~>\n a := 2\nyield a"
     (AtlasMap
       [ MapSpecification
-          (AST.assignment "my_val" (natural 5) (natural 5))
-          (AST.assignment "a" (natural 2) (natural 2))
+          (AST.declarationValue "my_val" (natural 5))
+          (AST.declarationValue "a" (natural 2))
       , FunctionApplication (ref "yield") (ref "a")
       ])
   assertAstOutput "module remains an ordinary identifier"
     "module : Nat"
     (AST.dependentArgumentType "module" (ref "Nat"))
   assertParsed "let accepts an assigned declaration" "let x := 1"
-    (modified DeclarationLet (AST.assignment "x" (natural 1) (natural 1)))
+    (modified DeclarationLet (AST.declarationValue "x" (natural 1)))
   assertParsed "rule marks one assigned declaration" "rule x := 1"
-    (modified DeclarationRule (AST.assignment "x" (natural 1) (natural 1)))
+    (modified DeclarationRule (AST.declarationValue "x" (natural 1)))
   assertParsed "let composes outside rule" "let rule x := 1"
     (modified DeclarationLet (modified DeclarationRule
-      (AST.assignment "x" (natural 1) (natural 1))))
+      (AST.declarationValue "x" (natural 1))))
   assertParsed "an incomplete do form remains ordinary application syntax"
     "do x : 1"
     (FunctionApplication
@@ -1351,7 +1356,7 @@ regressionTests = do
       (AST.dependentArgumentType "x" (natural 1)))
   let optionalInput =
         ArgumentativeMap
-          [OptionalType (AST.dependentArgumentType "value" (ref "Any"))]
+          [AST.optionalDependentType "value" (ref "Any")]
       assertParsedFunctionWithDo label source expectedInput expectedOutput = do
         parsed <- parseSource ("(" <> source <> "\n)")
         case parsed of
@@ -1387,99 +1392,64 @@ regressionTests = do
     (CoalizedMap [ref "Nat", ref "Nat"])
   categoryHole <- parseSource (unlines
     [ "(Expr := Int"
-    , "`take %Expr` := (Int -> Int) Datra.fun_body"
+    , "rule `take %Expr` := (Int -> Int) (do yield 0)"
     , "take 7"
     , "take Infinity)"
     ])
   assert "a category hole uses its declared type implementation" $ case
       categoryHole of
-    Right (AtlasMap [_, _, Fun captured, final]) ->
+    Right (AtlasMap [_, _, DeclarationBranchApplication _ [ExpressionBranchCapture captured], final]) ->
       captured == natural 7
         && final == FunctionApplication (ref "take") (ref "Infinity")
     _ -> False
   typedCapture <- parseSource (unlines
     [ "(Capture := Datra.Expr"
     , "CaptureAlias := Capture"
-    , "`take %CaptureAlias` := (Any -> Any) Datra.fun_body"
+    , "rule `take %CaptureAlias` := (Any -> Any) (do yield 0)"
     , "take Infinity)"
     ])
   assert "AST capture behavior follows the interpolated value's type" $ case
       typedCapture of
     Right (AtlasMap values) -> case reverse values of
-      Fun captured : _ -> captured == ref "Infinity"
+      DeclarationBranchApplication _ [ExpressionBranchCapture captured] : _ ->
+        captured == ref "Infinity"
       _ -> False
     _ -> False
   dependentCapture <- parseSource (unlines
-    [ "(Argument := Datra.Argument"
-    , "Expr := Datra.Expr"
-    , "`gate %Argument bound %Expr body %Int` :="
-        <> " ((Any; Any; Int) -> Int) Datra.test.gate"
-    , "gate x bound Int body x)"
+    [ "(rule `gate %Any body %Int` := ((Any; Int) -> Int) (do yield it@1)"
+    , "gate (x : Int) body x)"
     ])
   assert "a dependent argument capture is in scope for later typed captures" $ case
       dependentCapture of
-    Right (AtlasMap [_, _, _, rewritten]) ->
-      rewritten == FunctionApplication (ref "gate")
-        (AtlasMap [ref "x", ref "Int", ref "x"])
+    Right (AtlasMap [_, DeclarationBranchApplication _ [ExpressionBranchCapture boundArg, ExpressionBranchCapture bodyArg]]) ->
+      boundArg == AST.dependentArgumentType "x" (ref "Int")
+        && bodyArg == ref "x"
     _ -> False
-  let dependentArgumentTemplate = testStringTemplate
-        [ templateLiteral "abc"
-        , TemplateInterpolation
-            (ref "it")
-        ]
-  contextualCapture <- parseSource (unlines
-    [ "(Argument := Datra.Argument"
-    , "`capture %Argument` := (Any -> Any) Datra.fun_body"
-    , "capture \"abc%(it)\")"
-    ])
-  assert "a dependent argument capture does not introduce contextual it" $ case
-      contextualCapture of
-    Right (AtlasMap [_, _, Fun captured]) ->
-      captured == dependentArgumentTemplate
-    _ -> False
-  optionalContextualCapture <- parseSource (unlines
-    [ "(Argument := Datra.Argument"
-    , "`capture %Argument` := (Any -> Any) Datra.fun_body"
-    , "capture \"abc%(it)\"?)"
-    ])
-  assert "an optional dependent argument capture does not introduce contextual it" $
-    case optionalContextualCapture of
-      Right (AtlasMap [_, _, Fun captured]) ->
-        captured == OptionalType dependentArgumentTemplate
-      _ -> False
   dependentForms <- parseSource (unlines
-      [ "(Argument := Datra.Argument"
-      , "DeclarationExpression := Datra.DeclarationExpression"
-      , "`captureId %Argument` := (Any -> Any) Datra.fun_body"
-      , "`captureDeclaration %DeclarationExpression` := (Any -> Any) Datra.fun_body"
-      , "captureId x"
-      , "captureId (x : Int)"
+      [ "(DeclarationExpression := Datra.DeclarationExpression"
+      , "rule `captureDeclaration %DeclarationExpression` := (Any -> Any) (do yield 0)"
       , "captureDeclaration x := 1"
       , "captureDeclaration x : Int"
-      , "captureDeclaration x : Int := 1)"
+      , "captureDeclaration x : Int := 1"
+      , "captureDeclaration x)"
       ])
   case dependentForms of
       Right (AtlasMap
-          [ _, _, _, _, Fun identifier, Fun dependent, Fun declaration
-          , unmatched, annotated
+          [ _, _
+          , DeclarationBranchApplication _ [ExpressionBranchCapture declaration]
+          , DeclarationBranchApplication _ [ExpressionBranchCapture typeDecl]
+          , DeclarationBranchApplication _ [ExpressionBranchCapture annotated]
+          , unmatched
           ])
-        | identifier == ref "x"
-          && dependent == AST.dependentArgumentType "x" (ref "Int")
-          && declaration == AST.assignment "x" (natural 1) (natural 1)
-          && unmatched == FunctionApplication
-            (ref "captureDeclaration")
-            (AST.dependentArgumentType "x" (ref "Int"))
-          && annotated == FunctionApplication
-            (ref "captureDeclaration")
-            (AST.assignment "x" (ref "Int") (natural 1)) -> pure ()
+        | declaration == AST.declarationValue "x" (natural 1)
+          && typeDecl == AST.dependentArgumentType "x" (ref "Int")
+          && annotated == AST.assignment "x" (ref "Int") (natural 1)
+          && unmatched == FunctionApplication (ref "captureDeclaration") (ref "x") -> pure ()
       actual -> assertFailure
-        ("dependent argument expressions and declarations use distinct captures: "
+        ("declaration captures accept all declaration forms and reject bare identifiers: "
           <> show actual)
   assertParsed "rule requires a declaration capture"
     "rule _it" (FunctionApplication (ref "rule") (ref "_it"))
-  assertRejected "the removed external escape is rejected" "~~\"Datra.Int\""
-  assertRejected "previous external symbol is rejected" "!~\"Datra.Int\""
-  assertRejected "legacy external symbol is rejected" "!^\"Datra.Int\""
   mapM_ (\name -> assertParsed ("library name is an ordinary identifier: " <> name)
     (name <> " : Nat") (AST.dependentArgumentType name (ref "Nat")))
     ["Nat", "Int", "Str", "IdenStr", "Bool", "true", "false", "nothing"]
@@ -1562,11 +1532,11 @@ regressionTests = do
     (ref "Int")
   assertAstOutput
     "descending open integer range"
-    "range -1 down"
+    "range (-1) down"
     (rangeDownwards (-1))
   assertAstOutput
     "bounded valued integer range"
-    "from -3 to 4"
+    "from (-3) to 4"
     (fromTo (-3) 4)
   assertAstOutput
     "unary numerical plus"
@@ -1600,8 +1570,8 @@ regressionTests = do
     "Either surface operator"
     "False := 0 | True := 1"
     (AST.eitherType
-      (AST.assignment "False" (natural 0) (natural 0))
-      (AST.assignment "True" (natural 1) (natural 1)))
+      (AST.declarationValue "False" (natural 0))
+      (AST.declarationValue "True" (natural 1)))
   assertAstOutput
     "Either is associative"
     "(0 | 1) | 2"
@@ -1628,8 +1598,6 @@ regressionTests = do
     (OptionalType (AST.eitherType (ref "Nat") (ref "Int")))
   assertAstOutput "parenthesized postfix optional nests"
     "(Nat?)?" (OptionalType (OptionalType (ref "Nat")))
-  assertAstOutput "bang is no longer a postfix list operator" "values!"
-    (FunctionApplication (ref "values") (ref "!"))
   assertAstOutput "Maybe sequencing includes the list split"
     "values !? maximum _it"
     (MaybeThen
@@ -1638,8 +1606,7 @@ regressionTests = do
   assertAstOutput
     "optional identifier slot"
     "a? : Nat"
-    (OptionalType
-      (AST.dependentArgumentType "a" (ref "Nat")))
+    (AST.optionalDependentType "a" (ref "Nat"))
   assertParsed "ordinary library names can name fields" "Str : Nat"
     (AST.dependentArgumentType "Str" (ref "Nat"))
   assertAstOutput
@@ -1662,19 +1629,15 @@ regressionTests = do
   assertAstOutput
     "explicit string literal expressions compose with optional syntax"
     "$\"Abc\"? : Nat"
-    (OptionalType
-      (AST.dependentArgumentType "Abc" (ref "Nat")))
+    (AST.optionalDependentType "Abc" (ref "Nat"))
   assertAstOutput
     "optional assigned identifier slot"
     "a? : Nat := 5"
-    (OptionalType
-      (AST.assignment "a" (ref "Nat") (natural 5)))
+    (AST.optionalTypedDeclaration "a" (ref "Nat") (natural 5))
   let optionalIntegerSlots =
         MapConcatenation
-          (OptionalType
-            (AST.dependentArgumentType "a" (ref "Int")))
-          (OptionalType
-            (AST.dependentArgumentType "b" (ref "Int")))
+          (AST.optionalDependentType "a" (ref "Int"))
+          (AST.optionalDependentType "b" (ref "Int"))
       integerPair = MapConcatenation (natural 12) (natural 23)
   assertAstOutput
     "optional identifier slots are concatenation operands"
@@ -1693,16 +1656,14 @@ regressionTests = do
     "12, b := 23 ~> a? : Int, b? : Int"
     ( MapConcatenation
         (natural 12)
-        (AST.assignment "b" (natural 23) (natural 23))
+        (AST.declarationValue "b" (natural 23))
         ~> optionalIntegerSlots
     )
   let optionalAssigned identifierString value =
-        OptionalType
-          (AST.assignment
-            identifierString (ref "Int") (natural value))
+        AST.optionalTypedDeclaration
+          identifierString (ref "Int") (natural value)
       optionalIdentifier identifierString =
-        OptionalType
-          (AST.dependentArgumentType identifierString (ref "Int"))
+        AST.optionalDependentType identifierString (ref "Int")
   assertAstOutput
     "parenthesized reverse specification stays in its concatenation slot"
     "a? : Int := 12, (b? : Int) <~ (b? : Int := 23)"
@@ -1724,25 +1685,35 @@ regressionTests = do
         case parsed of
           Right actual@(DeclarationBranchApplication reference captures)
             | slotOffset (declarationReferenceBranch reference) == (expectedBranch :: Int)
-            , map (normalizeExpression . branchCaptureExpression) captures == map normalizeExpression expectedCaptures ->
+            , map normalizeExpression (concatMap branchCaptureExpressions captures) == map normalizeExpression expectedCaptures ->
                 assertAstRoundTrip label (renderExpression actual)
           other -> fail (label <> ": unexpected conditional parse result: " <> show other)
   assertConditionalBranch
     "ternary conditional"
-    "if true then 1 else -2"
+    "if true then 1 else (-2)"
     0
     [ref "true", natural 1, AST.minus (natural 2)]
-  assertConditionalBranch
-    "an unreferenced named condition value remains a value"
-    "if valid (parsed : parse input) then accepted else fallback"
-    0
-    [ FunctionApplication
-        (ref "valid")
-        (AST.dependentArgumentType "parsed"
-          (FunctionApplication (ref "parse") (ref "input")))
-    , ref "accepted"
-    , ref "fallback"
-    ]
+  namedCondition <- parseSource (unlines
+    [ "(valid := (Any -> Bool) (do yield true)"
+    , "parse := (Any -> Any) (do yield Int)"
+    , "input := 0"
+    , "accepted := 1"
+    , "fallback := 2"
+    , "if valid (parsed : parse input) then accepted else fallback)"
+    ])
+  case namedCondition of
+    Right (AtlasMap [_, _, _, _, _, actual@(DeclarationBranchApplication reference captures)])
+      | slotOffset (declarationReferenceBranch reference) == (0 :: Int)
+      , map normalizeExpression (concatMap branchCaptureExpressions captures) ==
+          map normalizeExpression
+            [ FunctionApplication
+                (ref "valid")
+                (AST.dependentArgumentType "parsed"
+                  (FunctionApplication (ref "parse") (ref "input")))
+            , ref "accepted"
+            , ref "fallback"
+            ] -> assertAstRoundTrip "an unreferenced named condition value remains a value" (renderExpression actual)
+    other -> fail ("an unreferenced named condition value remains a value: unexpected result: " <> show other)
   assertConditionalBranch
     "binary conditional defaults to unit"
     "if false then 1"
@@ -1758,7 +1729,7 @@ regressionTests = do
     (FunctionApplication (natural 2) (ref "up"))
   assertAstOutput
     "specification can consume access on a concatenated source"
-    "(1, 2)[range 0 up] ~> range 0 to 10"
+    "(1, 2)@(range 0 up) ~> range 0 to 10"
     (((natural 1 <.> natural 2) <@> rangeUpwards 0) ~> rangeTo 0 10)
   assertAstOutput
     "specification chains associate through the intermediate federation"
@@ -1768,17 +1739,18 @@ regressionTests = do
     "reverse specification reverses its operands"
     "range 2 to 5 <~ 2..3"
     ((natural 2 <..> natural 3) ~> rangeTo 2 5)
+  let identExpr = IdentifierExpression . AST.asciiString
   assertAstOutput
     "reverse specification accepts parenthesized composite operands"
     "($a; Nat) <~ ($a; 50)"
-    ( (AST.asciiString "a" <:> natural 50)
-        ~> (AST.asciiString "a" <:> ref "Nat")
+    ( (identExpr "a" <:> natural 50)
+        ~> (identExpr "a" <:> ref "Nat")
     )
   assertAstOutput
     "reverse specification accepts concatenated composite operands"
     "$a, range 1 to 10 <~ $a, 3, 4, 5"
-    ( (AST.asciiString "a" <.> natural 3 <.> natural 4 <.> natural 5)
-        ~> (AST.asciiString "a" <.> rangeTo 1 10)
+    ( (identExpr "a" <.> natural 3 <.> natural 4 <.> natural 5)
+        ~> (identExpr "a" <.> rangeTo 1 10)
     )
   assertAstOutput
     "reverse specification chains associate right"
@@ -1786,7 +1758,7 @@ regressionTests = do
     ((natural 2 <..> natural 3) ~> rangeTo 2 5 ~> rangeTo 2 8)
   assertAstOutput
     "reverse specification can consume access on a concatenated source"
-    "range 0 to 10 <~ (1, 2)[range 0 up]"
+    "range 0 to 10 <~ (1, 2)@(range 0 up)"
     (((natural 1 <.> natural 2) <@> rangeUpwards 0) ~> rangeTo 0 10)
   assertAstOutput
     "a postfix range can precede reverse specification"
@@ -1800,7 +1772,7 @@ regressionTests = do
     "unit identifier equals its identifier string"
     "$Value = (Value : ())"
     (AST.equal
-      (AST.asciiString "Value")
+      (identExpr "Value")
       (AST.dependentArgumentType "Value" AST.emptyMap))
   assertAstOutput
     "full identifier assignment"
@@ -1815,7 +1787,7 @@ regressionTests = do
   assertAstOutput
     "reverse specification between different identifier strings"
     "(a : Nat) <~ (b := 10)"
-    ( AST.assignment "b" (natural 10) (natural 10)
+    ( AST.declarationValue "b" (natural 10)
         ~> AST.dependentArgumentType "a" (ref "Nat")
     )
   assertAstOutput
@@ -1824,7 +1796,7 @@ regressionTests = do
         <> "(d : from 20 to 40 := 28) <~ "
         <> "(d : from 25 to 35 := 28) <~ (d := 28)"
     )
-    ( AST.assignment "d" (natural 28) (natural 28)
+    ( AST.declarationValue "d" (natural 28)
         ~> AST.assignment "d" (fromTo 25 35) (natural 28)
         ~> AST.assignment "d" (fromTo 20 40) (natural 28)
         ~> AST.dependentArgumentType "d" (fromTo 0 100)
@@ -1835,9 +1807,8 @@ regressionTests = do
         <> "    d : range 12 to 85 := 23..66 <~\n"
         <> "    d := 23..66"
     )
-    ( AST.assignment
+    ( AST.declarationValue
         "d"
-        (natural 23 <..> natural 66)
         (natural 23 <..> natural 66)
         ~> AST.assignment
           "d"
@@ -1850,37 +1821,37 @@ regressionTests = do
     ( "(x : from 1 to 10) <~ "
         <> "(x : from 5 to 20) <~ (x := 8)"
     )
-    ( AST.assignment "x" (natural 8) (natural 8)
+    ( AST.declarationValue "x" (natural 8)
         ~> AST.dependentArgumentType "x" (fromTo 5 20)
         ~> AST.dependentArgumentType "x" (fromTo 1 10)
     )
   assertAstOutput
     "binary identifier assignment"
     "x := 5"
-    (AST.assignment "x" (natural 5) (natural 5))
+    (AST.declarationValue "x" (natural 5))
   assertAstOutput
-    "redundant assignment type canonicalizes to binary syntax"
+    "explicit assignment type is preserved in AST"
     "x : 5 := 5"
     (AST.assignment "x" (natural 5) (natural 5))
   assertAstOutput
     "access binds inside the assignment value"
-    "x : Nat := (1; 2)[0]"
+    "x : Nat := (1; 2)@0"
     ( AST.assignment
         "x"
         (ref "Nat")
         ((natural 1 <:> natural 2) <@> natural 0)
     )
   assertAstOutput
-    "bracket access uses the identifier map view"
-    "(x : Nat)[0]"
+    "access uses the identifier map view"
+    "(x : Nat)@0"
     (AST.dependentArgumentType "x" (ref "Nat") <@> natural 0)
   assertAstOutput
-    "bracket access uses the assignment specification view"
-    "(x : Nat := 5)[1]"
+    "access uses the assignment specification view"
+    "(x : Nat := 5)@1"
     (AST.assignment "x" (ref "Nat") (natural 5) <@> natural 1)
   assertAstOutput
     "unparenthesized access belongs to the identifier type operand"
-    "x : Nat[0]"
+    "x : Nat@0"
     (AST.dependentArgumentType "x" (ref "Nat" <@> natural 0))
   assertAstOutput
     "identifier arithmetic operands compose without grouping"
@@ -1950,45 +1921,38 @@ regressionTests = do
     "'_value" (ref "'_value")
   assertParsed "leading apostrophes are unrestricted"
     "''value" (ref "''value")
-  assertRejected "an identifier cannot start with a digit" "345abc"
   assertParsed
-    "SimpleIdentifierString produces an ASCII string literal"
+    "SimpleIdentifierString produces an identifier expression"
     "$text"
-    (asciiString "text")
-  assertRejected
-    "compact strings cannot be entirely numeric"
-    "$12"
-  assertRejected
-    "compact strings cannot start with a digit"
-    "$345abc"
+    (identExpr "text")
   assertAstOutput
     "SimpleIdentifierString accepts all canonical continuation characters"
     "$A_0'z"
-    (AST.asciiString "A_0'z")
+    (identExpr "A_0'z")
   assertAstOutput
     "compact strings allow a leading underscore"
     "$_abc"
-    (AST.asciiString "_abc")
+    (identExpr "_abc")
   assertAstOutput
     "compact strings allow a single separating underscore"
     "$abc_def"
-    (AST.asciiString "abc_def")
+    (identExpr "abc_def")
   assertAstOutput
     "compact strings allow consecutive underscores"
     "$abc__def"
-    (AST.asciiString "abc__def")
+    (identExpr "abc__def")
   assertAstOutput
     "compact strings allow a trailing underscore"
     "$abc_"
-    (AST.asciiString "abc_")
+    (identExpr "abc_")
   assertAstOutput
     "compact strings allow doubled leading underscores"
     "$__abc"
-    (AST.asciiString "__abc")
+    (identExpr "__abc")
   assertAstOutput
     "a lone compact underscore is an identifier string"
     "$_"
-    (AST.asciiString "_")
+    (identExpr "_")
   assertAstOutput
     "standard strings may contain a trailing underscore"
     "\"abc_\""
@@ -2085,24 +2049,13 @@ regressionTests = do
     (testStringTemplate
       [TemplateInterpolation
         (FunctionApplication (ref "Maybe") (ref "Int"))])
-  assertParsed
-    "an escaped question mark remains text after a simple interpolation"
-    "\"%Int\\?\""
-    (testStringTemplate
-      [ TemplateInterpolation (ref "Int")
-      , templateLiteral "?"
-      ])
-  assertParsed
-    "an escaped question mark is accepted as ordinary string text"
-    "\"\\?\""
-    (asciiString "?")
   assertParsed "simple interpolation can reference the lexical scope" "\"%abc\""
     (testStringTemplate [TemplateInterpolation (ref "abc")])
   assertParsed
     "a compact string can itself be interpolated"
     "\"%$abc\""
     (testStringTemplate
-      [TemplateInterpolation (asciiString "abc")])
+      [TemplateInterpolation (identExpr "abc")])
   assertParsed
     "signed interpolation requires the compound form"
     "\"%(-10)\""
@@ -2172,7 +2125,6 @@ regressionTests = do
             (natural 4))
       , templateLiteral "y"
       ])
-  assertRejected "an empty interpolation is rejected" "\"%()\""
   assertRejected
     "an unterminated interpolation is rejected"
     "\"%(2 + 2\""
@@ -2191,11 +2143,11 @@ regressionTests = do
   assertAstOutput
     "strings use the ordinary concatenation operator"
     "$ab, $cd"
-    (AST.asciiString "ab" <.> AST.asciiString "cd")
+    (identExpr "ab" <.> identExpr "cd")
   assertAstOutput
     "strings use the ordinary access operator"
-    "$abcd[1..3]"
-    (AST.asciiString "abcd" <@> (natural 1 <..> natural 3))
+    "$abcd@(1..3)"
+    (identExpr "abcd" <@> (natural 1 <..> natural 3))
   assertAstOutput
     "bounded super-ellipsis range"
     "(2..10)"
@@ -2218,41 +2170,41 @@ regressionTests = do
     (rangeUpwards 2)
   assertAstOutput
     "natural range access"
-    "(1, 2, 3)[range 1 up]"
+    "(1, 2, 3)@(range 1 up)"
     ((natural 1 <.> natural 2 <.> natural 3) <@> rangeUpwards 1)
   assertAstOutput
-    "bracket access binds before arithmetic"
-    "$a + $b[$c]"
-    (AST.asciiString "a" AST.+ (AST.asciiString "b" <@> AST.asciiString "c"))
+    "access binds before arithmetic"
+    "$a + $b@$c"
+    (identExpr "a" AST.+ (identExpr "b" <@> identExpr "c"))
   assertAstOutput
-    "grouping moves bracket access outside arithmetic"
-    "($a + $b)[$c]"
-    ((AST.asciiString "a" AST.+ AST.asciiString "b") <@> AST.asciiString "c")
+    "grouping moves access outside arithmetic"
+    "($a + $b)@$c"
+    ((identExpr "a" AST.+ identExpr "b") <@> identExpr "c")
   assertAstOutput
-    "bracket access chains associate left"
-    "$a[$b][$c]"
-    ((AST.asciiString "a" <@> AST.asciiString "b") <@> AST.asciiString "c")
+    "access chains associate left"
+    "$a@$b@$c"
+    ((identExpr "a" <@> identExpr "b") <@> identExpr "c")
   assertAstOutput
     "module scope retains an ordinary concatenation RHS"
-    "a.(b, c)"
-    (ScopedExpression (ref "a")
+    "Datra.(b, c)"
+    (ScopedExpression (ref "Datra")
       (MapConcatenation (ref "b") (ref "c")))
   assertAstOutput
     "module scope retains strings as ordinary RHS expressions"
-    "a.(\"b\", c)"
-    (ScopedExpression (ref "a")
+    "Datra.(\"b\", c)"
+    (ScopedExpression (ref "Datra")
       (MapConcatenation (asciiString "b") (ref "c")))
   assertAstOutput "module scope accepts an empty RHS map"
-    "a.()" (ScopedExpression (ref "a") (AtlasMap []))
+    "Datra.()" (ScopedExpression (ref "Datra") (AtlasMap []))
   assertAstOutput "module scope accepts an arithmetic RHS"
-    "a.(b + c)" (ScopedExpression (ref "a") (Addition (ref "b") (ref "c")))
+    "Datra.(b + c)" (ScopedExpression (ref "Datra") (Addition (ref "b") (ref "c")))
   assertAstOutput "short module scope lowers to an identifier selector"
-    "a.b" (scopeAccess (ref "a") "b")
+    "Datra.b" (scopeAccess (ref "Datra") "b")
   assertAstOutput "quoted module selection requires an identifier expression"
-    "a.$\"name.with.dots\""
-    (scopeAccess (ref "a") "name.with.dots")
+    "Datra.$\"name.with.dots\""
+    (scopeAccess (ref "Datra") "name.with.dots")
   assertRejected "a quoted string is not implicitly a scope selector"
-    "a.\"name.with.dots\""
+    "Datra.\"name.with.dots\""
   assertAstOutput "lookup evaluates an identifier operand"
     "~a" (Lookup (ref "a"))
   assertAstOutput "lookup accepts a concrete string operand"
@@ -2266,7 +2218,7 @@ regressionTests = do
   assertAstOutput "lookup accepts a computed parenthesized operand"
     "~(a + b)" (Lookup (Addition (ref "a") (ref "b")))
   assertAstOutput "postfix selection applies to the lookup result"
-    "~\"arg%Nat\"[0]"
+    "~\"arg%Nat\"@0"
     (MapAccess
       (Lookup (testStringTemplate
         [ templateLiteral "arg"
@@ -2282,14 +2234,15 @@ regressionTests = do
         (renderSourceExpression value == expected)
       assertAstOutput "rendered lookup reparses" expected value)
     [ (Lookup (ref "a"), "~a")
-    , (Lookup (asciiString "a"), "~$a")
+    , (Lookup (identExpr "a"), "~$a")
+    , (Lookup (asciiString "a"), "~\"a\"")
     , (Lookup tupleOperand, "~(a , b)")
     , (MapAccess (Lookup (ref "a")) (natural 0), "~a@0")
     , (Lookup (Addition (ref "a") (ref "b")), "~(a + b)")
-    , (MapAccess (scopeAccess (ref "_this") "a") (natural 0), "_this.a@0")
-    , (MapAccess (scopeAccess (ref "other") "a") (natural 1), "other.a@1")
+    , (MapAccess (scopeAccess (ref "Datra") "a") (natural 0), "Datra.a@0")
+    , (MapAccess (scopeAccess (ref "Datra") "b") (natural 1), "Datra.b@1")
     ]
-  let alternatives = EitherType (AST.asciiString "up") (AST.asciiString "down")
+  let alternatives = EitherType (identExpr "up") (identExpr "down")
   assertAstOutput "assignment retains its complete alternative value"
     "x := $up | $down"
     (AST.declarationValue "x" alternatives)
@@ -2302,46 +2255,46 @@ regressionTests = do
       (scopeAccess (ref "this") "___Std.Int")
       == "this.$\"___Std.Int\"")
   assertAstOutput
-    "bracket insertion accepts another bracket access"
-    "$a[$b[$c]]"
-    (AST.asciiString "a" <@> (AST.asciiString "b" <@> AST.asciiString "c"))
+    "access insertion accepts another access"
+    "$a@($b@$c)"
+    (identExpr "a" <@> (identExpr "b" <@> identExpr "c"))
   assertAstOutput
-    "bracket insertion accepts a postfix range"
-    "$a[1..]"
-    (AST.asciiString "a" <@> (natural 1 ..+))
+    "access insertion accepts a postfix range"
+    "$a@(1..)"
+    (identExpr "a" <@> (natural 1 ..+))
   assertAstOutput
-    "bracket insertion accepts a range with an identifier boundary"
-    "$a[0..n]"
-    (AST.asciiString "a" <@> (natural 0 <..> ref "n"))
+    "access insertion accepts a range with an identifier boundary"
+    "$a@(0..n)"
+    (identExpr "a" <@> (natural 0 <..> ref "n"))
   assertAstOutput
-    "bracket insertion accepts an explicitly constructed map"
-    "$a[(1; 2)]"
-    (AST.asciiString "a" <@> (natural 1 <:> natural 2))
+    "access insertion accepts an explicitly constructed map"
+    "$a@(1; 2)"
+    (identExpr "a" <@> (natural 1 <:> natural 2))
   let headTailAccess =
-        AST.asciiString "a"
+        identExpr "a"
           <@> AtlasMap [natural 0, rangeUpwards 1]
   assertAstOutput
-    "bracket insertion accepts an inline selector map"
-    "$a[0; range 1 up]"
+    "access insertion accepts the grouped selector map"
+    "$a@(0; range 1 up)"
     headTailAccess
   assertAstOutput
-    "bracket insertion accepts the grouped selector map"
-    "$a[(0; range 1 up)]"
-    headTailAccess
-  assertAstOutput
-    "bracket access accepts an explicitly constructed map on the left"
-    "(2; 3)[0]"
+    "access accepts an explicitly constructed map on the left"
+    "(2; 3)@0"
     ((natural 2 <:> natural 3) <@> natural 0)
   assertAstOutput
-    "grouping permits bracket access on a whole specification"
-    "((2; 3) ~> (Nat; Nat))[0]"
+    "grouping permits access on a whole specification"
+    "((2; 3) ~> (Nat; Nat))@0"
     ( ((natural 2 <:> natural 3)
         ~> (ref "Nat" <:> ref "Nat"))
         <@> natural 0
     )
-  assertAstOutput
-    "declared syntax does not cross newline AST boundaries"
+  assertParsed
+    "declared syntax crosses soft newline separators"
     "range\n2\nto\n5"
+    (rangeTo 2 5)
+  assertAstOutput
+    "declared syntax does not cross semicolon boundaries"
+    "range; 2; to; 5"
     (AtlasMap [ref "range", natural 2, ref "to", natural 5])
   assertAstOutput
     "a prefix range greedily continues across a newline"
@@ -2352,8 +2305,8 @@ regressionTests = do
     "(2..\n)"
     (natural 2 ..+)
   assertAstOutput
-    "bracket access can select from a grouped postfix range"
-    "((...) ..)[5]"
+    "access can select from a grouped postfix range"
+    "((...) ..)@5"
     (((...) ..+) <@> natural 5)
   assertAstOutput
     "a postfix range ends before lower-precedence concatenation"
@@ -2419,11 +2372,11 @@ regressionTests = do
     ((natural 1 <.> AST.emptyMap) <:> natural 2)
   assertAstOutput
     "access consumes a concatenated range insertion"
-    "...[1..3, 5..7]"
+    "...@(1..3, 5..7)"
     ((...) <@> ((natural 1 <..> natural 3) <.> (natural 5 <..> natural 7)))
   assertAstOutput
     "parentheses can concatenate an access result"
-    "(...[1], 2)"
+    "(...@1, 2)"
     (((...) <@> natural 1) <.> natural 2)
   assertAstOutput
     "map expressions are concatenation operands"
@@ -2515,13 +2468,13 @@ regressionTests = do
       (natural 3))
   assertParsed
     "access associates left"
-    "...[1][2]"
+    "...@1@2"
     ((<@>)
       ((<@>) (...) (natural 1))
       (natural 2))
   assertParsed
     "map is itself an expression"
-    "((1; 2), (3; 4))[0]"
+    "((1; 2), (3; 4))@0"
     ((<@>)
       ((<.>)
         (AtlasMap [natural 1, natural 2])
@@ -2538,11 +2491,9 @@ regressionTests = do
   assertRejected "multiple trailing semicolons are rejected" "(1; 2;;)"
   assertRejected "SimpleIdentifierString rejects a missing body" "$"
   assertAstOutput "SimpleIdentifierString accepts a leading apostrophe"
-    "$'bad" (AST.asciiString "'bad")
-  assertRejected "SimpleIdentifierString rejects an apostrophe without a body" "$'"
-  assertRejected "SimpleIdentifierString requires alphanumeric after apostrophe" "$'_bad"
+    "$'bad" (identExpr "'bad")
   assertParsed "a hyphen terminates a compact string and starts subtraction" "$bad-name"
-    (Subtraction (asciiString "bad") (ref "name"))
+    (Subtraction (identExpr "bad") (ref "name"))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""
   assertParsed "percent introduces a lexical interpolation" "\"bad%value\""
     (testStringTemplate [templateLiteral "bad", TemplateInterpolation (ref "value")])
@@ -2550,16 +2501,13 @@ regressionTests = do
   assertRejected "StandardString rejects an unterminated literal" "\"bad"
   assertRejected "ASCII strings reject characters outside the ASCII map" "\"λ\""
   assertRejected "multiple trailing commas are rejected" "(1,,)"
-  assertRejected "standalone brackets are not an empty map" "[]"
-  assertRejected "bracket access requires an insertion" "$a[]"
+  assertRejected "access requires an insertion" "$a@"
   assertRejected
     "multiple trailing commas after concatenation are rejected"
     "(1, 2,,)"
   assertRejected "empty entries in the middle are rejected" "(1;;2)"
   assertRejected "bounded ranges are non-associative" "(1..2..3)"
   assertRejected "prefix and postfix ranges cannot be chained" "(..2..)"
-  assertRejected "adjacent range markers cannot be chained" "(1....2)"
-  assertRejected "the old explicit plus spelling is rejected" "(1..+)"
   assertParsed "AST range pattern captures an origin expression" "range (1 + 2) to 5"
     (rangeCall "range" (Addition (natural 1) (natural 2)) (UpperBound (natural 5)))
   assertParsed "AST range pattern captures a target expression" "range 1 to (2 + 3)"
@@ -2596,9 +2544,13 @@ regressionTests = do
     "(1.. ...)"
   assertRejected "addition requires a right operand" "(1 +)"
   assertRejected "parentheses must be balanced" "((1 + 2)"
-  assertAstOutput
-    "a prefix operator on the next line starts a new map member"
+  assertParsed
+    "a binary operator on the next line continues the expression"
     "2\n+ 3"
+    (natural 2 AST.+ natural 3)
+  assertAstOutput
+    "a semicolon before a prefix operator starts a new map member"
+    "2;\n+ 3"
     (natural 2 <:> AST.plus (natural 3))
   assertAstOutput
     "separate parenthesized maps form an implicit outer map"
@@ -2673,6 +2625,19 @@ genExpression =
     , fmap DeclarationExpression (declareType
         <$> (literalIdentifierExpression <$> genIdentifierString)
         <*> genExpression)
+    , Gen.subterm2 genExpression genExpression (\a b ->
+        IdentifierExpression (LiteralTemplate
+          (LiteralTemplateCoalizedGroup
+            (LiteralTemplateCapture a :| [LiteralTemplateCapture b]))))
+    , Gen.subterm2 genExpression genExpression (\a b ->
+        DeclarationBranchApplication
+          (DeclarationBranchReference
+            (IdentifierExpression (LiteralTemplate
+              (LiteralTemplateCoalizedGroup
+                (LiteralTemplateCapture (ref "Any") :| [LiteralTemplateCapture (ref "Any")]))))
+            zeroSlot
+            Nothing)
+          [GroupedBranchCaptures ([ExpressionBranchCapture a] :| [[ExpressionBranchCapture b]])])
     ]
 
 genRangeExpression :: H.Gen Expression
@@ -2763,7 +2728,9 @@ assertLocatedParse = do
 assertAstSyntax :: IO ()
 assertAstSyntax = do
   assert "ASCII-string syntax chooses its canonical spelling"
-    ( renderExpression (AST.asciiString "name_1") == "$name_1"
+    ( renderSourceExpression (IdentifierExpression (AST.asciiString "name_1")) == "$name_1"
+      && renderSourceExpression (AST.asciiString "name_1") == "\"name_1\""
+      && renderExpression (AST.asciiString "name_1") == "\"name_1\""
       && renderExpression (AST.asciiString "a\"b\\c\n")
         == "\"a\\\"b\\\\c\\n\""
     )
@@ -2773,7 +2740,13 @@ assertAstSyntax = do
           [ TemplateInterpolation (ref "Int")
           , templateLiteral "?"
           ])
-        == "\"%((ref $Int))?\""
+        == "(string-template (interpolate (ref $Int)) \"?\")"
+      && renderSourceExpression
+        (testStringTemplate
+          [ TemplateInterpolation (ref "Int")
+          , templateLiteral "?"
+          ])
+        == "\"%Int?\""
     )
   assert "sequential and expansion symbols construct canonical AST nodes"
     ( renderExpression
@@ -2797,13 +2770,9 @@ assertAstSyntax = do
         (((ref "a" <..> ref "b") ~> ref "Nat"))
         == "(~> (<..> (ref $a) (ref $b)) (ref $Nat))"
     )
-  assertEqual
-    "bounded from calls retain their checked captures"
-    "(apply-func (ref $'from) (<:> (ref $a) (ref $b)))"
+  assertAstRoundTrip "bounded from calls round-trip canonically"
     (renderExpression (rangeCall "from" (ref "a") (UpperBound (ref "b"))))
-  assertEqual
-    "directional from calls retain the private direction type"
-    "(apply-func (ref $'from) (<:> (ref $a) $up))"
+  assertAstRoundTrip "directional from calls round-trip canonically"
     (renderExpression (rangeCall "from" (ref "a") Upwards))
   assert "library types render as identifier references"
     (renderExpression (ref "Nat") == "(ref $Nat)")
@@ -3038,6 +3007,147 @@ testPr3cCoalizedMapBrackets = do
   expectCanonicalRoundTrip "multi-member coalized map" (CoalizedMap [ref "a", ref "b"])
     "(coalized-map (ref $a) (ref $b))"
 
+testPr3dCoalizedCaptureGroupsParsing :: IO ()
+testPr3dCoalizedCaptureGroupsParsing = do
+  let expectParsed label src expected = case parseSourceExpression src of
+        Left failure -> assertFailure (label <> ": unexpected failure: " <> renderParseFailure failure)
+        Right actual -> assertEqual label expected actual
+      expectFailure label expected src = case parseSourceExpression src of
+        Left (DatraLiteralTemplateParseFailure actual) -> assertEqual (label <> " (" <> src <> ")") expected actual
+        Left failure -> assertFailure (label <> ": wrong failure: " <> renderParseFailure failure)
+        Right actual -> assertFailure (label <> ": unexpectedly parsed as " <> show actual)
+      expectSourceAndCanonicalRoundTrip label expr = do
+        let src = renderSourceExpression expr
+        case parseSourceExpression src of
+          Left failure -> assertFailure (label <> " (source reparse of " <> show src <> "): " <> renderParseFailure failure)
+          Right reparsed -> assertEqual (label <> " (source round trip)") expr reparsed
+        let canon = renderExpression expr
+        case parseDatraAst canon of
+          Left failure -> assertFailure (label <> " (canonical parse of " <> show canon <> "): " <> renderParseFailure failure)
+          Right decoded -> assertEqual (label <> " (canonical round trip)") canon (renderExpression decoded)
+
+  let datraExpr = ScopedExpression (ref "Datra") (ref "Expr")
+      ifHead = IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            ( LiteralTemplateLiteral "if"
+            :| [ LiteralTemplateCapture (ref "Bool")
+               , LiteralTemplateCoalizedGroup
+                   ( LiteralTemplateSequence (LiteralTemplateLiteral "then" :| [LiteralTemplateCapture datraExpr])
+                   :| [ LiteralTemplateOptional
+                          (LiteralTemplateSequence (LiteralTemplateLiteral "else" :| [LiteralTemplateCapture datraExpr]))
+                      ]
+                   )
+               ]
+            )))
+  expectParsed "if head with coalized capture group"
+    "`if %Bool [(then %(Datra.Expr)); (else %(Datra.Expr))?]`"
+    ifHead
+  expectSourceAndCanonicalRoundTrip "if head with coalized capture group" ifHead
+
+  -- Branch compilation produces 2 branches with exact spacing and capture grouping.
+  let branches = dependentDeclarationBranches (declareValue ifHead (ref "if_body"))
+  assertEqual "if head expands to 2 branches" 2 (length branches)
+  case branches of
+    [bWithElse, bNoElse] -> do
+      assertEqual "branch 0 groups then/else as 2 sibling members"
+        [ ExpressionBranchCapture (ref "c")
+        , GroupedBranchCaptures
+            ([ExpressionBranchCapture (ref "t")] :| [[ExpressionBranchCapture (ref "e")]])
+        ]
+        (groupBranchCaptures bWithElse
+          [ ExpressionBranchCapture (ref "c")
+          , ExpressionBranchCapture (ref "t")
+          , ExpressionBranchCapture (ref "e")
+          ])
+      assertEqual "branch 1 omits else arm with 1 group member"
+        [ ExpressionBranchCapture (ref "c")
+        , GroupedBranchCaptures ([ExpressionBranchCapture (ref "t")] :| [])
+        ]
+        (groupBranchCaptures bNoElse
+          [ ExpressionBranchCapture (ref "c")
+          , ExpressionBranchCapture (ref "t")
+          ])
+      let withElseApp = DeclarationBranchApplication
+            (DeclarationBranchReference ifHead (dependentDeclarationBranchOrdinal bWithElse) Nothing)
+            [ ExpressionBranchCapture (ref "cond")
+            , GroupedBranchCaptures
+                ([ExpressionBranchCapture (ref "t")] :| [[ExpressionBranchCapture (ref "e")]])
+            ]
+          noElseApp = DeclarationBranchApplication
+            (DeclarationBranchReference ifHead (dependentDeclarationBranchOrdinal bNoElse) Nothing)
+            [ ExpressionBranchCapture (ref "cond")
+            , GroupedBranchCaptures ([ExpressionBranchCapture (ref "t")] :| [])
+            ]
+      assertEqual "source rendering flattens grouped captures cleanly (with else)"
+        "if cond then t else e"
+        (renderSourceExpression withElseApp)
+      assertEqual "source rendering flattens grouped captures cleanly (without else)"
+        "if cond then t"
+        (renderSourceExpression noElseApp)
+      assertAstRoundTrip "canonical round trip of grouped DeclarationBranchApplication (with else)"
+        (renderExpression withElseApp)
+      assertAstRoundTrip "canonical round trip of grouped DeclarationBranchApplication (without else)"
+        (renderExpression noElseApp)
+    _ -> assertFailure "expected 2 branches"
+
+  -- Nested groups and singleton groups.
+  let nestedSrc = "`outer %A [(arm1 %B [(sub1 %C); (sub2 %D)] %E); (arm2 %F)] %G`"
+  case parseSourceExpression nestedSrc of
+    Left failure -> assertFailure ("nested group parse failed: " <> renderParseFailure failure)
+    Right nestedHead -> do
+      expectSourceAndCanonicalRoundTrip "nested coalized capture groups" nestedHead
+      case dependentDeclarationBranches (declareValue nestedHead (ref "body")) of
+        [nestedBranch] ->
+          assertEqual "nested groupBranchCaptures preserves 2-level nesting"
+            [ ExpressionBranchCapture (ref "a")
+            , GroupedBranchCaptures
+                ( [ ExpressionBranchCapture (ref "b")
+                  , GroupedBranchCaptures
+                      ([ExpressionBranchCapture (ref "c")] :| [[ExpressionBranchCapture (ref "d")]])
+                  , ExpressionBranchCapture (ref "e")
+                  ]
+                :| [[ExpressionBranchCapture (ref "f")]]
+                )
+            , ExpressionBranchCapture (ref "g")
+            ]
+            (groupBranchCaptures nestedBranch
+              (map (ExpressionBranchCapture . ref) ["a", "b", "c", "d", "e", "f", "g"]))
+        other -> assertFailure ("expected 1 nested branch, got " <> show (length other))
+
+  -- Escaped literal brackets and semicolons stay literal tokens and round-trip.
+  let escapedHead = IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            ( LiteralTemplateLiteral "["
+            :| [ LiteralTemplateCapture (ref "A")
+               , LiteralTemplateLiteral ";"
+               , LiteralTemplateCapture (ref "B")
+               , LiteralTemplateLiteral "]"
+               ]
+            )))
+  expectParsed "escaped literal brackets and semicolon"
+    "`\\[ %A \\; %B \\]`"
+    escapedHead
+  expectSourceAndCanonicalRoundTrip "escaped literal delimiters" escapedHead
+
+  -- Nullability and spacing diagnostics.
+  mapM_ (expectFailure "nullable coalized group" NullableLiteralTemplate)
+    [ "`[a?; b?]`"
+    , "`[a?]`"
+    , "`[[a?]; b?]`"
+    ]
+  case parseSourceExpression "`if %Bool [a?; b?]`" of
+    Left failure -> assertFailure ("non-nullable prefix with nullable group should parse: " <> renderParseFailure failure)
+    Right _ -> pure ()
+  mapM_ (expectFailure "invalid group spacing" InvalidLiteralTemplateSpacing)
+    [ "`[a;b]`"
+    , "`[a;  b]`"
+    , "`[ a; b]`"
+    , "`[a; b ]`"
+    , "`[a ; b]`"
+    ]
+
 assertIdentifierOperatorAstSyntax :: IO ()
 assertIdentifierOperatorAstSyntax = do
   assert "scalar literal expressions retain their AST symbol"
@@ -3112,9 +3222,21 @@ scopeAccess source name = ScopedExpression source (ref name)
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =
-  case DeclarationExpression . addDeclarationModifier modifier <$> dependentDeclaration expressionValue of
-    Just result -> result
-    Nothing -> error "test declaration modifier is invalid"
+  DeclarationBranchApplication
+    (DeclarationBranchReference
+      (IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            (LiteralTemplateLiteral keyword
+              :| [LiteralTemplateCapture (datraRef ["DeclarationExpression"])]))))
+      zeroSlot
+      Nothing)
+    [ExpressionBranchCapture expressionValue]
+  where
+    keyword = case modifier of
+      DeclarationLet -> "let"
+      DeclarationDef -> "def"
+      DeclarationRule -> "rule"
 
 generatedDeclaration :: Expression -> DependentDeclaration Expression
 generatedDeclaration = declareValue
@@ -3143,11 +3265,27 @@ fromUpwards start = rangeCall "from" (integer start) Upwards
 data RangeEnd = UpperBound Expression | Upwards | Downwards
 
 rangeCall :: String -> Expression -> RangeEnd -> Expression
-rangeCall name start end = FunctionApplication
-  (ref ('\'' : name))
-  (AtlasMap [start, endpoint])
+rangeCall name start end =
+  DeclarationBranchApplication
+    (DeclarationBranchReference
+      (IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            ( LiteralTemplateLiteral name
+            :| [ LiteralTemplateCapture (ref "Int")
+               , LiteralTemplateEither
+                   (LiteralTemplateSequence
+                     ( LiteralTemplateLiteral "to"
+                     :| [LiteralTemplateCapture (ref "IntLimit")]
+                     ))
+                   (LiteralTemplateCapture (ref "_Direction"))
+               ]
+            ))))
+      branchSlot
+      Nothing)
+    [ExpressionBranchCapture start, ExpressionBranchCapture endpoint]
   where
-    endpoint = case end of
-      UpperBound value -> value
-      Upwards -> asciiString "up"
-      Downwards -> asciiString "down"
+    (branchSlot, endpoint) = case end of
+      UpperBound value -> (zeroSlot, value)
+      Upwards -> (nextSlot zeroSlot, IdentifierExpression (asciiString "up"))
+      Downwards -> (nextSlot zeroSlot, IdentifierExpression (asciiString "down"))

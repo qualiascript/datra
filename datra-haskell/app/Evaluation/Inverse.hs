@@ -19,7 +19,7 @@ import DatraLanguage.AST
   , DependentDeclarationBody (..)
   , Expression (..)
   , StringTemplateInterpolation (..)
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , staticStringTemplate
   , stringTemplateBodySegments
   , unmodifiedDeclaration
@@ -37,6 +37,7 @@ import DatraTypes.Scope
   , DeclarationOccurrence
   , Scope
   , ScopedDependentDeclaration
+  , scopedDeclarationEvidence
   , scopedDeclarationOccurrence
   )
 import Evaluation.Scope.Internal
@@ -47,7 +48,6 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationHead
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
@@ -335,7 +335,7 @@ analyzeExpressionInverter captured frame slots evaluateStatic resolveBranch = ru
       | otherwise = hoistMaybe Nothing
     go (DeclarationBranchApplication ref captureExprs) = do
       inv <- MaybeT (resolveBranch ref)
-      resolved <- traverse (go . branchCaptureExpression) captureExprs
+      resolved <- traverse go (concatMap branchCaptureExpressions captureExprs)
       pure (composeInverseSlotInverter inv (orderedProductSlotInverter resolved))
     go _ = hoistMaybe Nothing
 
@@ -360,7 +360,7 @@ resolveBranchInverse activeOccurrence scope reference =
           targetOcc = scopedDeclarationOccurrence targetScoped
       in if Just targetOcc == activeOccurrence
           then Right Nothing
-          else case scopedDependentDeclarationBranchEvidence selected >>= declarationCanonicalEvidence of
+          else case scopedDeclarationEvidence targetScoped >>= declarationCanonicalEvidence of
             Nothing -> Right Nothing
             Just evidenceEither -> Just . declarationCanonicalInverse <$> evidenceEither
   where

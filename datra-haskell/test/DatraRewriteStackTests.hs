@@ -2,7 +2,7 @@
 
 module DatraRewriteStackTests (main) where
 
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (find, isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
@@ -95,6 +95,8 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
+  , MapLengthFailure (IndeterminateMapLength)
+  , PrimitiveFunctionBodyKind (ConditionalBody)
   , SymbolicTermF (..)
   , negativeInfinityLimit
   , positiveInfinityLimit
@@ -134,6 +136,8 @@ import DatraTypes
   , makeBinderName
   , makeFlatAtlasMap
   , makeIntegerLimit
+  , makePrimitiveFunctionBody
+  , makeSyntaxExpressionValue
   , moduleEvaluationIdentity
   , namedSlotTypeValue
   , prepareDependentSlot
@@ -144,6 +148,7 @@ import DatraTypes
   , subfederationValues
   , naturalTypeValue
   , naturalValue
+  , nothingValue
   , rangeTypeValue
   , syntaxCategoryTypeValue
   , valuedNaturalRangeUpwardsValue
@@ -159,6 +164,7 @@ import DatraTypes.Scope
   , Scope
   , ScopedDependentDeclaration
   , declarationGroupMembers
+  , scopedDeclarationEvidence
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Evaluation
@@ -193,7 +199,6 @@ import Evaluation.Scope
   , scopeVisibleDeclarationCandidates
   , scopedDeclarationGroupForValue
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationHead
@@ -203,6 +208,7 @@ import Evaluation.Scope.Refinement
   ( ScopeRefinementOutcome (..)
   , TruthPolarity (..)
   , decideSubfederationInScope
+  , evaluateConditionalCall
   , evaluateConditionalInScope
   , evaluateShortCircuitAnd
   , evaluateShortCircuitOr
@@ -217,6 +223,13 @@ import Evaluation.Scope.Frame
   , tieFrameDeclarations
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
+import Datra.TestSupport
+  ( SourceFailure (..)
+  , loadStandardLibraryScope
+  , renderInterpretedValueInScope
+  , runExpressionIn
+  , runProgramIn
+  )
 import StringInterpolation.Exact (matchExactSegments)
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import SyntaxRewriting.Types
@@ -432,6 +445,13 @@ testTree =
             testPr3bLazyThisIndexingAndPresentation
         , testCase "PR 3C square-bracket coalized maps, delimiter matching, and >< retirement"
             testPr3cCoalizedMapSemantics
+        , testCase "PR 3D coalized capture groups [...] in backtick heads"
+            testPr3dCoalizedCaptureGroups
+        , testCase "CaptureFrame rebase refreshes already-completed blocked captures before waking later captures"
+            testCaptureFrameRebaseRefreshesCompletedCaptures
+        , pr3eConditionalAndRefinementTests
+        , pr3fFunAndCoalizedCollectionTests
+        , pr3gStdlibHooksTests
         ]
     ]
 
@@ -3381,8 +3401,9 @@ testInstallBlockPublicationsPreservesAdmittedLayers = do
           occ : _ -> Just occ
           [] -> Nothing
       hasEvidenceFor occ scope =
-        any (\b -> scopedDeclarationOccurrence (scopedDependentDeclarationBranchDeclaration b) == occ
-              && isJust (scopedDependentDeclarationBranchEvidence b))
+        any (\b -> let decl = scopedDependentDeclarationBranchDeclaration b
+                   in scopedDeclarationOccurrence decl == occ
+                      && isJust (scopedDeclarationEvidence decl))
           (scopeDependentDeclarationBranches scope)
 
   occA <- maybe (assertFailure "expected admitted alpha" >> fail "unreachable") pure (lookupOcc "alpha" admittedScope)
@@ -4638,3 +4659,878 @@ testPr3cCoalizedMapSemantics = do
     Left OperationHasNoEffect -> pure ()
     other -> assertFailure
       ("expected OperationHasNoEffect for retired unary ><, got: " <> show (fmap (const "value") other))
+
+testPr3dCoalizedCaptureGroups :: IO ()
+testPr3dCoalizedCaptureGroups = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err)) pure
+      containsBranchAppNamed name = go
+        where
+          go (DeclarationBranchApplication ref' caps) =
+            headHasLiteral name (declarationReferenceHead ref')
+              || any (any go) caps
+          go expr = any go (expressionChildren expr)
+          headHasLiteral target (IdentifierExpression inner) = headHasLiteral target inner
+          headHasLiteral target (LiteralTemplate part) = partHasLiteral target part
+          headHasLiteral _ _ = False
+          partHasLiteral target (LiteralTemplateLiteral s) = s == target
+          partHasLiteral target (LiteralTemplateSequence ps) = any (partHasLiteral target) ps
+          partHasLiteral target (LiteralTemplateCoalizedGroup ms) = any (partHasLiteral target) ms
+          partHasLiteral target (LiteralTemplateEither l r) = partHasLiteral target l || partHasLiteral target r
+          partHasLiteral target (LiteralTemplateOptional p) = partHasLiteral target p
+          partHasLiteral _ _ = False
+      containsGroupedCapture = go
+        where
+          go (DeclarationBranchApplication _ caps) = any hasGroup caps
+          go expr = any go (expressionChildren expr)
+          hasGroup (GroupedBranchCaptures _) = True
+          hasGroup (ExpressionBranchCapture e) = go e
+          hasGroup (BlockBranchCapture e) = go e
+
+  -- 1. Local syntax publication isolation: grouped [...] isolates arm1's local
+  --    syntax rule from arm2 and from outer continuations, whereas an otherwise
+  --    identical sequential rule propagates arm1's rule to arm2 — identically
+  --    for both parenthesized and unparenthesized multiline block forms.
+  mapM_ (\(label, arm1Syntax) -> do
+    (_, groupedPubRes) <- rewriteHostFixture
+      [ "let rule `fork [(arm1 %(_b1 : Block)); (arm2 %(_e2 : Expr))]` := \"matched\""
+      , "rule out := (fork " <> arm1Syntax <> " arm2 (emit_tag \"from_arm1\"))"
+      ]
+      "out"
+    groupedPubExpr <- req ("rewrite grouped fork (" <> label <> ")") groupedPubRes
+    assertBool ("grouped fork preserves GroupedBranchCaptures (" <> label <> ")")
+      (containsGroupedCapture groupedPubExpr)
+    assertBool ("grouped [...] isolates arm1 local syntax rule from arm2 (" <> label <> ")")
+      (not (containsBranchAppNamed "emit_tag" groupedPubExpr))
+
+    (_, seqPubRes) <- rewriteHostFixture
+      [ "let rule `seq_fork (arm1 %(_b1 : Block)) (arm2 %(_e2 : Expr))` := \"matched\""
+      , "rule out := (seq_fork " <> arm1Syntax <> " arm2 (emit_tag \"from_arm1\"))"
+      ]
+      "out"
+    seqPubExpr <- req ("rewrite sequential seq_fork control (" <> label <> ")") seqPubRes
+    assertBool ("sequential control propagates arm1 local syntax rule to arm2 (" <> label <> ")")
+      (containsBranchAppNamed "emit_tag" seqPubExpr)
+
+    (_, groupedAfterRes) <- rewriteHostFixture
+      [ "let rule `fork_after [(arm1 %(_b1 : Block))] %(_after : Expr)` := \"matched\""
+      , "rule out := (fork_after " <> arm1Syntax <> " (emit_tag \"after\"))"
+      ]
+      "out"
+    groupedAfterExpr <- req ("rewrite grouped fork_after (" <> label <> ")") groupedAfterRes
+    assertBool ("grouped fork_after preserves GroupedBranchCaptures (" <> label <> ")")
+      (containsGroupedCapture groupedAfterExpr)
+    assertBool ("grouped [...] isolates arm1 local syntax rule from outer post-group capture (" <> label <> ")")
+      (not (containsBranchAppNamed "emit_tag" groupedAfterExpr)))
+    [ ("parenthesized", "arm1 (let rule `emit_tag %(_v : Any)` := _v)")
+    , ("multiline", "arm1\n  let rule `emit_tag %(_v : Any)` := _v\n ")
+    ]
+
+  -- 2. Named binding isolation (typed captures prove Stage-3 binding visibility):
+  --    pre-group bindings reach BOTH arms, while an arm-local named binding
+  --    stays isolated from sibling arms (unlike the sequential control).
+  (_, preSharedRes) <- rewriteHostFixture
+    [ "let rule `with_pre %(_pre : Any) [(a %(_x := \"ok\")); (b %(_y := \"ok\"))]` := \"matched_both\""
+    , "rule out := with_pre (shared := \"ok\") a shared b shared"
+    ]
+    "out"
+  preSharedExpr <- req "pre-group named binding reaches both grouped arms" preSharedRes
+  assertBool "with_pre matched with pre-group binding visible in both arms"
+    (containsBranchAppNamed "with_pre" preSharedExpr)
+
+  (_, groupedNamedRes) <- rewriteHostFixture
+    [ "let rule `pair_grp [(a %(_x : Any)); (b %(_y := \"ok\"))]` := \"leaked\""
+    , "rule out := pair_grp a (arm1_only := \"ok\") b arm1_only"
+    ]
+    "out"
+  groupedNamedExpr <- req "rewrite grouped pair_grp" groupedNamedRes
+  assertBool "grouped [...] must not propagate arm1 named binding to arm2"
+    (not (containsBranchAppNamed "pair_grp" groupedNamedExpr))
+
+  (_, seqNamedRes) <- rewriteHostFixture
+    [ "let rule `pair_seq (a %(_x : Any)) (b %(_y := \"ok\"))` := \"propagated\""
+    , "rule out := pair_seq a (arm1_only := \"ok\") b arm1_only"
+    ]
+    "out"
+  seqNamedExpr <- req "rewrite sequential pair_seq control" seqNamedRes
+  assertBool "sequential control propagates arm1 named binding to arm2"
+    (containsBranchAppNamed "pair_seq" seqNamedExpr)
+
+  -- 3. Omitted optional member contributes zero captures and zero effects, and
+  --    evaluates cleanly through both branches.
+  (scopeOmit, omitRes) <- rewriteHostFixture
+    [ "let rule `branch %(_c : Any) [(then %(_t : Expr)); (else %(_e : Expr))?]` := _t"
+    , "rule out := branch \"cond\" then \"only_then\""
+    ]
+    "out"
+  omitExpr <- req "rewrite branch without else" omitRes
+  assertBool "omitted optional arm retains GroupedBranchCaptures" (containsGroupedCapture omitExpr)
+  omitVal <- req "eval branch without else" (executeExpressionInScope scopeOmit omitExpr)
+  assertEqual "omitted optional arm returns then capture" (Right "\"only_then\"") (canonicalValueText omitVal)
+
+  (scopeBoth, bothArmsRes) <- rewriteHostFixture
+    [ "let rule `branch %(_c : Any) [(then %(_t : Expr)); (else %(_e : Expr))?]` := _e"
+    , "rule out := branch \"cond\" then \"t_val\" else \"e_val\""
+    ]
+    "out"
+  bothArmsExpr <- req "rewrite branch with else" bothArmsRes
+  bothArmsVal <- req "eval branch with else" (executeExpressionInScope scopeBoth bothArmsExpr)
+  assertEqual "present optional arm returns else capture" (Right "\"e_val\"") (canonicalValueText bothArmsVal)
+
+  -- 4. Nested coalized capture groups preserve exact entry scopes at every depth.
+  (_, nestedPosRes) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e := (\"A\"; \"B\"))); (arm2 %(_f := \"A\"))] %(_g := \"A\")` := \"ok\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") (vA; vB) arm2 vA vA"
+    ]
+    "out"
+  nestedPosExpr <- req "rewrite nested positive control" nestedPosRes
+  assertBool "nested group sees vA+vB in _e, vA in _f, and vA in _g"
+    (containsBranchAppNamed "nest" nestedPosExpr)
+
+  -- Negative controls for nested group isolation:
+  -- _e must not see vC from inner sub1; _f must not see vB from arm1; _g must not see vB from arm1.
+  (_, nestedNegE) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e := \"C\")); (arm2 %(_f : Any))] %(_g : Any)` := \"leaked\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") vC arm2 vA vA"
+    ]
+    "out"
+  nestedNegEExpr <- req "rewrite nested negative _e" nestedNegE
+  assertBool "nested _e must not see inner sub1 binding vC"
+    (not (containsBranchAppNamed "nest" nestedNegEExpr))
+
+  (_, nestedNegF) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e : Any)); (arm2 %(_f := \"B\"))] %(_g : Any)` := \"leaked\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") vB arm2 vB vA"
+    ]
+    "out"
+  nestedNegFExpr <- req "rewrite nested negative _f" nestedNegF
+  assertBool "nested arm2 must not see arm1 binding vB"
+    (not (containsBranchAppNamed "nest" nestedNegFExpr))
+
+  (_, nestedNegG) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e : Any)); (arm2 %(_f : Any))] %(_g := \"B\")` := \"leaked\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") vB arm2 vA vB"
+    ]
+    "out"
+  nestedNegGExpr <- req "rewrite nested negative _g" nestedNegG
+  assertBool "nested post-group _g must not see arm1 binding vB"
+    (not (containsBranchAppNamed "nest" nestedNegGExpr))
+
+  -- 5. Rejected candidate inside a grouped rule rolls back cleanly and falls
+  --    back to the next candidate without leaking arm1's bindings.
+  (scopeRej, rejectedFallbackRes) <- rewriteHostFixture
+    [ "let rule `pick [(a %(_x : Any)); (b %(_y := \"exact_only\"))]` := \"wrong_branch\""
+    , "let rule `pick [(a %(_x : Any)); (b %(_y : Any))]` := _y"
+    , "rule out := pick a (leaked := \"nope\") b \"fallback_ok\""
+    ]
+    "out"
+  rejectedFallbackExpr <- req "rewrite rejected grouped candidate fallback" rejectedFallbackRes
+  rejectedFallbackVal <- req "eval rejected grouped candidate fallback"
+    (executeExpressionInScope scopeRej rejectedFallbackExpr)
+  assertEqual "fallback grouped candidate returns arm2"
+    (Right "\"fallback_ok\"") (canonicalValueText rejectedFallbackVal)
+
+  -- 6. Forward wake is visible to BOTH grouped arms (rebasing both csContinuation
+  --    and csGroupEntries), while an arm1-local declaration never wakes arm2.
+  (scopeWake, forwardWakeRes) <- rewriteHostFixture
+    [ "let rule `pair [(first_arm %(_a : Any)); (second_arm %(_b : Any))]` := (_a; _b)"
+    , "rule out := pair first_arm (later_op \"one\") second_arm (later_op \"two\")"
+    , "let rule `later_op %(_x : Any)` := _x"
+    ]
+    "out"
+  forwardWakeExpr <- req "rewrite forward wake across grouped arms" forwardWakeRes
+  forwardWakeVal <- req "eval forward wake across grouped arms"
+    (executeExpressionInScope scopeWake forwardWakeExpr)
+  fw0 <- req "forwardWake@0" (accessValues forwardWakeVal (naturalValue 0))
+  fw1 <- req "forwardWake@1" (accessValues forwardWakeVal (naturalValue 1))
+  assertEqual "first_arm sees forward let rule" (Right "\"one\"") (canonicalValueText fw0)
+  assertEqual "second_arm sees forward let rule" (Right "\"two\"") (canonicalValueText fw1)
+
+  -- 7. do ... yield ... forwarding and independent per-arm block admission:
+  --    two sibling Block arms may each declare `x` without colliding, while a
+  --    collision within one arm is rejected at admission.
+  (scopeFwd, forwardDoRes) <- rewriteHostFixture
+    [ "let rule `fwd_arm [(left %(_b : Block) %(_e : Expr)); (right %(_r : Expr))]` := ((() -> Any) (do _b yield _e)) ()"
+    , "let rule base_val := \"forwarded_ok\""
+    , "rule out := fwd_arm left (rule y := base_val) y right \"unused\""
+    ]
+    "out"
+  forwardDoExpr <- req "rewrite grouped do ... yield ... forwarding" forwardDoRes
+  forwardDoVal <- req "eval grouped do ... yield ... forwarding"
+    (executeExpressionInScope scopeFwd forwardDoExpr)
+  assertEqual "forwarded grouped arm evaluates to expected value"
+    (Right "\"forwarded_ok\"") (canonicalValueText forwardDoVal)
+
+  mapM_ (\(label, okBody, badBody) -> do
+    (scopePerArm, perArmBlockRes) <- rewriteHostFixture
+      [ "let rule `two_blocks [(left %(_b1 : Block)); (right %(_b2 : Block))]` := \"admitted_ok\""
+      , "rule out := (" <> okBody <> ")"
+      ]
+      "out"
+    perArmBlockExpr <- req ("rewrite independent sibling Block arms (" <> label <> ")") perArmBlockRes
+    perArmBlockVal <- req ("eval independent sibling Block arms (" <> label <> ")")
+      (executeExpressionInScope scopePerArm perArmBlockExpr)
+    assertEqual ("independent sibling block arms succeed (" <> label <> ")")
+      (Right "\"admitted_ok\"") (canonicalValueText perArmBlockVal)
+
+    (_, collidingArmRes) <- rewriteHostFixture
+      [ "let rule `two_blocks [(left %(_b1 : Block)); (right %(_b2 : Block))]` := \"bad\""
+      , "rule out := (" <> badBody <> ")"
+      ]
+      "out"
+    case collidingArmRes of
+      Left (DeclarationAdmissionFailure _) -> pure ()
+      other -> assertFailure
+        ("intra-arm duplicate declaration must fail admission (" <> label <> "), got: " <> show (fmap (const "expr") other)))
+    [ ( "parenthesized"
+      , "two_blocks left (x := \"a\") right (x := \"b\")"
+      , "two_blocks left (x := \"a\"; x := \"b\") right (y := \"c\")"
+      )
+    , ( "multiline"
+      , "two_blocks left\n  x := \"a\"\n  right\n  x := \"b\""
+      , "two_blocks left\n  x := \"a\"\n  x := \"b\"\n  right\n  y := \"c\""
+      )
+    ]
+
+  -- 8. Parentheses transparency + identifier application precedence:
+  --    ordinary single-identifier calls stay inside horizontal phrases rather
+  --    than stealing lower-precedence infix operators (`f x | y`, `f x,`).
+  (scopePrec, precBareRes) <- rewriteHostFixture
+    [ "let rule wrap := (Any -> Any) (do yield it)"
+    , "rule out := wrap \"a\" | \"b\""
+    ]
+    "out"
+  precBareExpr <- req "rewrite wrap \"a\" | \"b\"" precBareRes
+  (scopePrecParen, precParenRes) <- rewriteHostFixture
+    [ "let rule wrap := (Any -> Any) (do yield it)"
+    , "rule out := (wrap \"a\" | \"b\")"
+    ]
+    "out"
+  precParenExpr <- req "rewrite (wrap \"a\" | \"b\")" precParenRes
+  assertEqual "parentheses do not change rewriting of wrap \"a\" | \"b\""
+    precBareExpr precParenExpr
+  precBareVal <- req "eval wrap \"a\" | \"b\"" (executeExpressionInScope scopePrec precBareExpr)
+  precParenVal <- req "eval (wrap \"a\" | \"b\")" (executeExpressionInScope scopePrecParen precParenExpr)
+  assertBool "wrap \"a\" | \"b\" equals (wrap \"a\") | \"b\" identically with or without parens"
+    (valuesProveEqual precBareVal precParenVal)
+
+-- | Regression test for 'rebaseCandidateState': when a function signature
+-- @(x : Tag -> ForwardType)@ is blocked on a forward @let ForwardType@ while
+-- an inner multi-capture rule evaluates capture 0 (@x@, recording a blocked
+-- observation in @csCompleted@) and suspends inside capture 1 on @ForwardType@,
+-- waking @ForwardType@ must refresh capture 0 in @csCompleted@ after
+-- @ApplyArgFrame@ rebases @x@ into scope so branch 0 settles instead of
+-- falling through to a competing branch 1 or rejecting.
+testCaptureFrameRebaseRefreshesCompletedCaptures :: IO ()
+testCaptureFrameRebaseRefreshesCompletedCaptures = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+      preamble =
+        [ "Tag := \"ok\" | \"no\""
+        , "rule `pick %Tag [(first %(Expr)); (second %(Expr))?]` := (((Tag; [Expr; Expr]) | (Tag; [Expr])) -> Any) (do yield \"branch0\")"
+        , "rule `only_two %Tag first %(Expr) second %(Expr)` := ((Tag; Expr; Expr) -> Any) (do yield \"matched\")"
+        , "rule `hold_fwd %ForwardType` := (ForwardType -> Any) (do yield \"held\")"
+        ]
+  -- 1a. CaptureFrame rebase: capture 1 (`hold_fwd "x"`) suspends on ForwardType
+  --     inside CaptureFrame while capture 0 (`_t`) sits blocked in csCompleted.
+  --     Waking ForwardType rebases ApplyArgFrame and CaptureFrame so branch 0 wins.
+  (scTwo, rwTwoRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "f := (_t : Tag -> ForwardType) (do yield pick _t first (hold_fwd \"x\") second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "f \"ok\""
+  rwTwo <- req "rewrite two-branch CaptureFrame rebase" rwTwoRes
+  assertBool ("two-branch CaptureFrame rebase selected branch 0; got: " <> show rwTwo)
+    (not (containsIdentifier "second" rwTwo))
+  valTwo <- req "eval two-branch CaptureFrame rebase" (executeExpressionInScope scTwo rwTwo)
+  assertEqual "two-branch CaptureFrame rebase evaluates cleanly" "\"branch0\""
+    =<< req "render two-branch CaptureFrame rebase" (canonicalValueText valTwo)
+
+  -- 1b. Settlement-time rebased HoldingPreparedCandidate: capture 1 finishes
+  --     immediately so branch 0 suspends at HoldingPreparedCandidate on `_t`
+  --     under an ApplyArgFrame blocked on ForwardType; settling after
+  --     ForwardType publishes must advance branch 0 via the rebased scope.
+  (scSettle, rwSettleRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "f := (_t : Tag -> ForwardType) (do yield pick _t first \"a\" second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "f \"ok\""
+  rwSettle <- req "rewrite two-branch settlement rebase" rwSettleRes
+  assertBool ("two-branch settlement rebase selected branch 0; got: " <> show rwSettle)
+    (not (containsIdentifier "second" rwSettle))
+  valSettle <- req "eval two-branch settlement rebase" (executeExpressionInScope scSettle rwSettle)
+  assertEqual "two-branch settlement rebase evaluates cleanly" "\"branch0\""
+    =<< req "render two-branch settlement rebase" (canonicalValueText valSettle)
+
+  -- 2. Single-branch rule (no competing fallback): must settle cleanly after
+  --    ForwardType wakes rather than rejecting with stale blocker on _t.
+  (scOne, rwOneRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "g := (_t : Tag -> ForwardType) (do yield only_two _t first (hold_fwd \"x\") second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "g \"ok\""
+  rwOne <- req "rewrite single-branch rebase" rwOneRes
+  assertBool "single-branch rule matched without leaving 'second' unresolved"
+    (not (containsIdentifier "second" rwOne))
+  valOne <- req "eval single-branch rebase" (executeExpressionInScope scOne rwOne)
+  assertEqual "single-branch rebase evaluates cleanly" "\"matched\""
+    =<< req "render single-branch rebase" (canonicalValueText valOne)
+
+  -- 3. Negative control: when capture 0 genuinely remains unbound (never
+  --    provided by ApplyArgFrame), only_two must NOT falsely accept.
+  (_, rwNegRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "h := (_t : Tag -> ForwardType) (do yield only_two missing_tag first (hold_fwd \"x\") second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "h \"ok\""
+  case rwNegRes of
+    Left _ -> pure ()
+    Right rwNeg -> assertBool "negative control must not match only_two with missing_tag"
+      (containsIdentifier "only_two" rwNeg)
+  where
+    containsIdentifier target = go
+      where
+        go expr = case expr of
+          IdentifierReference s -> s == ident target
+          _ -> any go (expressionChildren expr)
+
+pr3eConditionalAndRefinementTests :: TestTree
+pr3eConditionalAndRefinementTests =
+  testGroup "PR 3E mixed value & lazy syntax rule invocation (if) with branch refinement"
+    [ testCase "concrete branching, missing else, laziness, and non-Boolean rejection" $ do
+        assertEqual "if true skips failing else arm" "7"
+          =<< evalIf [] "if true then 7 else (1 + \"bad\")"
+        assertEqual "if false skips failing then arm" "9"
+          =<< evalIf [] "if false then (1 + \"bad\") else 9"
+        assertEqual "if false without else yields unit" "()"
+          =<< evalIf [] "if false then (1 + \"bad\")"
+        assertEqual "if true without else evaluates then" "7"
+          =<< evalIf [] "if true then 7"
+        assertEqual "nested if stays lazy on every unselected arm" "4"
+          =<< evalIf [] "if true then (if false then (1 + \"bad\") else 4) else (1 + \"bad\")"
+        (scFailArm, rwFailArmRes) <- rewriteHostFixture ifPreamble "if true then (1 ~> from 5 up) else 9"
+        rwFailArm <- req "rewrite selected failing arm" rwFailArmRes
+        case executeExpressionInScope scFailArm rwFailArm of
+          Left (AtlasMapFederationOperationRefuted _) -> pure ()
+          other -> assertFailure ("expected specification failure on selected arm, got: " <> show (fmap (const "val") other))
+        (scNonBool, nonBoolRes) <- rewriteHostFixture ifPreamble "if 1 then 2 else 3"
+        case nonBoolRes of
+          Left _ -> pure ()
+          Right rw -> case executeExpressionInScope scNonBool rw of
+            Left _ -> pure ()
+            Right val -> assertFailure ("expected non-Boolean if condition to be rejected, got: " <> show (canonicalValueText val))
+        case runEval rootEvaluationIdentity hostScope
+            (evaluateConditionalCall
+              (makeFlatAtlasMap
+                [ naturalValue 1
+                , coalizeValue (makeFlatAtlasMap
+                    [ makeSyntaxExpressionValue hostScope (natural 2)
+                    , makeSyntaxExpressionValue hostScope (natural 3)
+                    ])
+                ])) of
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+          other -> assertFailure ("expected NoApplicableFunctionAlternative from if_body on non-Boolean, got: " <> show (fmap (const "val") other))
+    , testCase "condition-local inline bindings, faithful equality, isolation, and single evaluation" $ do
+        assertEqual "comparison operand inline binding visible in else" "2"
+          =<< evalIf [] "if 1 >= (next := 2) then 1 else next"
+        assertEqual "payload access with inline binding visible in then" "2"
+          =<< evalIf [] "if (next := 2)@1 = 2 then next else 0"
+        assertEqual "named value equality stays distinct from bare payload" "0"
+          =<< evalIf [] "if (next := 2) = 2 then next else 0"
+        assertEqual "tagged wrapper equality stays distinct from bare payload" "\"neq\""
+          =<< evalIf [] "if (Just := 1) = 1 then \"eq\" else \"neq\""
+        (scLeak, rwLeakRes) <- rewriteHostFixture
+          (ifPreamble <> ["x := if 1 >= (next := 2) then 1 else next"])
+          "next"
+        case rwLeakRes of
+          Left _ -> pure ()
+          Right rwLeak -> case executeExpressionInScope scLeak rwLeak of
+            Left (UnknownIdentifier "next") -> pure ()
+            other -> assertFailure ("expected next to stay local to if, got: " <> show (fmap (const "val") other))
+        condCount <- newIORef (0 :: Int)
+        let bumpBody = makePrimitiveFunctionBody ConditionalBody Nothing (\_ ->
+              unsafePerformIO $ do
+                atomicModifyIORef' condCount (\n -> (n + 1, ()))
+                pure (Right (booleanValue True)))
+            bumpRaw = evaluatedDependentDeclaration "bump_raw" bumpBody
+            boolTyExpr = EitherType (Equality (natural 0) (natural 1)) (Equality (natural 0) (natural 0))
+            bumpFnExpr = FunctionApplication (FunctionTypeExpression (AtlasMap []) boolTyExpr) (ref "bump_raw")
+        (scCount, rwCountRes) <- rewriteHostFixture
+          (ifPreamble <> ["check_once := (_f : (() -> Bool) -> Any) (do yield if _f () then 10 else 20)"])
+          "check_once"
+        rwCount <- req "rewrite counted condition fixture" rwCountRes
+        checkOnceVal <- req "eval check_once" (executeExpressionInScope scCount rwCount)
+        let scopeWithBump = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "check_once_fn" checkOnceVal
+              , bumpRaw
+              ] scCount
+        writeIORef condCount 0
+        valCount <- req "eval counted condition fixture"
+          (evaluateExpressionInScope scopeWithBump (FunctionApplication (ref "check_once_fn") bumpFnExpr) >>= canonicalValueText)
+        finalCount <- readIORef condCount
+        assertEqual "counted if evaluates to then arm" "10" valCount
+        assertEqual "condition is evaluated exactly once during execution" 1 finalCount
+    , testCase "branch type refinement on x > 10" $ do
+        let checkDecl =
+              [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+        expected15 <- evalIfVal [] "15 ~> from 11 up"
+        assertBool "if x > 10 refines then arm to from 11 up"
+          . valuesProveEqual expected15 =<< evalIfVal checkDecl "check 15"
+        expected5 <- evalIfVal [] "5 ~> from 0 to 10"
+        assertBool "if x > 10 refines else arm to from 0 to 10 (interior)"
+          . valuesProveEqual expected5 =<< evalIfVal checkDecl "check 5"
+        expected10 <- evalIfVal [] "10 ~> from 0 to 10"
+        assertBool "if x > 10 refines else arm to from 0 to 10 (boundary x = 10)"
+          . valuesProveEqual expected10 =<< evalIfVal checkDecl "check 10"
+    , testCase "dead-branch pruning under nested if" $
+        assertEqual "dead-branch pruning under nested if skips impossible failing arm" "42"
+          =<< evalIf
+            [ "let prune := (_x : Nat -> Any) (do yield if _x > 10 then (if _x > 5 then 42 else (0 < \"nope\")) else 0)" ]
+            "prune 15"
+    , testCase "nested boolean if condition refines outer branches" $ do
+        let nestedDecl =
+              [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
+        expected12 <- evalIfVal [] "12 ~> from 11 up"
+        assertBool "nested boolean if condition refines outer branches"
+          . valuesProveEqual expected12 =<< evalIfVal nestedDecl "nested 12"
+        expected3 <- evalIfVal [] "3 ~> from 0 to 10"
+        assertBool "nested boolean if condition refines outer else branch"
+          . valuesProveEqual expected3 =<< evalIfVal nestedDecl "nested 3"
+    , testCase "cross-variable nested boolean if refines (x > 10) or (y < 10)" $ do
+        let crossDecl =
+              [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
+        expected15 <- evalIfVal [] "15 ~> from 11 up"
+        assertBool "cross (15; 20) takes x > 10 branch"
+          . valuesProveEqual expected15 =<< evalIfVal crossDecl "cross (15; 20)"
+        expected4 <- evalIfVal [] "4 ~> from 0 to 9"
+        assertBool "cross (5; 4) refines y to from 0 to 9 via (x > 10) or (y < 10) and x <= 10"
+          . valuesProveEqual expected4 =<< evalIfVal crossDecl "cross (5; 4)"
+        assertEqual "cross (3; 12) takes else branch with x : from 0 to 10 and y : from 10 up" "3"
+          =<< evalIf crossDecl "(cross (3; 12))@0 + 0"
+        assertEqual "cross (3; 12) second component is 12" "12"
+          =<< evalIf crossDecl "(cross (3; 12))@1 + 0"
+    , testCase "over-tightening control and optional value/name arms" $ do
+        (scOverTight, rwOverTightRes) <- rewriteHostFixture
+          (ifPreamble <> ["let tight := (_x : Nat -> Any) (do yield if _x > 10 then (_x ~> from 12 up) else (_x ~> from 0 to 10))"])
+          "tight 11"
+        case rwOverTightRes of
+          Left _ -> pure ()
+          Right rwOverTight -> case executeExpressionInScope scOverTight rwOverTight of
+            Left (AtlasMapFederationOperationRefuted _) -> pure ()
+            other -> assertFailure ("expected over-tight x ~> from 12 up at x=11 to fail, got: " <> show (fmap (const "val") other))
+        (scOptT, rwOptTRes) <- rewriteHostFixture
+          (ifPreamble <> ["let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())"])
+          "opt true"
+        rwOptT <- req "rewrite opt true" rwOptTRes
+        optTVal <- req "eval opt true" (executeExpressionInScope scOptT rwOptT)
+        assertBool "if true produces Just 5" (valuesProveEqual optTVal (justValue (naturalValue 5)))
+        (scOptF, rwOptFRes) <- rewriteHostFixture
+          (ifPreamble <> ["let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())"])
+          "opt false"
+        rwOptF <- req "rewrite opt false" rwOptFRes
+        optFVal <- req "eval opt false" (executeExpressionInScope scOptF rwOptF)
+        assertBool "if false produces Nothing" (valuesProveEqual optFVal nothingValue)
+        assertEqual "if preserves optional-name declaration arm" "a? : 5"
+          =<< evalIf [] "if true then (a? := 5) else (a? := 0)"
+    , testCase "recursive factorial settles in Stage 3 and executes in Stage 4" $
+        assertEqual "recursive factorial via if evaluates to 120" "120"
+          =<< evalIf
+            [ "let fact := (_n : Nat -> Nat) (do yield if _n = 0 then 1 else _n * fact (_n - 1))" ]
+            "fact 5"
+    , testCase "renamed rules, qualified calls, and forwarding rules" $ do
+        assertEqual "renamed rule with unnamed slots (2 arms)" "10"
+          =<< evalIf
+            [ "rule `when %Bool [(yes %(Expr)); (no %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
+            "when true yes 10 no (1 + \"bad\")"
+        assertEqual "renamed rule with unnamed slots (1 arm false -> ())" "()"
+          =<< evalIf
+            [ "rule `when %Bool [(yes %(Expr)); (no %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
+            "when false yes (1 + \"bad\")"
+        assertEqual "renamed rule with named private slots" "22"
+          =<< evalIf
+            [ "rule `choose %(_c : Bool) [(first %(_t : Expr)); (second %(_e : Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body" ]
+            "choose false first (1 + \"bad\") second 22"
+        assertEqual "qualified provider@(if ...) stays lazy and resolves in caller scope" "99"
+          =<< evalIf
+            [ "rule caller_v := 99"
+            , "prov := ((() -> Any) (do rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"
+            ]
+            "prov@(if true then caller_v else (1 + \"bad\"))"
+        assertEqual "forwarding rule preserves condition-local inline bindings" "2"
+          =<< evalIf
+            [ "rule `my_if %(_c : Bool) [(then %(_t : Expr)); (else %(_e : Expr))?]` := if _c then _t else _e" ]
+            "my_if (1 >= (next := 2)) then 1 else next"
+        let mixedScopeDecls =
+              [ "definer_mod := ((() -> Any) (do rule fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this)) ()"
+              , "rule fallback := \"caller_shadow\""
+              , "rule caller_x := \"caller_val\""
+              ]
+        assertEqual "mixed-scope forwarding evaluates then in caller scope"
+          "\"caller_val\""
+          =<< evalIf mixedScopeDecls "definer_mod@(with_default true then caller_x)"
+        assertEqual "mixed-scope forwarding evaluates else in definer scope"
+          "\"definer_val\""
+          =<< evalIf mixedScopeDecls "definer_mod@(with_default false then caller_x)"
+    ]
+  where
+    req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+    ifPreamble =
+      [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+      , "false := (0 = 1)"
+      , "true := (0 = 0)"
+      , "Bool := false | true"
+      , "_Direction := $up | $down"
+      , "let `from %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
+      , "let Nat := from 0 up"
+      , "let NatLimit := from 0 to Infinity"
+      , "let Int := [Nat; $Complement?]"
+      , "let IntLimit := [NatLimit; $Complement?]"
+      , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
+      ]
+    evalIfVal extraDecls exprSrc = do
+      (sc, rwRes) <- rewriteHostFixture (ifPreamble <> extraDecls) exprSrc
+      rw <- req ("rewrite " <> exprSrc) rwRes
+      req ("eval " <> exprSrc) (executeExpressionInScope sc rw)
+    evalIf extraDecls exprSrc = do
+      val <- evalIfVal extraDecls exprSrc
+      req ("render " <> exprSrc) (canonicalValueText val)
+
+pr3fFunAndCoalizedCollectionTests :: TestTree
+pr3fFunAndCoalizedCollectionTests =
+  testGroup "PR 3F fun_body and coalized stdlib collections"
+    [ testCase "fun_body scalar, inline factorial, renamed rule, and productive prefix access" $ do
+        assertEqual "fun 5 evaluates to 5" "5"
+          =<< evalFunText [] "fun 5"
+        natVal <- evalFunVal [] "Nat"
+        specFiveNat <- evalFunVal [] "5 ~> Nat"
+        funSpecForward <- evalFunVal [] "(fun 5) ~> Nat"
+        funSpecReverse <- evalFunVal [] "Nat <~ (fun 5)"
+        assertBool "fun 5 specifies into Nat identically to 5 ~> Nat"
+          (valuesProveEqual funSpecForward specFiveNat)
+        assertBool "fun 5 reverse specifies from Nat identically to 5 ~> Nat"
+          (valuesProveEqual funSpecReverse specFiveNat)
+        assertEqual "(fun 5) ~> Nat is a subfederation of Nat" (DecisionProved ())
+          (decideValueSubfederation funSpecForward natVal)
+        assertEqual "fun 5 works as an optional named argument" "6"
+          =<< evalFunText
+            [ "apply := ({value? : Nat} -> Nat) (do yield value + 1)" ]
+            "apply (fun 5)"
+        assertEqual "inline fun factorial uses _this 1 inside nested do block" "720"
+          =<< evalFunText
+            [ "inlineFact := fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * (_this 1) (n - 1)))" ]
+            "inlineFact 6"
+        assertEqual "nested do inside fun keeps _this 0 as the do block" "()"
+          =<< evalFunText
+            [ "f := fun (({n? : Int} -> Any) (do yield this))" ]
+            "f 0"
+        assertEqual "productive recursive string concatenation unfolds finitely (from 0 to 5)" "\"hi:hi:\""
+          =<< evalFunText
+            [ "name := fun (\"hi:\", this)" ]
+            "name@(from 0 to 5)"
+        assertEqual "productive recursive string concatenation unfolds finitely (0..5)" "\"hi:hi\""
+          =<< evalFunText
+            [ "name := fun (\"hi:\", this)" ]
+            "name@(0..5)"
+        assertEqual "productive let recursive string concatenation unfolds without forcing in Stage 3" "\"hi:hi:\""
+          =<< evalFunText
+            [ "let name := (\"hi:\", name)" ]
+            "name@(from 0 to 5)"
+        expectedOnes <- evalFunVal [] "(1; 1; 1; 1)"
+        assertBool "productive recursive numeric concatenation unfolds finitely"
+          . valuesProveEqual expectedOnes
+          =<< evalFunVal [ "vals := fun (1, this)" ] "vals@(from 0 to 3)"
+        expectedAlt <- evalFunVal [] "(1; 2; 1; 2; 1; 2)"
+        assertBool "productive recursive semicolon sequence unfolds finitely"
+          . valuesProveEqual expectedAlt
+          =<< evalFunVal [ "vals := fun (1; 2; this)" ] "vals@(from 0 to 5)"
+        assertBool "renamed fun_body rule preserves productive prefix access"
+          . valuesProveEqual expectedOnes
+          =<< evalFunVal
+            [ "rule `fix %(Expr)` := ((&_e :: Expr) -> (fun_type _e)) fun_body"
+            , "vals := fix (1, this)"
+            ]
+            "vals@(from 0 to 3)"
+        assertEqual "indirect dependent signature attaches fun_body cleanly" "720"
+          =<< evalFunText
+            [ "sig := ((&_e :: Expr) -> (fun_type _e))"
+            , "rule `fix %(Expr)` := sig fun_body"
+            , "inlineFact := fix (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * (_this 1) (n - 1)))"
+            ]
+            "inlineFact 6"
+        anyVal <- evalFunVal [] "Any"
+        assertBool "fun_type on abstract Expr returns Any"
+          . valuesProveEqual anyVal =<< evalFunVal [] "fun_type Expr"
+        intToIntSig <- evalFunVal [] "({n? : Int} -> Int)"
+        factVal <- evalFunVal [] "fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * (_this 1) (n - 1)))"
+        assertEqual "fun with attached signature preserves function contract" (DecisionProved ())
+          (decideValueSubfederation factVal intToIntSig)
+        funInnerSpec <- evalFunVal [] "fun (5 ~> Nat)"
+        assertBool "fun with explicit specification validates target contract"
+          (valuesProveEqual funInnerSpec specFiveNat)
+        assertEqual "fun (5 ~> Nat) is a subfederation of Nat" (DecisionProved ())
+          (decideValueSubfederation funInnerSpec natVal)
+        fnA <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
+        fnB <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
+        assertBool "closure over fun_body treats fun's this as local and proves structural equality"
+          (valuesProveEqual fnA fnB)
+    , testCase "coalized List, InhabitedList, Stream, and Collection access, membership, and subfederation" $ do
+        intVal <- evalFunVal [] "Int"
+        listIntVal <- evalFunVal [] "List Int"
+        streamIntVal <- evalFunVal [] "Stream Int"
+        listNatVal <- evalFunVal [] "List Nat"
+        streamNatVal <- evalFunVal [] "Stream Nat"
+        inhabitedListIntVal <- evalFunVal [] "InhabitedList Int"
+        collectionIntVal <- evalFunVal [] "Collection Int"
+        assertBool "(List Int)@0 reaches element type Int through CoalizationForm"
+          . valuesProveEqual intVal =<< evalFunVal [] "(List Int)@0"
+        assertBool "(Stream Int)@0 reaches element type Int through CoalizationForm"
+          . valuesProveEqual intVal =<< evalFunVal [] "(Stream Int)@0"
+        assertBool "(List Int)@(range 0 up) preserves outer coalized List Int"
+          . valuesProveEqual listIntVal =<< evalFunVal [] "(List Int)@(range 0 up)"
+        assertBool "(Stream Int)@(range 0 up) preserves outer coalized Stream Int"
+          . valuesProveEqual streamIntVal =<< evalFunVal [] "(Stream Int)@(range 0 up)"
+        assertEqual "List Nat of List Int" (DecisionProved ())
+          (decideValueSubfederation listNatVal listIntVal)
+        assertEqual "Stream Nat of Stream Int" (DecisionProved ())
+          (decideValueSubfederation streamNatVal streamIntVal)
+        assertEqual "List Int of Collection Int" (DecisionProved ())
+          (decideValueSubfederation listIntVal collectionIntVal)
+        assertEqual "Stream Int of Collection Int" (DecisionProved ())
+          (decideValueSubfederation streamIntVal collectionIntVal)
+        assertEqual "() of List Int" (DecisionProved ())
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "()"
+        assertEqual "(1; 2) of List Int" (DecisionProved ())
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "(1; 2)"
+        assertEqual "[1; 2] of List Int" (DecisionProved ())
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "[1; 2]"
+        assertEqual "(\"bad\") of List Int is refuted" DecisionRefuted
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "\"bad\""
+        assertEqual "(1; (2; 3)) of InhabitedList Int" (DecisionProved ())
+          . (`decideValueSubfederation` inhabitedListIntVal) =<< evalFunVal [] "(1; (2; 3))"
+        assertEqual "() of InhabitedList Int is refuted" DecisionRefuted
+          . (`decideValueSubfederation` inhabitedListIntVal) =<< evalFunVal [] "()"
+        assertEqual "fun (1; this) of Stream Int" (DecisionProved ())
+          . (`decideValueSubfederation` streamIntVal) =<< evalFunVal [] "fun (1; this)"
+        assertEqual "(1; 2) of Stream Int is refuted" DecisionRefuted
+          . (`decideValueSubfederation` streamIntVal) =<< evalFunVal [] "(1; 2)"
+        assertEqual "finite prefix access on specified Stream terminates lazily" "1"
+          =<< evalFunText
+            [ "s := ((fun (1; this)) ~> Stream Int)" ]
+            "s@0"
+        (scBadStream, rwBadStreamRes) <- rewriteHostFixture funCollectionPreamble
+          "((fun (\"bad\"; this)) ~> Stream Int)@0"
+        rwBadStream <- req "rewrite bad stream" rwBadStreamRes
+        case executeExpressionInScope scBadStream rwBadStream of
+          Left _ -> pure ()
+          Right val -> assertFailure ("expected invalid stream element to fail on demand, got: " <> show (canonicalValueText val))
+    , testCase "Str = List Char, InhabitedStr = InhabitedList Char, and List Str" $ do
+        strVal <- evalFunVal [] "Str"
+        listCharVal <- evalFunVal [] "List Char"
+        inhabitedStrVal <- evalFunVal [] "InhabitedStr"
+        inhabitedListCharVal <- evalFunVal [] "InhabitedList Char"
+        listStrVal <- evalFunVal [] "List Str"
+        assertBool "Str equals List Char" (valuesProveEqual strVal listCharVal)
+        assertBool "InhabitedStr equals InhabitedList Char"
+          (valuesProveEqual inhabitedStrVal inhabitedListCharVal)
+        assertEqual "\"hello\" of Str" (DecisionProved ())
+          . (`decideValueSubfederation` strVal) =<< evalFunVal [] "\"hello\""
+        assertEqual "\"\" of Str" (DecisionProved ())
+          . (`decideValueSubfederation` strVal) =<< evalFunVal [] "\"\""
+        assertEqual "\"a\" of InhabitedStr" (DecisionProved ())
+          . (`decideValueSubfederation` inhabitedStrVal) =<< evalFunVal [] "\"a\""
+        assertEqual "\"abc\" of InhabitedStr" (DecisionProved ())
+          . (`decideValueSubfederation` inhabitedStrVal) =<< evalFunVal [] "\"abc\""
+        assertEqual "\"\" of InhabitedStr is refuted" DecisionRefuted
+          . (`decideValueSubfederation` inhabitedStrVal) =<< evalFunVal [] "\"\""
+        assertEqual "(\"ab\"; \"cd\") of List Str" (DecisionProved ())
+          . (`decideValueSubfederation` listStrVal) =<< evalFunVal [] "(\"ab\"; \"cd\")"
+        assertEqual "(\"ab\"; 1) of List Str is refuted" DecisionRefuted
+          . (`decideValueSubfederation` listStrVal) =<< evalFunVal [] "(\"ab\"; 1)"
+        assertEqual "List Str preserves first string element" "\"ab\""
+          =<< evalFunText ["xs := ((\"ab\"; \"cd\") ~> List Str)"] "xs@0"
+        assertEqual "List Str preserves second string element" "\"cd\""
+          =<< evalFunText ["xs := ((\"ab\"; \"cd\") ~> List Str)"] "xs@1"
+        assertEqual "coalized [\"ab\"; \"cd\"] ~> List Str preserves both strings" "\"cd\""
+          =<< evalFunText ["xs := ([\"ab\"; \"cd\"] ~> List Str)"] "xs@1"
+    ]
+  where
+    req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+    funCollectionPreamble =
+      [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+      , "false := (0 = 1)"
+      , "true := (0 = 0)"
+      , "Bool := false | true"
+      , "_Direction := $up | $down"
+      , "let `from %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
+      , "let `range %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) range_body"
+      , "let Nat := from 0 up"
+      , "let NatLimit := from 0 to Infinity"
+      , "let Int := [Nat; $Complement?]"
+      , "let IntLimit := [NatLimit; $Complement?]"
+      , "rule `fun %(Expr)` := ((&_e :: Expr) -> (fun_type _e)) fun_body"
+      , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
+      , "let List := (&T? -> Any) (do yield [fun (() | (T; this))])"
+      , "InhabitedList := (&T? -> Any) (do yield [T; List T])"
+      , "let Str := List Char"
+      , "let InhabitedStr := InhabitedList Char"
+      , "Stream := (&T? -> Any) (do yield [fun (T; this)])"
+      , "Collection := (&T? -> Any) (do yield ((List T) | (Stream T)))"
+      ]
+    evalFunVal extraDecls exprSrc = do
+      (sc, rwRes) <- rewriteHostFixture (funCollectionPreamble <> extraDecls) exprSrc
+      rw <- req ("rewrite " <> exprSrc) rwRes
+      req ("eval " <> exprSrc) (executeExpressionInScope sc rw)
+    evalFunText extraDecls exprSrc = do
+      val <- evalFunVal extraDecls exprSrc
+      req ("render " <> exprSrc) (canonicalValueText val)
+
+pr3gStdlibHooksTests :: TestTree
+pr3gStdlibHooksTests =
+  testGroup "PR 3G stdlib hooks (with, len, of, not/and/or) and real std.datra"
+    [ testCase "with_body strict imports, ambiguity, shadowing, and isolation" $ do
+        assertEqual "single coalized import" "42"
+          =<< evalStdText
+            [ "M1 := (do rule a := 42; yield this)" ]
+            "with [M1] (do yield a)"
+        assertEqual "multiple coalized imports" "15"
+          =<< evalStdText
+            [ "M1 := (do a := 10; yield this)"
+            , "M2 := (do b := 5; yield this)"
+            ]
+            "with [M1; M2] (do yield a + b)"
+        assertEqual "empty import list preserves ambient bindings" "7"
+          =<< evalStdText
+            [ "rule ambient := 7" ]
+            "with [] (do yield ambient)"
+        assertEqual "block operand executes lazily inside with" "9"
+          =<< evalStdText []
+            "with [(do rule a := 9; yield this)] (do yield a)"
+        -- Isolation: imported binding must not leak outside with.
+        stdScope <- loadStandardLibraryScope
+        case runProgramIn stdScope (unlines
+          [ "M1 := (do secret := 1; yield this)"
+          , "ok := with [M1] (do yield secret)"
+          , "yield secret"
+          ]) of
+          Left _ -> pure ()
+          Right val -> assertFailure ("with import leaked outside body: " <> show (canonicalValueText val))
+        -- Ambiguous strict import across two modules.
+        case runProgramIn stdScope (unlines
+          [ "M1 := (do shared := 1; yield this)"
+          , "M2 := (do shared := 2; yield this)"
+          , "yield with [M1; M2] (do yield shared)"
+          ]) of
+          Left (SourceEvaluationFailure (AmbiguousStrictImport {})) -> pure ()
+          other -> assertFailure ("expected AmbiguousStrictImport, got: " <> show (fmap canonicalValueText other))
+        -- Shadowing: def x : Nat rejects non-Nat import (BadMod) and accepts Nat import (OkMod).
+        assertEqual "with OkMod satisfies enclosing def x : Nat" "4"
+          =<< evalStdText
+            [ "OkMod := (do rule x := 4; yield this)"
+            , "def x : Nat := 1"
+            ]
+            "with [OkMod] (do yield x)"
+        case runProgramIn stdScope (unlines
+          [ "BadMod := (do x := -4; yield this)"
+          , "def x : Nat := 1"
+          , "yield with [BadMod] (do yield x)"
+          ]) of
+          Left (SourceEvaluationFailure (InconsistentShadowing {})) -> pure ()
+          other -> assertFailure ("expected InconsistentShadowing, got: " <> show (fmap canonicalValueText other))
+    , testCase "len_body and of_body laziness, indeterminate length, and SymbolicSubfederation provenance" $ do
+        assertEqual "finite lengths" "(0 ; 1 ; 3 ; 2 ; 3 ; 3)"
+          =<< evalStdText [] "(len (); len 5; len (1; 2; 3); len ((1; 2); (3; 4)); len \"abc\"; len [1; 2; 3])"
+        assertEqual "infinite valued range length" "Infinity"
+          =<< evalStdText [] "len (from 0 up)"
+        assertEqual "infinite range length" "Infinity"
+          =<< evalStdText [] "len (range 0 up)"
+        assertEqual "len is lazy in dead branch" "0"
+          =<< evalStdText [] "if true then 0 else (len Any)"
+        stdScope <- loadStandardLibraryScope
+        case runProgramIn stdScope "yield if false then 0 else (len Any)" of
+          Left (SourceEvaluationFailure (MapLengthFailed IndeterminateMapLength)) -> pure ()
+          other -> assertFailure ("expected IndeterminateMapLength on selected arm, got: " <> show (fmap canonicalValueText other))
+        assertEqual "concrete of checks" "(true ; false ; true ; false ; true ; true)"
+          =<< evalStdText [] "(5 of Nat; (-1) of Nat; Nat of Int; Int of Nat; from 2 to 5 of ValuedRange; range 2 up of Range)"
+        assertEqual "of is lazy in dead branch" "true"
+          =<< evalStdText [] "if true then true else ((1 + \"bad\") of Int)"
+        -- Open `of` preserves SymbolicSubfederation provenance and refines inside `if`.
+        openOfVal <- evalStdVal
+          [ "check := (_x : Any -> Bool) (do yield _x of Int)" ]
+          "check"
+        assertBool "open of function compiles cleanly" (valuesProveEqual openOfVal openOfVal)
+        assertEqual "open of refines inside if" "(true ; false)"
+          =<< evalStdText
+            [ "f := (_x : Any -> Bool) (do yield if _x of Int then (_x of Int) else false)" ]
+            "(f 5; f \"no\")"
+        assertEqual "proven subfederation on open Nat -> Int" "true"
+          =<< evalStdText
+            [ "g := (_x : Nat -> Bool) (do yield _x of Int)" ]
+            "g 5"
+    , testCase "not_body, and_body, or_body short-circuiting, heterogeneous refinement, and precedence" $ do
+        assertEqual "boolean truth tables and not" "(false ; true ; true ; false ; true ; false ; true)"
+          =<< evalStdText [] "(not true; not false; not (5 of Str); true and false; true and true; false or false; false or true)"
+        assertEqual "concrete short-circuiting skips failing RHS" "(false ; true)"
+          =<< evalStdText [] "(false and (1 + \"bad\"); true or (1 + \"bad\"))"
+        stdScope <- loadStandardLibraryScope
+        case runProgramIn stdScope "yield true and (1 + \"bad\")" of
+          Left _ -> pure ()
+          Right val -> assertFailure ("expected true and (1 + \"bad\") to fail, got: " <> show (canonicalValueText val))
+        case runProgramIn stdScope "yield false or (1 + \"bad\")" of
+          Left _ -> pure ()
+          Right val -> assertFailure ("expected false or (1 + \"bad\") to fail, got: " <> show (canonicalValueText val))
+        -- Guarded heterogeneous refinement: (x of Int) and (x > 10), (x of Str) or (x > 10).
+        assertEqual "guarded heterogeneous (x of Int) and (x > 10)" "(true ; false ; false)"
+          =<< evalStdText
+            [ "bigInt := (_x : Any -> Bool) (do yield (_x of Int) and (_x > 10))" ]
+            "(bigInt 20; bigInt 5; bigInt \"hi\")"
+        assertEqual "guarded heterogeneous (x of Str) or (x > 10)" "(true ; true ; false)"
+          =<< evalStdText
+            [ "strOrBig := ((_x : (Int | Str)) -> Bool) (do yield (_x of Str) or (_x > 10))" ]
+            "(strOrBig \"hi\"; strOrBig 20; strOrBig 5)"
+        -- Cross-variable (x > 10) or (y < 10) inside if.
+        assertEqual "cross-variable (x > 10) or (y < 10) refines else arm" "11"
+          =<< evalStdText
+            [ "f := ({_x : Int; _y : Int} -> Nat) (do yield if (_x > 10) or (_y < 10) then 0 else (_y - _x) + 1)" ]
+            "f (0; 10)"
+        -- Precedence: or < and < of < not.
+        assertEqual "precedence or < and < of < not" "(true ; true ; true ; true)"
+          =<< evalStdText []
+            "(true or false and false; not false and true; false or true and (5 of Nat); not (5 of Str) and (from 0 to 5 of ValuedRange))"
+        -- Inline binding propagation through or.
+        assertEqual "inline binding propagates through or into if then arm" "9"
+          =<< evalStdText [] "if false or 9 >= (next := 9) then next else 0"
+        -- Dead arm rejects non-Bool `1 and false` lazily; selected arm fails.
+        assertEqual "if true skips failing (1 and false) else arm" "7"
+          =<< evalStdText [] "if true then 7 else (1 and false)"
+        case runProgramIn stdScope "yield if false then 7 else (1 and false)" of
+          Left _ -> pure ()
+          Right val -> assertFailure ("expected selected (1 and false) arm to fail, got: " <> show (canonicalValueText val))
+    , testCase "real libs/std.datra end-to-end smoke across every stdlib hook" $ do
+        assertEqual "Std qualified and unqualified hooks agree" "(11 ; from 2 to 5 ; range 2 down ; 5 ; 3 ; true)"
+          =<< evalStdText []
+            "(Std.(if false then (1 + \"bad\") else 11); Std.(from (1 + 1) to 5); Std.(range 2 down); fun 5; len (\"a\"; \"b\"; \"c\"); Just 5 of Maybe Nat)"
+        assertEqual "Std coalized Str and InhabitedStr" "(true ; false ; \"cd\")"
+          =<< evalStdText
+            [ "xs := ([\"ab\"; \"cd\"] ~> List Str)" ]
+            "(\"abc\" of InhabitedStr; \"\" of InhabitedStr; xs@1)"
+    ]
+  where
+    req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+    evalStdVal extraDecls exprSrc = do
+      stdScope <- loadStandardLibraryScope
+      val <- req ("eval " <> exprSrc) $
+        if null extraDecls
+          then runExpressionIn stdScope exprSrc
+          else runProgramIn stdScope (unlines (extraDecls <> ["yield " <> exprSrc]))
+      pure val
+    evalStdText extraDecls exprSrc = do
+      stdScope <- loadStandardLibraryScope
+      scope <- req "load stdScope" stdScope
+      val <- evalStdVal extraDecls exprSrc
+      pure (renderInterpretedValueInScope scope val)

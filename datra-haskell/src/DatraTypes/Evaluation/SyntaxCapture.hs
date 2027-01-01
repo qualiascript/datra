@@ -5,6 +5,9 @@ module Evaluation.SyntaxCapture
   , captureSyntaxExpression
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
+  , syntaxCaptureCategory
+  , syntaxListElement
   ) where
 
 import Data.List.NonEmpty qualified as NonEmpty
@@ -12,16 +15,14 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( Expression
       ( AtlasMap
-      , DeclarationExpression
+      , CoalizedMap
       , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
-      , OptionalType
       )
-  , unmodifiedDeclaration
   )
 import DatraLanguage.AST.Surface
-  ( isTerminatedSequence
+  ( isBlockOnlySequence
   , openTerminatedSequence
   , unresolvedSequenceItems
   )
@@ -49,7 +50,7 @@ prepareSyntaxCapture
   -> Expression
   -> SyntaxCaptureDecision
 prepareSyntaxCapture target captured
-  | isTerminatedSequence captured
+  | isBlockOnlySequence captured
   , not (isBlockCaptureTarget target) = SyntaxCaptureNotApplicable
   | otherwise = case maybeUnderlying normalized of
       Just present -> case prepareSyntaxCapture present captured of
@@ -110,15 +111,8 @@ captureSyntaxCategory category captured = case category of
       Nothing -> case unresolvedSequenceItems captured of
         Just items -> AtlasMap (NonEmpty.toList items)
         Nothing -> AtlasMap [captured]
-  DependentArgumentAST -> dependentArgument captured
   IdentifierExpressionAST -> identifierExpression captured
   where
-    dependentArgument value = case value of
-      IdentifierReference {} -> Just value
-      DeclarationExpression declaration
-        | Just _ <- unmodifiedDeclaration declaration -> Just value
-      OptionalType inner -> OptionalType <$> dependentArgument inner
-      _ -> Nothing
     identifierExpression value = case value of
       IdentifierReference {} -> Just value
       IdentifierExpression {} -> Just value
@@ -135,8 +129,22 @@ isDeclarationExpressionTarget target =
 -- | Test whether a capture target (after stripping outer identifier and
 -- optional wrappers) is @Datra.Block@.
 isBlockCaptureTarget :: InterpretedValue -> Bool
-isBlockCaptureTarget target =
-  syntaxCategory (unwrapSyntaxCaptureTarget target) == Just BlockAST
+isBlockCaptureTarget target = case syntaxCaptureCategory target of
+  Just BlockAST -> True
+  _ -> False
+
+-- | Test whether a capture target carries unevaluated lazy syntax
+-- (@Datra.Expr@, @Datra.Block@, or a syntax list such as @List Datra.Expr@).
+isLazySyntaxCaptureTarget :: InterpretedValue -> Bool
+isLazySyntaxCaptureTarget target = case syntaxCaptureCategory target of
+  Just ExpressionAST -> True
+  Just BlockAST -> True
+  _ -> maybe False isLazySyntaxCaptureTarget (syntaxListElement target)
+
+-- | Project the underlying 'SyntaxCategory' of a capture target (after
+-- stripping outer identifier and optional wrappers), if any.
+syntaxCaptureCategory :: InterpretedValue -> Maybe SyntaxCategory
+syntaxCaptureCategory = syntaxCategory . unwrapSyntaxCaptureTarget
 
 unwrapSyntaxCaptureTarget :: InterpretedValue -> InterpretedValue
 unwrapSyntaxCaptureTarget target =
@@ -151,6 +159,7 @@ captureSyntaxList
   -> Expression
   -> Maybe Expression
 captureSyntaxList element captured = case captured of
+  CoalizedMap members -> CoalizedMap <$> traverse captureMember members
   AtlasMap members -> AtlasMap <$> traverse captureMember members
   MapConcatenation left right ->
     MapConcatenation

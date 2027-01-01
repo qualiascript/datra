@@ -2,6 +2,7 @@
 module Evaluation.Function
   ( applyFunction
   , createFunctionWithEvaluatedTypes
+  , createPrimitiveFunctionWithEvaluatedTypes
   , seedCallableValue
   , evaluateFunctionType
   , PreparedFunctionSignature
@@ -27,6 +28,7 @@ import DatraTypes.Evaluation
   , evalExpression
   , freshEvalIdentity
   , liftEitherEval
+  , throwEval
   , withActiveGenericsM
   , withEvalIdentity
   , withEvalScope
@@ -55,11 +57,11 @@ import Evaluation.Expression.Block
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
 import Evaluation.Scope
-  ( bindParameterSlot
-  , enterScopeWithDeclarationsM
+  ( enterScopeWithDeclarationsM
   , enterScopeWithReceiverM
   , extendAllocatedDeclarations
   , extendDependentDeclarations
+  , extendParameterBindings
   , handoffScopeValue
   , reserveDeclarationOccurrences
   , scopeProtectedValues
@@ -67,7 +69,6 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.Lookup (SelectMember)
-import Evaluation.Scope.Protection (protectWithOriginsOf, runProtected2, valueIsScopeProtected)
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
@@ -107,21 +108,131 @@ prepareFunctionSignature domain codomain = do
       pure ((binder, bound), extendDependentDeclarations
         [genericWitnessDeclaration binder bound] scope)
 
+prepareSimpleArgument
+  :: ArgumentSchema
+  -> InterpretedValue
+  -> Either CallPreparationFailure PreparedFunctionArgument
+prepareSimpleArgument schema argument = first toCallPreparationFailure $ do
+  (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
+  pure (PreparedFunctionArgument argument prepared bindings)
+
 evaluateFunctionType
   :: ScopeActivation
   -> Expression
   -> PreparedFunctionSignature
-  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> Maybe FunctionSignatureAttachment
   -> Either InterpretingError InterpretedValue
-evaluateFunctionType protection written signature attachBlock = do
+evaluateFunctionType protection written signature attach = do
   let schema = signatureParameterSchema signature
   input <- parameterDomain schema
   output <- signatureStaticCodomain signature
-  let prepare argument = first toCallPreparationFailure $ do
-        (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
-        pure (PreparedFunctionArgument argument prepared bindings)
-  runProtected2 protection input output $ \actualInput actualOutput ->
-    pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
+  withProtected2 protection input output $ \actualInput actualOutput ->
+    pure (makeFunctionSignatureValue actualInput actualOutput (prepareSimpleArgument schema) written attach)
+
+buildFunctionArgumentPreparer
+  :: PreparedFunctionSignature
+  -> EvalM
+      (Map GenericBinderIndex InterpretedValue
+       -> InterpretedValue
+       -> Either CallPreparationFailure PreparedFunctionArgument)
+buildFunctionArgumentPreparer signature = do
+  let schema = signatureParameterSchema signature
+      generics = signatureGenericBinders signature
+      ordinarySlots = signatureOrdinarySlots signature
+      inferredGenericPositions = argumentSchemaInferredGenericPositions schema
+  inferArg <- captureEval (\(binder, target, evidence, prior) ->
+    inferGenericArgument generics binder target evidence prior)
+  validateArgs <- captureEval (\(trusted, selectedBindings) ->
+    () <$ walkDomainTelescope (ValidateDomainOnly trusted) generics ordinarySlots selectedBindings)
+  pure $ \trusted argument -> first toCallPreparationFailure $ do
+    (prepared, selectedBindings) <-
+      overloadArgumentSchemaCompleteWithTrustedGenerics
+        (\b t e p -> inferArg (b, t, e, p))
+        trusted schema argument
+    validateArgs (Set.union (Map.keysSet trusted) inferredGenericPositions, selectedBindings)
+    supplied <- argumentSchemaValidationArgument schema argument prepared
+    pure (PreparedFunctionArgument supplied prepared selectedBindings)
+
+-- | Shared call-time domain telescope protection and dynamic-codomain scope
+-- construction for both block-bodied and primitive generic functions.
+prepareInvocationDomainM
+  :: Scope
+  -> Scope
+  -> [GenericBinder NamedSlotBinding]
+  -> Map ParameterSlotIndex CompiledOrdinarySlot
+  -> ScopeActivation
+  -> PreparedFunctionArgument
+  -> EvalM
+      ( Scope
+      , [(DeclarationOccurrence, GenericBinder NamedSlotBinding)]
+      , MatchedArgumentBindings
+      , Scope
+      )
+prepareInvocationDomainM captured bodySeedBase generics ordinarySlots
+    callerActivation preparedCall = do
+  let callCaptured = withDetachedActivation callerActivation captured
+  bodySeed <- enterFunctionBlockSeedM callerActivation bodySeedBase
+  let (afterGenerics, allocatedGenerics) = reserveDeclarationOccurrences generics bodySeed
+      genericOccurrences = Map.fromList
+        [(genericBinderPosition binder, occ) | (occ, binder) <- allocatedGenerics]
+  protectedDomain <- withEvalScope callCaptured $
+    walkDomainTelescope (ValidateAndProtectDomain bodySeed genericOccurrences)
+      generics ordinarySlots (functionPreparedBindings preparedCall)
+  let codomainScope =
+        [ genericWitnessDeclaration binder value
+        | binder <- generics
+        , isGenericProductBinder binder
+        , Just value <- [Map.lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
+        , not (valueIsScopeProtected value)
+        ]
+  codomainEvaluationScope <- enterScopeWithDeclarationsM codomainScope callCaptured
+  pure (afterGenerics, allocatedGenerics, protectedDomain, codomainEvaluationScope)
+
+specifyDynamicCodomainM
+  :: Scope
+  -> Expression
+  -> InterpretedValue
+  -> EvalM EvaluatedFunctionInvocation
+specifyDynamicCodomainM codomainEvaluationScope writtenCodomain value = do
+  dynamicOutput <- withEvalScope codomainEvaluationScope (evalExpression writtenCodomain)
+  let handedOutput = handoffScopeValue codomainEvaluationScope dynamicOutput
+  specified <- liftEitherEval (contextuallySpecify value handedOutput)
+  pure (EvaluatedFunctionInvocation specified (Just handedOutput))
+
+createPrimitiveFunctionWithEvaluatedTypes
+  :: Expression
+  -> PreparedFunctionSignature
+  -> InterpretedValue
+  -> EvalM InterpretedValue
+createPrimitiveFunctionWithEvaluatedTypes writtenCodomain signature bodyValue = do
+  captured <- askScope
+  (bodyId, bodyInvoke, bodyInverse) <- maybe
+    (throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+    pure
+    (primitiveFunctionBodyParts bodyValue)
+  let schema = signatureParameterSchema signature
+      generics = signatureGenericBinders signature
+      ordinarySlots = signatureOrdinarySlots signature
+  input <- liftEitherEval (parameterDomain schema)
+  output <- liftEitherEval (signatureStaticCodomain signature)
+  let protected = protectWithOriginsOf (scopeProtectedValues captured <> [input, output])
+  if null generics
+    then
+      pure (protected
+        (makeCallableFunctionValue input output (Just (prepareSimpleArgument schema))
+          bodyId [] bodyInvoke EnforceStaticCodomain Nothing bodyInverse))
+    else do
+      prepareWith <- buildFunctionArgumentPreparer signature
+      invoke <- captureEval (\(callId, callerActivation, preparedCall) ->
+        withEvalIdentity callId $ do
+          (_, _, _, codomainEvaluationScope) <- prepareInvocationDomainM
+            captured captured generics ordinarySlots callerActivation preparedCall
+          invocation <- liftEitherEval (bodyInvoke callId callerActivation preparedCall)
+          specifyDynamicCodomainM codomainEvaluationScope writtenCodomain
+            (functionInvocationValue invocation))
+      pure (protected
+        (makeCallableFunctionValue input output (Just (prepareWith Map.empty))
+          bodyId [] (\i a p -> invoke (i, a, p)) InvokerValidatesCodomain Nothing bodyInverse))
 
 createFunctionWithEvaluatedTypes
   :: SelectMember
@@ -144,7 +255,6 @@ createFunctionWithEvaluatedTypes select declarationSelf
       schema = signatureParameterSchema signature
       ordinarySlots = signatureOrdinarySlots signature
       generics = signatureGenericBinders signature
-      inferredGenericPositions = argumentSchemaInferredGenericPositions schema
       parameters = parameterBindings schema
       (writtenDomain, writtenCodomain) = annotatedSignature
   liftEitherEval $ checkDistinctPairs
@@ -155,19 +265,8 @@ createFunctionWithEvaluatedTypes select declarationSelf
     parameters
   input <- liftEitherEval (parameterDomain schema)
   output <- liftEitherEval (signatureStaticCodomain signature)
-  inferArg <- captureEval (\(binder, target, evidence, prior) ->
-    inferGenericArgument generics binder target evidence prior)
-  validateArgs <- captureEval (\(trusted, selectedBindings) ->
-    () <$ walkDomainTelescope (ValidateDomainOnly trusted) generics ordinarySlots selectedBindings)
-  let prepareWith trusted argument = first toCallPreparationFailure $ do
-        (prepared, selectedBindings) <-
-          overloadArgumentSchemaCompleteWithTrustedGenerics
-            (\b t e p -> inferArg (b, t, e, p))
-            trusted schema argument
-        validateArgs (Set.union (Map.keysSet trusted) inferredGenericPositions, selectedBindings)
-        supplied <- argumentSchemaValidationArgument schema argument prepared
-        pure (PreparedFunctionArgument supplied prepared selectedBindings)
-      evaluateBodyWithM = evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
+  prepareWith <- buildFunctionArgumentPreparer signature
+  let evaluateBodyWithM = evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
       evaluateBodyM = evaluateBodyWithM result
   evaluateBody <- captureEval (\(callId, act, call) ->
     withEvalIdentity callId (evaluateBodyM act call))
@@ -215,26 +314,13 @@ evaluateFunctionBodyM
   -> EvalM (Scope, InterpretedValue, Scope)
 evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
     bodyResult callerActivation preparedCall = do
-  let argument = functionPreparedArgument preparedCall
-      selectedBindings = functionPreparedBindings preparedCall
-      callCaptured = withDetachedActivation callerActivation captured
-  bodySeed <- enterFunctionBlockSeedM callerActivation bodyResultScope
-  let (afterGenerics, allocatedGenerics) = reserveDeclarationOccurrences generics bodySeed
-      genericOccurrences = Map.fromList
-        [(genericBinderPosition binder, occ) | (occ, binder) <- allocatedGenerics]
-  protectedDomain <- withEvalScope callCaptured $
-    walkDomainTelescope (ValidateAndProtectDomain bodySeed genericOccurrences)
-      generics ordinarySlots selectedBindings
-  let codomainScope =
-        [ genericWitnessDeclaration binder value
-        | binder <- generics
-        , isGenericProductBinder binder
-        , Just value <- [Map.lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
-        , not (valueIsScopeProtected value) ]
-      bodyArgument = protectWithOriginsOf
+  (afterGenerics, allocatedGenerics, protectedDomain, codomainEvaluationScope) <-
+    prepareInvocationDomainM captured bodyResultScope generics ordinarySlots
+      callerActivation preparedCall
+  let bodyArgument = protectWithOriginsOf
         (Map.elems (matchedGenericBindings protectedDomain)
           <> matchedSlotValues protectedDomain)
-        argument
+        (functionPreparedArgument preparedCall)
       withIt = extendConstantContextualScope ContextualIt bodyArgument afterGenerics
       allocatedGenericBindings =
         [ (occ, genericWitnessDeclaration binder value)
@@ -242,14 +328,11 @@ evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
         , Just value <- [Map.lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
         ]
       (withGenerics, _) = extendAllocatedDeclarations allocatedGenericBindings withIt
-      bodyBase = extendDependentDeclarations
-        [bindParameterSlot name value | (name, value) <- matchedNamedBindings protectedDomain]
-        withGenerics
+      bodyBase = extendParameterBindings (matchedNamedBindings protectedDomain) withGenerics
   bodyScope <- withFreshResolution $
     installResolvedBlock AdmittedBlockFrame resolved bodyBase
   value <- withFreshResolution $
     withEvalScope bodyScope (evalExpression bodyResult)
-  codomainEvaluationScope <- enterScopeWithDeclarationsM codomainScope callCaptured
   pure (bodyScope, value, codomainEvaluationScope)
 
 invokeEvaluatedFunctionM
@@ -260,11 +343,7 @@ invokeEvaluatedFunctionM
   -> EvalM EvaluatedFunctionInvocation
 invokeEvaluatedFunctionM evaluateBodyM writtenCodomain callerActivation preparedCall = do
   (bodyScope, escaped, codomainEvaluationScope) <- evaluateBodyM callerActivation preparedCall
-  let handed = handoffScopeValue bodyScope escaped
-  dynamicOutput <- withEvalScope codomainEvaluationScope (evalExpression writtenCodomain)
-  let handedOutput = handoffScopeValue codomainEvaluationScope dynamicOutput
-  specified <- liftEitherEval (contextuallySpecify handed handedOutput)
-  pure (EvaluatedFunctionInvocation specified (Just handedOutput))
+  specifyDynamicCodomainM codomainEvaluationScope writtenCodomain (handoffScopeValue bodyScope escaped)
 
 -- | Lazy closure collection: constructing a function does not force an eager
 -- AST walk or capture-schema demand until equality inspects the function's
@@ -335,11 +414,12 @@ attachBodyToSignature
   -> Maybe (Either InterpretingError (InterpretedValue, Maybe InterpretedValue))
 attachBodyToSignature callable input = do
   sig <- interpretedFunction callable
-  case functionSignatureAttach sig of
-    Just attach
-      | Just block <- interpretedExpressionBlock input ->
-          Just ((, Just callable) <$> attach block)
-    _ -> Right . (, Just callable) <$> attachPrimitiveBodyToSignature sig input
+  attach <- functionSignatureAttach sig
+  case interpretedExpressionBlock input of
+    Just block -> Just ((, Just callable) <$> signatureAttachBlock attach block)
+    Nothing -> case interpretedFunctionBodyValue input of
+      Just _ -> Just ((, Just callable) <$> signatureAttachPrimitive attach input)
+      Nothing -> Nothing
 
 applyFunction
   :: EvaluationIdentity
@@ -351,21 +431,32 @@ applyFunction
 applyFunction identity activation callable input =
   case attachBodyToSignature callable input of
     Just attached -> attached
-    Nothing -> case selectFunctionCandidate preparations of
-      Right (function, preparedCall)
-        | Just invoke <- functionInvoker function -> do
-          invocation <- invoke identity activation preparedCall
-          let value = functionInvocationValue invocation
-          if functionValidatesResult function
-            then do
-              checked <- contextuallySpecify value (functionCodomain function)
-              pure (checked, Just (functionCodomain function))
-            else pure (value, functionInvocationContract invocation)
-      Right _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      Left failure -> Left failure
+    Nothing -> case interpretedInhabitant callable of
+      Just (bound, fnTerm) ->
+        case selectFunctionCandidate (preparationsFor bound) of
+          Right (function, _) ->
+            let codomain = functionCodomain function
+            in Right
+              ( makeInhabitantValue codomain
+                  (SymbolicApplication fnTerm (symbolicTermOf input))
+              , Just codomain
+              )
+          Left failure -> Left failure
+      Nothing -> case selectFunctionCandidate (preparationsFor callable) of
+        Right (function, preparedCall)
+          | Just invoke <- functionInvoker function -> do
+            invocation <- invoke identity activation preparedCall
+            let value = functionInvocationValue invocation
+            if functionValidatesResult function
+              then do
+                checked <- contextuallySpecify value (functionCodomain function)
+                pure (checked, Just (functionCodomain function))
+              else pure (value, functionInvocationContract invocation)
+        Right _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        Left failure -> Left failure
   where
-    preparations = [(function, prepare function)
-      | function <- functionAlternatives callable]
+    preparationsFor target = [(function, prepare function)
+      | function <- functionAlternatives target]
     prepare function =
       case attempt input of
         Right prepared -> Right prepared

@@ -65,9 +65,11 @@ module DatraTypes
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
+  , functionPrimitiveBodyKind
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
+  , FunctionSignatureAttachment (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
   , NativeDeclarationHook (..)
@@ -75,7 +77,7 @@ module DatraTypes
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , attachPrimitiveBodyToSignature
+  , primitiveFunctionBodyParts
   , withFunctionSyntax
   , interpretedFunctionBodyValue
   , ExpressionBlock
@@ -110,6 +112,13 @@ module DatraTypes
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
+  , CapturedSyntaxExpression
+  , capturedSyntaxOrigin
+  , capturedSyntaxExpression
+  , makeSyntaxExpressionValue
+  , interpretedSyntaxExpression
+  , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentity
   , declarationModifierFunctionBody
   , parseNaturalFunctionBody
   , RangeDirectionTokens (..)
@@ -132,12 +141,16 @@ module DatraTypes
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , coalizeValue
+  , coalizedUnderlyingValue
   , coalizeMapMemberAt
   , syntaxCategoryTypeValue
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
+  , syntaxCaptureCategory
+  , syntaxListElement
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -172,8 +185,6 @@ module DatraTypes
   , currentScopeLabel
   , activationContains
   , occurrenceScopeLabel
-  , ScopeProtection
-  , scopeProtectionOccurrences
   , Decision (..)
   , decideAny
   , decisionProved
@@ -190,6 +201,7 @@ module DatraTypes
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
   , negateSymbolicTerm
@@ -202,10 +214,21 @@ module DatraTypes
   , narrowFederation
   , excludeFederation
   , coverFederations
-  , interpretedScopeProtection
-  , protectInterpretedValue
+  , ProtectedOutcome (..)
+  , dischargeProtectedResult
   , protectWithOccurrence
-  , withoutScopeProtection
+  , protectWithOriginsOf
+  , valueIsScopeProtected
+  , valueAccessibleIn
+  , handoffProtectedValue
+  , withProtectedContainer
+  , withProtected
+  , withProtected1
+  , withProtected2
+  , withCheckedProtected
+  , withCheckedProtected1
+  , withCheckedProtected2
+  , verifyProtected
   , ValueSemantics (..)
   , InterpretedValueKind (..)
   , InterpretedMap
@@ -235,7 +258,18 @@ module DatraTypes
   , DeclarationCanonicalEvidence
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
-  , DeclarationNameEvidence (..)
+  , PreparedBranchCache
+  , makePreparedBranchCache
+  , preparedBranchCacheValue
+  , DeclarationNameEvidence
+  , makeDeclarationNameEvidence
+  , withDeclarationDerivedEvidence
+  , declarationNameSelector
+  , declarationBranchCaches
+  , declarationPreparedBranches
+  , declarationBranchSlotTarget
+  , declarationCanonicalEvidence
+  , declarationMemoizedImplementation
   , clearDeclarationDerivedEvidence
   , DisjointnessDecision (..)
   , decideFederationDisjointness
@@ -494,8 +528,15 @@ module DatraTypes
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , PreparedDependentSlotCapture
+  , preparedCaptureSlot
+  , preparedCaptureRawValue
+  , preparedCaptureSlotValue
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
+  , prepareDependentSlotCapture
+  , prepareDependentSlotWitness
+  , prepareDependentSlotWitnessCaptures
   , prepareDependentSlotWitnesses
   , orderedArgumentSchema
   , unorderedArgumentSchema
@@ -598,12 +639,15 @@ import Evaluation.Construction
   , makeNatural
   , makeInteger
   )
-import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue)
+import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue, coalizedUnderlyingValue)
 import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
+  , syntaxCaptureCategory
+  , syntaxListElement
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   )
 import Evaluation.Boolean
   ( BooleanValueView (..)
@@ -774,8 +818,15 @@ import Evaluation.Overload
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , PreparedDependentSlotCapture
+  , preparedCaptureSlot
+  , preparedCaptureRawValue
+  , preparedCaptureSlotValue
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
+  , prepareDependentSlotCapture
+  , prepareDependentSlotWitness
+  , prepareDependentSlotWitnessCaptures
   , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
   , projectedArgumentSchema
@@ -916,6 +967,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , requireValueSubfederation
   )
+import Evaluation.Protection
 import Evaluation.Specification.Decision (Decision (..), decideAny, decisionNotRefuted, decisionProved, decisionRefuted)
 import Evaluation.Value
   ( SyntaxCategory (..)
@@ -961,9 +1013,11 @@ import Evaluation.Value
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
+  , functionPrimitiveBodyKind
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
+  , FunctionSignatureAttachment (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
   , EvaluatedFunctionInvocation (..)
@@ -971,7 +1025,7 @@ import Evaluation.Value
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , attachPrimitiveBodyToSignature
+  , primitiveFunctionBodyParts
   , withFunctionSyntax
   , interpretedFunctionBodyValue
   , makeExpressionBlockValue
@@ -1001,6 +1055,13 @@ import Evaluation.Value
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
+  , CapturedSyntaxExpression
+  , capturedSyntaxOrigin
+  , capturedSyntaxExpression
+  , makeSyntaxExpressionValue
+  , interpretedSyntaxExpression
+  , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentity
   , ExistentialPackageView
   , makeExistentialPackageView
   , dependentSumElementType
@@ -1049,7 +1110,18 @@ import Evaluation.Value
   , DeclarationCanonicalEvidence
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
-  , DeclarationNameEvidence (..)
+  , PreparedBranchCache
+  , makePreparedBranchCache
+  , preparedBranchCacheValue
+  , DeclarationNameEvidence
+  , makeDeclarationNameEvidence
+  , withDeclarationDerivedEvidence
+  , declarationNameSelector
+  , declarationBranchCaches
+  , declarationPreparedBranches
+  , declarationBranchSlotTarget
+  , declarationCanonicalEvidence
+  , declarationMemoizedImplementation
   , clearDeclarationDerivedEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
@@ -1074,8 +1146,6 @@ import Evaluation.Value
   , currentScopeLabel
   , activationContains
   , occurrenceScopeLabel
-  , ScopeProtection
-  , scopeProtectionOccurrences
   , neverValue
   , SymbolicTermF (..)
   , SymbolicTerm
@@ -1086,13 +1156,10 @@ import Evaluation.Value
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
   , negateSymbolicTerm
-  , interpretedScopeProtection
-  , protectInterpretedValue
-  , protectWithOccurrence
-  , withoutScopeProtection
   , interpretedSemantics
   , valuesProveEqual
   , decideValueEquality

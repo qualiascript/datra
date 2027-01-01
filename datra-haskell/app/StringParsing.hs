@@ -30,7 +30,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
-  ( StructuralDelimiter (CloseParenthesis, OpenParenthesis)
+  ( StructuralDelimiter (CloseBracket, CloseParenthesis, OpenBracket, OpenParenthesis)
   , commentCharacter
   , delimiterCharacter
   , escapeCharacter
@@ -38,6 +38,7 @@ import DatraLanguage.ConcreteSyntax
   , isSourceLineBreakCharacter
   , lineFeedEscapeCharacter
   , literalTemplateDelimiterCharacter
+  , semicolonCharacter
   , sourceLineFeedCharacter
   , sourceSpaceCharacter
   , stringQuoteCharacter
@@ -86,6 +87,7 @@ literalTemplateNullable part = case part of
   LiteralTemplateLiteral _ -> False
   LiteralTemplateCapture _ -> False
   LiteralTemplateSequence parts -> all literalTemplateNullable parts
+  LiteralTemplateCoalizedGroup members -> all literalTemplateNullable members
   LiteralTemplateEither left right ->
     literalTemplateNullable left || literalTemplateNullable right
   LiteralTemplateOptional _ -> True
@@ -201,6 +203,8 @@ literalTemplateEnd :: Ord error => Parser error Char
 literalTemplateEnd = choice
   [ char literalTemplateDelimiterCharacter
   , char (delimiterCharacter CloseParenthesis)
+  , char (delimiterCharacter CloseBracket)
+  , char semicolonCharacter
   ]
 
 literalTemplateComponent
@@ -239,12 +243,40 @@ literalTemplateAtom
   -> Parser error (LiteralTemplatePart Expression)
 literalTemplateAtom parsers = choice
   [ literalTemplateCapture parsers
+  , literalTemplateCoalizedGroup parsers
   , between
       (char (delimiterCharacter OpenParenthesis))
       (char (delimiterCharacter CloseParenthesis))
       (literalTemplateBody parsers)
   , literalTemplateLiteral parsers
   ]
+
+literalTemplateCoalizedGroup
+  :: Ord error
+  => LiteralTemplateParsers error
+  -> Parser error (LiteralTemplatePart Expression)
+literalTemplateCoalizedGroup parsers =
+  between
+    (char (delimiterCharacter OpenBracket))
+    (char (delimiterCharacter CloseBracket))
+    (do
+      first <- literalTemplateBody parsers
+      rest <- many (literalTemplateGroupSeparator parsers *> literalTemplateBody parsers)
+      pure (LiteralTemplateCoalizedGroup (first :| rest)))
+
+literalTemplateGroupSeparator
+  :: Ord error
+  => LiteralTemplateParsers error
+  -> Parser error ()
+literalTemplateGroupSeparator parsers = do
+  _ <- char semicolonCharacter
+  next <- lookAhead anySingle
+  when (next /= sourceSpaceCharacter)
+    (rejectLiteralTemplate parsers InvalidLiteralTemplateSpacing)
+  _ <- char sourceSpaceCharacter
+  afterSpace <- lookAhead anySingle
+  when (not (literalTemplatePartCanStart afterSpace))
+    (rejectLiteralTemplate parsers InvalidLiteralTemplateSpacing)
 
 literalTemplateCapture
   :: Ord error
@@ -275,7 +307,7 @@ literalTemplateLiteral parsers = do
 
 literalTemplateCharacter :: Ord error => Parser error Char
 literalTemplateCharacter =
-  escapedStringCharacter [literalTemplateDelimiterCharacter]
+  escapedStringCharacter literalTemplateEscapableCharacters
     <|> satisfy literalTemplateRawCharacter
 
 literalTemplateRawCharacter :: Char -> Bool
@@ -283,21 +315,27 @@ literalTemplateRawCharacter character =
   not (isSpace character)
     && character `notElem` literalTemplateStructuralCharacters
 
-literalTemplateStructuralCharacters :: [Char]
-literalTemplateStructuralCharacters =
-  [ interpolationCharacter
+literalTemplateEscapableCharacters :: [Char]
+literalTemplateEscapableCharacters =
+  [ literalTemplateDelimiterCharacter
   , delimiterCharacter OpenParenthesis
   , delimiterCharacter CloseParenthesis
+  , delimiterCharacter OpenBracket
+  , delimiterCharacter CloseBracket
+  , semicolonCharacter
   , AST.sourceOperatorCharacter AST.OptionalCharacterOperator
   , AST.sourceOperatorCharacter AST.EitherCharacterOperator
-  , literalTemplateDelimiterCharacter
-  , escapeCharacter
   ]
+
+literalTemplateStructuralCharacters :: [Char]
+literalTemplateStructuralCharacters =
+  interpolationCharacter : escapeCharacter : literalTemplateEscapableCharacters
 
 literalTemplatePartCanStart :: Char -> Bool
 literalTemplatePartCanStart character =
   character == interpolationCharacter
     || character == delimiterCharacter OpenParenthesis
+    || character == delimiterCharacter OpenBracket
     || literalTemplateRawCharacter character
     || character == escapeCharacter
 

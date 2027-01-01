@@ -12,7 +12,7 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (Located (..), SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
 import DatraTypes.Scope (Scope)
-import DatraTypes.Evaluation (SyntaxEvaluator)
+import DatraTypes.Evaluation (SyntaxEvaluator, prepareSyntaxScope)
 import SyntaxRewriting.Diagnostics (syntaxRejectionFailure)
 import SyntaxRewriting.Stack (runRewriteStack)
 import SyntaxRewriting.Types
@@ -45,8 +45,9 @@ runRewriteExpression
   -> Expression
   -> Either SyntaxRewriteFailure Expression
 runRewriteExpression evaluate sourceSpan environment value = do
-  (outcome, rejections) <- runRewriteStack evaluate sourceSpan environment value
+  let preparedEnv = prepareSyntaxScope evaluate environment
+  (outcome, rejections) <- runRewriteStack evaluate sourceSpan preparedEnv value
   case rejections of
     _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
-      Left (syntaxRejectionFailure environment rejections)
+      Left (syntaxRejectionFailure preparedEnv rejections)
     _ -> Right (outcomeExpression outcome)

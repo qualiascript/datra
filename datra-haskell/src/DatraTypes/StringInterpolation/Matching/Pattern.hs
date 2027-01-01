@@ -11,11 +11,14 @@ module StringInterpolation.Matching.Pattern
   , CompiledStep (..)
   , CompiledPattern (..)
   , compiledMatcherPattern
+  , MatcherLeadKey (..)
+  , matcherLeadKey
   , compileDeclarationBranchMatcher
   , compileLiteralMatcher
   , compileIdentifierApplicationMatcher
   , matcherProposesExtent
   , SyntaxUnit (..)
+  , unitLeadLexeme
   , matchesToken
   , isLayoutUnit
   ) where
@@ -27,9 +30,14 @@ import DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   )
+import DatraLanguage.AST.Operator
+  ( SourceCharacterOperator (IdentifierExpressionCharacterOperator)
+  , sourceOperatorCharacter
+  )
 import DatraLanguage.AST.Surface (SequenceSeparator (..))
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter
+  , commaCharacter
   , delimiterFromCharacter
   , semicolonCharacter
   , sourceLineFeedCharacter
@@ -52,7 +60,7 @@ data SyntaxLexeme
   = LexemeWord !String
   | LexemeSymbol !String
   | LexemeDelimiter !StructuralDelimiter
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 -- | Tokens produced by lexing a syntax-template literal fragment. By
 -- construction, a pattern token can never represent an opaque AST leaf.
@@ -74,8 +82,10 @@ tokenizePatternLiteral (character : rest)
       (PatBreak :) <$> tokenizePatternLiteral rest
   | Just delimiter <- delimiterFromCharacter character =
       (PatLexeme (LexemeDelimiter delimiter) :) <$> tokenizePatternLiteral rest
-  | character == semicolonCharacter =
-      (PatLexeme (LexemeSymbol [semicolonCharacter]) :) <$> tokenizePatternLiteral rest
+  | character == semicolonCharacter
+      || character == commaCharacter
+      || character == sourceOperatorCharacter IdentifierExpressionCharacterOperator =
+      (PatLexeme (LexemeSymbol [character]) :) <$> tokenizePatternLiteral rest
   | isIdentifierCharacter character =
       let (wordRest, remaining) = span isIdentifierCharacter rest
       in (PatLexeme (LexemeWord (character : wordRest)) :) <$> tokenizePatternLiteral remaining
@@ -92,15 +102,18 @@ data MatcherPart capture
 
 data CompiledStep capture
   = StepTokens !(NonEmpty PatternToken)
-  | StepNoSeparator
   | StepCapture !capture
 
 -- | Normalized matcher compiled once per branch: drops empty literals,
--- pre-merges adjacent literals with shared-space normalization, and separates
--- single-capture patterns ('WholePattern') so extent cannot be miscomputed.
+-- pre-merges adjacent literals with shared-space normalization, separates
+-- single-capture patterns ('WholePattern') so extent cannot be miscomputed,
+-- and separates simple identifier applications ('IdentifierApplicationPattern')
+-- so ordinary function calls stay inside horizontal application phrases rather
+-- than stealing lower-precedence infix operators.
 data CompiledPattern capture
   = InvalidPattern
   | WholePattern !capture
+  | IdentifierApplicationPattern !(NonEmpty PatternToken) !capture
   | StructuredPattern !(NonEmpty (CompiledStep capture))
 
 -- | Opaque compiled matcher produced once per declaration branch.
@@ -139,15 +152,31 @@ compileIdentifierApplicationMatcher
 compileIdentifierApplicationMatcher (SimpleIdentifierString name) capture =
   DeclarativeMatcher $ case tokenizePatternLiteral (nonEmptyStringToText name) of
     Just tokens | Just nonEmptyTokens <- NonEmpty.nonEmpty tokens ->
-      StructuredPattern
-        ( StepTokens nonEmptyTokens
-        :| [StepNoSeparator, StepCapture capture]
-        )
+      IdentifierApplicationPattern nonEmptyTokens capture
     _ -> InvalidPattern
+
+-- | Static leading-lexeme dispatch classification for O(log N) matcher indexing.
+data MatcherLeadKey
+  = MatcherUnmatchable
+  | MatcherLeadLexeme !SyntaxLexeme
+  | MatcherLeadWildcard
+  deriving (Eq, Ord, Show)
+
+matcherLeadKey :: DeclarativeMatcher capture -> MatcherLeadKey
+matcherLeadKey (DeclarativeMatcher pat) = case pat of
+  InvalidPattern -> MatcherUnmatchable
+  WholePattern _ -> MatcherLeadWildcard
+  IdentifierApplicationPattern tokens _ -> tokenLeadKey (NonEmpty.head tokens)
+  StructuredPattern (StepTokens tokens :| _) -> tokenLeadKey (NonEmpty.head tokens)
+  StructuredPattern (StepCapture _ :| _) -> MatcherLeadWildcard
+  where
+    tokenLeadKey (PatLexeme lexeme) = MatcherLeadLexeme lexeme
+    tokenLeadKey _ = MatcherLeadWildcard
 
 -- | Whether this matcher anchors concrete syntax (at least one literal token)
 -- and can therefore propose an operand extent in ordinary application position.
 matcherProposesExtent :: DeclarativeMatcher capture -> Bool
+matcherProposesExtent (DeclarativeMatcher IdentifierApplicationPattern {}) = True
 matcherProposesExtent (DeclarativeMatcher (StructuredPattern steps)) =
   any isTokensStep steps
   where
@@ -191,13 +220,19 @@ data SyntaxUnit
   | UnitOpaque
   deriving (Eq)
 
+-- | Project the leading 'SyntaxLexeme' of a 'SyntaxUnit', sharing the exact
+-- semicolon equivalence rule with 'matchesToken'.
+unitLeadLexeme :: SyntaxUnit -> Maybe SyntaxLexeme
+unitLeadLexeme (UnitLexeme lexeme) = Just lexeme
+unitLeadLexeme (UnitSeparator SemicolonSeparator) = Just (LexemeSymbol [semicolonCharacter])
+unitLeadLexeme _ = Nothing
+
 -- | Separator truth table:
 --   - 'PatSpace' matches 'UnitSpace' and 'LineSeparator', NEVER 'SemicolonSeparator'.
 --   - 'PatBreak' matches only 'LineSeparator'.
 --   - 'PatLexeme (LexemeSymbol ";")' matches 'SemicolonSeparator' (and literal ";").
 matchesToken :: PatternToken -> SyntaxUnit -> Bool
-matchesToken (PatLexeme expected) (UnitLexeme actual) = expected == actual
-matchesToken (PatLexeme (LexemeSymbol ";")) (UnitSeparator SemicolonSeparator) = True
+matchesToken (PatLexeme expected) unit = unitLeadLexeme unit == Just expected
 matchesToken PatSpace UnitSpace = True
 matchesToken PatSpace (UnitSeparator LineSeparator) = True
 matchesToken PatBreak (UnitSeparator LineSeparator) = True

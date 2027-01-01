@@ -15,7 +15,11 @@ import DatraTypes.Evaluation
   , isUnseededEval
   , liftEitherEval
   )
-import DatraTypes.Scope (ScopedDependentDeclaration, scopedDeclarationOccurrence)
+import DatraTypes.Scope
+  ( ScopedDependentDeclaration
+  , scopedDeclarationEvidence
+  , scopedDeclarationOccurrence
+  )
 import Evaluation.Declaration
   ( captureDeclarationSchema
   , evaluateCanonicalWitnessPayload
@@ -32,7 +36,7 @@ buildDeclarationCanonicalEvidence
   -> EvalM DeclarationCanonicalEvidence
 buildDeclarationCanonicalEvidence scoped nameEvidence = do
   evalDef <- captureEval (\(scope, expr) -> evaluateDeclarationDefinitionActive scoped scope expr)
-  evalWitness <- captureEval (evaluateCanonicalWitnessPayload scoped (Just nameEvidence))
+  evalWitness <- captureEval (evaluateCanonicalWitnessPayload scoped)
   liftEitherEval (prepareDeclarationCanonicalEvidence (\s e -> evalDef (s, e)) evalWitness scoped nameEvidence)
 
 -- | Attach a lazy canonical-value injectivity proof thunk to admitted name
@@ -47,11 +51,10 @@ attachDeclarationCanonicalEvidence scoped nameEvidence
 
 requireDeclarationCanonicalEvidence
   :: ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> EvalM DeclarationCanonicalEvidence
-requireDeclarationCanonicalEvidence scoped admitted = do
+requireDeclarationCanonicalEvidence scoped = do
   unseeded <- isUnseededEval
-  case admitted >>= declarationCanonicalEvidence of
+  case scopedDeclarationEvidence scoped >>= declarationCanonicalEvidence of
     Just evidenceEither | unseeded -> liftEitherEval evidenceEither
     _ -> do
       evalSchema <- captureDeclarationSchema scoped
@@ -65,16 +68,15 @@ requireDeclarationCanonicalEvidence scoped admitted = do
 -- the body.
 attachCanonicalWitness
   :: ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> DeclarationSourceWitness
   -> InterpretedValue
   -> EvalM InterpretedValue
-attachCanonicalWitness scoped admitted witness payload
+attachCanonicalWitness scoped witness payload
   | not (declarationIsCanonicalValue scoped) = pure payload
   | otherwise = do
       case (scopedIdentifierBranches scoped, sourceWitnessBranch witness, sourceWitnessValues witness) of
         ([_], LiteralDeclarationBranch _, []) -> pure ()
-        _ -> () <$ requireDeclarationCanonicalEvidence scoped admitted
+        _ -> () <$ requireDeclarationCanonicalEvidence scoped
       let canonicalWitness = DeclarationCanonicalWitness
             (scopedDeclarationOccurrence scoped)
             witness

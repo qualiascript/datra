@@ -6,6 +6,7 @@
 -- the operand's members. This module is 100% string-agnostic.
 module Evaluation.Coalization
   ( coalizeValue
+  , coalizedUnderlyingValue
   , coalizeMapMemberAt
   , federationIsCoalized
   , federationIsCoalition
@@ -50,6 +51,11 @@ coalizeValue value = case exactValueForm value of
             semantics
     preserveViews =
       maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
+
+coalizedUnderlyingValue :: InterpretedValue -> Maybe InterpretedValue
+coalizedUnderlyingValue value = case valueSourceForm value of
+  CoalizationForm inner -> Just inner
+  _ -> Nothing
 
 -- | Materialize the boundary previously inferred by canonical rendering: a
 -- map-valued member whose page reaches the surrounding page must be coalized

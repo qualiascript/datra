@@ -19,6 +19,7 @@ module DatraLanguage.SlotIndex
   , SlotMap, emptySlotMap, nullSlotMap, lookupSlotMap, findWithDefaultSlotMap
   , insertSlotMap, insertWithSlotMap, alterSlotMap, deleteSlotMap
   , keysSlotMap, elemsSlotMap, toListSlotMap, mapSlotMap, foldlWithKeySlotMap
+  , PriorityKeyIndex, emptyPriorityKeyIndex, buildPriorityKeyIndex, queryPriorityKeyIndex
   ) where
 
 import Data.Bits (xor)
@@ -29,7 +30,10 @@ import Data.IntSet qualified as IntSet
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
+import Data.Set qualified as Set
 import Data.Traversable (mapAccumL)
 import Numeric.Natural (Natural)
 
@@ -290,3 +294,61 @@ mapSlotMap f (SlotMap m) = SlotMap (IntMap.map f m)
 foldlWithKeySlotMap :: (acc -> SlotIndex tag -> a -> acc) -> acc -> SlotMap tag a -> acc
 foldlWithKeySlotMap f z (SlotMap m) =
   IntMap.foldlWithKey' (\acc k v -> f acc (SlotIndex k) v) z m
+
+data PriorityKeyTag
+
+-- | Opaque priority-preserving dispatch index combining O(log N) exact-key
+-- buckets with an ordered fallback list, merging matching entries in exact
+-- insertion order without duplicates.
+data PriorityKeyIndex key fallback val = PriorityKeyIndex
+  { priorityIndexExact :: !(Map key [(SlotIndex PriorityKeyTag, val)])
+  , priorityIndexFallback :: ![(SlotIndex PriorityKeyTag, fallback, val)]
+  }
+
+emptyPriorityKeyIndex :: PriorityKeyIndex key fallback val
+emptyPriorityKeyIndex = PriorityKeyIndex Map.empty []
+
+buildPriorityKeyIndex
+  :: Ord key
+  => (a -> ([key], Maybe fallback, val))
+  -> [a]
+  -> PriorityKeyIndex key fallback val
+buildPriorityKeyIndex classify items =
+  let (exactRev, fallRev) = foldl' step (Map.empty, []) (indexedSlots items)
+  in PriorityKeyIndex
+       { priorityIndexExact = Map.map reverse exactRev
+       , priorityIndexFallback = reverse fallRev
+       }
+  where
+    step (exactMap, fallList) (slot, item) =
+      let (keys, mFallback, val) = classify item
+          nextExact = Set.foldl'
+            (\m k -> Map.insertWith (<>) k [(slot, val)] m)
+            exactMap
+            (Set.fromList keys)
+          nextFall = case mFallback of
+            Nothing -> fallList
+            Just fb -> (slot, fb, val) : fallList
+      in (nextExact, nextFall)
+
+queryPriorityKeyIndex
+  :: Ord key
+  => Maybe key
+  -> (fallback -> Bool)
+  -> PriorityKeyIndex key fallback val
+  -> [val]
+queryPriorityKeyIndex mKey acceptsFallback index =
+  mergeBySlot exactHits fallbackHits
+  where
+    exactHits = maybe [] (\k -> Map.findWithDefault [] k (priorityIndexExact index)) mKey
+    fallbackHits =
+      [ (slot, val)
+      | (slot, fb, val) <- priorityIndexFallback index
+      , acceptsFallback fb
+      ]
+    mergeBySlot [] ys = map snd ys
+    mergeBySlot xs [] = map snd xs
+    mergeBySlot xs@((i, v1) : xs') ys@((j, v2) : ys') = case compare i j of
+      LT -> v1 : mergeBySlot xs' ys
+      GT -> v2 : mergeBySlot xs ys'
+      EQ -> v1 : mergeBySlot xs' ys'

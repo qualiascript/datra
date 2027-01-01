@@ -18,7 +18,7 @@ module DatraLanguage.AST.Internal
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , BranchCapture (..)
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , LiteralTemplatePart (..)
   , SequenceSeparator (..)
   , ReverseOperator (..)
@@ -27,6 +27,7 @@ module DatraLanguage.AST.Internal
   , Expression (..)
   ) where
 
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.Identifier (SimpleIdentifierString (..))
 import DatraLanguage.SlotIndex (SlotIndex)
@@ -99,25 +100,29 @@ data DeclarationBranchProvider expression
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
 -- | Scoping witness carried on each capture of a 'DeclarationBranchApplication',
--- recorded directly by Stage-3 syntax rewriting from 'isBlockCaptureTarget'.
+-- recorded directly by Stage-3 syntax rewriting from 'isBlockCaptureTarget'
+-- and the branch's compiled capture-group tree.
 data BranchCapture expression
   = ExpressionBranchCapture expression
   | BlockBranchCapture expression
+  | GroupedBranchCaptures (NonEmpty [BranchCapture expression])
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
-branchCaptureExpression :: BranchCapture expression -> expression
-branchCaptureExpression (ExpressionBranchCapture expr) = expr
-branchCaptureExpression (BlockBranchCapture expr) = expr
+-- | Extract every captured expression in left-to-right order (total across
+-- leaf captures and nested sibling groups).
+branchCaptureExpressions :: BranchCapture expression -> [expression]
+branchCaptureExpressions = toList
 
 -- | Structured body of a backtick literal template (@`...`@). Keeping
--- template-level grouping, sequence, alternation, optionality, and capture
--- boundaries distinct from ordinary expression operators ensures captures such
--- as @%(Block?)@ or @%(Nat | Str)@ are never confused with @%Block?@ or
--- @%Nat | %Str@.
+-- template-level grouping, coalized capture groups, sequence, alternation,
+-- optionality, and capture boundaries distinct from ordinary expression
+-- operators ensures captures such as @%(Block?)@ or @%(Nat | Str)@ are never
+-- confused with @%Block?@ or @%Nat | %Str@.
 data LiteralTemplatePart expression
   = LiteralTemplateLiteral String
   | LiteralTemplateCapture expression
   | LiteralTemplateSequence (NonEmpty (LiteralTemplatePart expression))
+  | LiteralTemplateCoalizedGroup (NonEmpty (LiteralTemplatePart expression))
   | LiteralTemplateEither
       (LiteralTemplatePart expression)
       (LiteralTemplatePart expression)
