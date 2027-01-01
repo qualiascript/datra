@@ -390,6 +390,30 @@ class BatchedGuardTests(unittest.TestCase):
         indexed = cases["covered-element packaging checks evidence before indexed conversion"]
         self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
 
+    def test_restricted_presheaf_checks_both_targets_and_the_returned_owner(self):
+        source = guards.DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE
+        cases = guards.DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 19))
+        self.assertEqual(len(batch.spans), 19)
+        self.assertIn("m == choose n", baseline.source)
+        self.assertIn("import DataTransformationMap\n", source)
+        self.assertNotIn("import DataTransformationMap.", source)
+        for description, omitted, retained in (
+            ("the concrete target", "presheafTarget", "presheafEndpoint"),
+            ("the target on an identity", "presheafEndpoint", "presheafTarget"),
+        ):
+            guard = cases["data transformation map requires " + description]
+            self.assertNotIn(omitted, guard)
+            self.assertIn(retained, guard)
+            self.assertIn("proofGuard = dataTransformationMapAtlasMap", guard)
+        owner = cases["data transformation map requires the representing owner"]
+        self.assertNotIn("ExpeditionOwner", owner)
+        self.assertIn("NavigationInto d n", owner)
+        self.assertIn("proofGuard = dataTransformationMap", owner)
+        for requirement in ("a compatible path", "the source action", "the target action"):
+            case = cases["data transformation map requires " + requirement]
+            self.assertIn("dataTransformationMapHomNaturality", case)
+
     def test_expedition_requires_the_owner_even_with_one_shared_nominal_index(self):
         source = guards.EXPEDITION_PUBLIC_SOURCE
         cases = guards.EXPEDITION_PUBLIC_GUARDS

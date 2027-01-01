@@ -1890,6 +1890,127 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module DataTransformationMapPublicGuard where
+import Atlas (AtlasHom, atlasWitnessOwner)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import DataTransformation
+import DataTransformationMap
+import Expedition
+import Navigation
+
+{-@ observedRestricted :: d:DataTransformation v
+      -> choose:(forall a. n:{Navigation a v | NavigationInto d n} -> {m:AtlasMap a | ExpeditionOwner m n})
+      -> {out:DataTransformationMap v | dataTransformationMapDataTransformation out == d} @-}
+observedRestricted :: DataTransformation v -> (forall a. Navigation a v -> AtlasMap a)
+  -> DataTransformationMap v
+observedRestricted = dataTransformationMap
+
+{-@ observedRestrictedChoose :: d:DataTransformation v
+      -> choose:(forall a. n:{Navigation a v | NavigationInto d n} -> {m:AtlasMap a | ExpeditionOwner m n})
+      -> n:{Navigation a v | NavigationInto d n}
+      -> {m:AtlasMap a | m == choose n} @-}
+observedRestrictedChoose :: DataTransformation v -> (forall b. Navigation b v -> AtlasMap b)
+  -> Navigation a v -> AtlasMap a
+observedRestrictedChoose d choose = dataTransformationMapAtlasMap (dataTransformationMap d choose)
+
+{-@ observedRestrictedMap :: d:DataTransformationMap v
+      -> n:{Navigation a v |
+          (if transformationIdentity (navigationHom n)
+           then presheafEndpoint (Just (dataTransformationMapDataTransformation d)) == presheafEndpoint (Just yoneda)
+           else presheafTarget (navigationHom n) == Just (dataTransformationMapDataTransformation d))}
+      -> {m:AtlasMap a | atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m)} @-}
+observedRestrictedMap :: DataTransformationMap v -> Navigation a v -> AtlasMap a
+observedRestrictedMap = dataTransformationMapAtlasMap
+
+{-@ observedRestrictedExpedition :: d:DataTransformationMap v
+      -> n:{Navigation a v | NavigationInto (dataTransformationMapDataTransformation d) n}
+      -> {e:Expedition a v | expeditionNavigation e == n
+            && expeditionAtlasMap e == dataTransformationMapAtlasMap d n} @-}
+observedRestrictedExpedition :: DataTransformationMap v -> Navigation a v -> Expedition a v
+observedRestrictedExpedition = dataTransformationMapExpedition
+
+{-@ observedRestrictedHom :: h:DataTransformationHom s t
+      -> {out:DataTransformationMapHom s t | dataTransformationMapHomUnderlying out == h} @-}
+observedRestrictedHom :: DataTransformationHom s t -> DataTransformationMapHom s t
+observedRestrictedHom = dataTransformationMapHom
+
+{-@ observedRestrictedUnit :: {out:DataTransformationMapHom s s |
+      dataTransformationMapHomUnderlying out == identityDataTransformationHom} @-}
+observedRestrictedUnit :: DataTransformationMapHom s s
+observedRestrictedUnit = identityDataTransformationMapHom
+
+{-@ observedRestrictedCompose :: g:DataTransformationMapHom m t -> f:DataTransformationMapHom s m
+      -> {out:DataTransformationMapHom s t | dataTransformationMapHomUnderlying out ==
+           composeDataTransformationHoms (dataTransformationMapHomUnderlying g) (dataTransformationMapHomUnderlying f)} @-}
+observedRestrictedCompose :: DataTransformationMapHom m t -> DataTransformationMapHom s m
+  -> DataTransformationMapHom s t
+observedRestrictedCompose = composeDataTransformationMapHoms
+
+{-@ observedRestrictedValue :: h:DataTransformationMapHom s t -> x:s a
+      -> {y:t a | y == mapDataTransformationHom (dataTransformationMapHomUnderlying h) x} @-}
+observedRestrictedValue :: DataTransformationMapHom s t -> s a -> t a
+observedRestrictedValue = mapDataTransformationMapHom
+
+{-@ observedRestrictedSquare :: s:DataTransformation a -> t:DataTransformation b
+      -> h:{DataTransformationMapHom a b | presheafCompatible (dataTransformationMapHomUnderlying h)
+          && presheafSource (dataTransformationMapHomUnderlying h) == Just s
+          && presheafTarget (dataTransformationMapHomUnderlying h) == Just t}
+      -> arrow:AtlasHom x y -> v:a y
+      -> {mapDataTransformationMapHom h (mapDataTransformation s arrow v)
+          == mapDataTransformation t arrow (mapDataTransformationMapHom h v)} @-}
+observedRestrictedSquare :: DataTransformation a -> DataTransformation b -> DataTransformationMapHom a b
+  -> AtlasHom x y -> a y -> ()
+observedRestrictedSquare _ _ h arrow value =
+  dataTransformationMapHomUnderlying h `seq` dataTransformationMapHomNaturality h arrow value
+
+{-@ observedRestrictedObject :: d:DataTransformationMap v
+      -> {p:DataTransformation v | p == dataTransformationMapDataTransformation d} @-}
+observedRestrictedObject :: DataTransformationMap v -> DataTransformation v
+observedRestrictedObject = dataTransformationMapInclusionObject dataTransformationMapInclusionFunctor
+
+{-@ observedRestrictedUnderlying :: h:DataTransformationMapHom s t
+      -> {f:DataTransformationHom s t | f == dataTransformationMapHomUnderlying h} @-}
+observedRestrictedUnderlying :: DataTransformationMapHom s t -> DataTransformationHom s t
+observedRestrictedUnderlying = dataTransformationMapInclusionHom dataTransformationMapInclusionFunctor
+"""
+
+DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS = {
+    "data transformation map " + description: public_observation_guard(
+        DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, "observedRestricted" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires the representing owner", "", "ExpeditionOwner m n", "True"),
+        ("stores the supplied presheaf", "", "out == d", "out /= d"),
+        ("uses the chosen map", "Choose", "m == choose n", "m /= choose n"),
+        ("requires the target on an identity", "Map",
+         "presheafEndpoint (Just (dataTransformationMapDataTransformation d)) == presheafEndpoint (Just yoneda)", "True"),
+        ("requires the concrete target", "Map",
+         "presheafTarget (navigationHom n) == Just (dataTransformationMapDataTransformation d)", "True"),
+        ("uses the navigation owner", "Map", "== atlasWitnessOwner", "/= atlasWitnessOwner"),
+        ("requires the stored action for an expedition", "Expedition",
+         "NavigationInto (dataTransformationMapDataTransformation d) n", "True"),
+        ("preserves the navigation", "Expedition", "expeditionNavigation e == n", "expeditionNavigation e /= n"),
+        ("preserves the chosen map", "Expedition", "== dataTransformationMapAtlasMap", "/= dataTransformationMapAtlasMap"),
+        ("accepts the original hom", "Hom", "out == h", "out /= h"),
+        ("preserves the identity", "Unit", "out == identityDataTransformationHom", "out /= identityDataTransformationHom"),
+        ("preserves composition", "Compose", "out ==", "out /="),
+        ("evaluates the underlying component", "Value", "y == mapDataTransformationHom", "y /= mapDataTransformationHom"),
+        ("requires a compatible path", "Square", "presheafCompatible (dataTransformationMapHomUnderlying h)", "True"),
+        ("requires the source action", "Square", "presheafSource (dataTransformationMapHomUnderlying h) == Just s", "True"),
+        ("requires the target action", "Square", "presheafTarget (dataTransformationMapHomUnderlying h) == Just t", "True"),
+        ("inherits naturality", "Square", "== mapDataTransformation t", "/= mapDataTransformation t"),
+        ("includes the stored object", "Object", "p == dataTransformationMapDataTransformation", "p /= dataTransformationMapDataTransformation"),
+        ("includes the actual hom", "Underlying", "f == dataTransformationMapHomUnderlying", "f /= dataTransformationMapHomUnderlying"),
+    ]
+}
+
+
 EXPEDITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -31952,6 +32073,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
         check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
+        check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)

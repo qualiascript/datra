@@ -3843,12 +3843,14 @@ testDataTransformationMap = do
           :: DataTransformationMapHom
                TestDataTransformationValue
                TestDataTransformationValue
-      composedHom = composeDataTransformationMapHoms valueHom valueHom
-      categoryComposed = valueHom Category.. valueHom
+      doubleHom = dataTransformationMapHom double
+      composedHom = composeDataTransformationMapHoms doubleHom valueHom
+      categoryComposed = doubleHom Category.. valueHom
+      reversedHom = valueHom Category.. doubleHom
       includedHom =
         dataTransformationMapInclusionHom
           dataTransformationMapInclusionFunctor
-          (Category.id Category.. valueHom Category.. Category.id)
+          (Category.id Category.. categoryComposed Category.. Category.id)
       input = TestDataTransformationValue 29
   dataTransformationHomNaturality afterIncrement Category.id input `seq`
     dataTransformationHomComposition double incrementDataTransformation input `seq`
@@ -3862,7 +3864,7 @@ testDataTransformationMap = do
       && mapDataTransformationHom (Category.id Category.. afterIncrement Category.. Category.id) input
            == TestDataTransformationValue 60
     )
-  dataTransformationMapHomNaturality valueHom Category.id input `seq`
+  dataTransformationMapHomNaturality composedHom Category.id input `seq`
     dataTransformationMapInclusionObject
       dataTransformationMapInclusionFunctor
       emptyDataTransformationMap `seq`
@@ -3870,14 +3872,14 @@ testDataTransformationMap = do
   assert "Data Transformation Map identity acts pointwise"
     (mapDataTransformationMapHom identityHom input == input)
   assert "Data Transformation Map composition follows categorical order"
-    ( mapDataTransformationMapHom composedHom input
-        == TestDataTransformationValue 31
-      && mapDataTransformationMapHom categoryComposed input
-        == TestDataTransformationValue 31
+    ( mapDataTransformationMapHom composedHom input == TestDataTransformationValue 60
+      && mapDataTransformationMapHom categoryComposed input == TestDataTransformationValue 60
+      && mapDataTransformationMapHom reversedHom input == TestDataTransformationValue 59
     )
   assert "the full-subcategory inclusion preserves morphism components"
-    ( mapDataTransformationHom includedHom input
-        == TestDataTransformationValue 30
+    ( mapDataTransformationHom includedHom input == mapDataTransformationHom afterIncrement input
+      && mapDataTransformationHom (dataTransformationMapHomUnderlying reversedHom) input
+        == mapDataTransformationHom afterDouble input
     )
 
 -- Representable reports make the choice of lookup observable, even when

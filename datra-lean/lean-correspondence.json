@@ -14049,6 +14049,167 @@
       "haskell_declaration": "expeditionNavigation",
       "lean_namespace": "Datra.Executable.Expedition",
       "lean_declaration": "interpret_navigation"
+    },
+    {
+      "id": "DATRAMAP-NAVIGATION-TARGET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapAtlasMap",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "navigationInto_iff"
+    },
+    {
+      "id": "DATRAMAP-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMap",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransformationMap"
+    },
+    {
+      "id": "DATRAMAP-REPRESENTING-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapAtlasMap",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransformationMapAtlasMap"
+    },
+    {
+      "id": "DATRAMAP-EXPEDITION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapExpedition",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransformationMapExpedition"
+    },
+    {
+      "id": "DATRAMAP-RETAINS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapDataTransformation",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransformationMap_retains"
+    },
+    {
+      "id": "DATRAMAP-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "ofHom"
+    },
+    {
+      "id": "DATRAMAP-HOM-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "identityDataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "DATRAMAP-HOM-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "composeDataTransformationMapHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "compose"
+    },
+    {
+      "id": "DATRAMAP-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "mapDataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "map"
+    },
+    {
+      "id": "DATRAMAP-COMPONENT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "identityDataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "map_identity"
+    },
+    {
+      "id": "DATRAMAP-COMPONENT-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "composeDataTransformationMapHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "map_compose"
+    },
+    {
+      "id": "DATRAMAP-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapHomNaturality",
+      "lean_namespace": "Datra.Executable.DataTransformationMapHom",
+      "lean_declaration": "naturality"
+    },
+    {
+      "id": "DATRAMAP-INCLUSION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapInclusionFunctor",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransformationMapInclusionFunctor"
+    },
+    {
+      "id": "DATRAMAP-UNDERLYING",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapHomUnderlying",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransformationMapInclusion_retains"
+    },
+    {
+      "id": "DATRAMAP-REPRESENTATIVES",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapAtlasMap",
+      "lean_namespace": "Datra.Executable.DataTransformationMap",
+      "lean_declaration": "isDaTraMap"
+    },
+    {
+      "id": "DATRAMAP-INTERPRET-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMap",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "DATRAMAP-INTERPRET-INCLUSION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapInclusionFunctor",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "inclusion"
+    },
+    {
+      "id": "DATRAMAP-HOM-DESCENT-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "dataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "Descends.interpret"
+    },
+    {
+      "id": "DATRAMAP-HOM-DESCENT-APP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "mapDataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "Descends.app"
+    },
+    {
+      "id": "DATRAMAP-HOM-DESCENT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "identityDataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "Descends.identity"
+    },
+    {
+      "id": "DATRAMAP-HOM-DESCENT-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "composeDataTransformationMapHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "Descends.compose"
+    },
+    {
+      "id": "DATRAMAP-HOM-DESCENT-INTERPRET-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "identityDataTransformationMapHom",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "Descends.interpret_identity"
+    },
+    {
+      "id": "DATRAMAP-HOM-DESCENT-INTERPRET-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",
+      "haskell_declaration": "composeDataTransformationMapHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
+      "lean_declaration": "Descends.interpret_compose"
     }
   ],
   "modules": [
@@ -16650,14 +16811,38 @@
         "DataTransformationMapHom",
         "DataTransformationMapInclusionFunctor"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "dataTransformationMap",
+        "dataTransformationMapAtlasMap",
+        "dataTransformationMapExpedition",
+        "dataTransformationMapHomUnderlying",
+        "dataTransformationMapHom",
+        "identityDataTransformationMapHom",
+        "composeDataTransformationMapHoms",
+        "mapDataTransformationMapHom",
+        "dataTransformationMapInclusionFunctor"
+      ],
+      "refinements": [
+        "dataTransformationMap",
+        "dataTransformationMapAtlasMap",
+        "dataTransformationMapExpedition",
+        "dataTransformationMapHom",
+        "identityDataTransformationMapHom",
+        "composeDataTransformationMapHoms",
+        "mapDataTransformationMapHom",
+        "dataTransformationMapHomNaturality"
+      ],
       "lean_target": "Datra.Executable.DataTransformationMap",
-      "coverage": "pending",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "NavigationInto"
+      ],
+      "refinement_aliases": [],
+      "measures": [
+        "dataTransformationMapDataTransformation"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
@@ -23213,6 +23398,7 @@
       "Charter.Unit.Ordered",
       "Consolidation.Core",
       "DataTransformation",
+      "DataTransformationMap",
       "DatraOrdinal.Addition",
       "DatraOrdinal.Internal",
       "DatraOrdinal.Interval",
@@ -23333,6 +23519,16 @@
       "Datra.Executable.DataTransformationHom.materialized",
       "Datra.Executable.DataTransformationHom.path",
       "Datra.Executable.DataTransformationHom.restrict",
+      "Datra.Executable.DataTransformationMap.CoversRepresentatives",
+      "Datra.Executable.DataTransformationMap.Presentation.Descends.action",
+      "Datra.Executable.DataTransformationMap.Presentation.observe_representative",
+      "Datra.Executable.DataTransformationMap.Presentation.representative",
+      "Datra.Executable.DataTransformationMap.empty",
+      "Datra.Executable.DataTransformationMap.emptyPresentation",
+      "Datra.Executable.DataTransformationMap.emptyPresheaf",
+      "Datra.Executable.DataTransformationMapHom.left_identity",
+      "Datra.Executable.DataTransformationMapHom.map_assoc",
+      "Datra.Executable.DataTransformationMapHom.right_identity",
       "Datra.Executable.DomanialInclusion.Native.PublicInsertion.ofOrigin",
       "Datra.Executable.DomanialInclusion.Native.PublicInsertion.storedLeftInverse",
       "Datra.Executable.Dominion.lookupRank_semantics",
@@ -23342,6 +23538,7 @@
       "Datra.Executable.Navigation.identity",
       "Datra.Executable.Navigation.identityPresentation",
       "Datra.Executable.Navigation.interpret_identity",
+      "Datra.Executable.NavigationInto",
       "Datra.Executable.NavigationPath",
       "Datra.Executable.Ordinal.coefficientTuple_encode",
       "Datra.Executable.Ordinal.encode_coefficientTuple",
