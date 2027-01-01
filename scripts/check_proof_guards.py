@@ -3029,6 +3029,89 @@ proofGuard l r = horizontalSumObserver l r (\p -> p) (\_ -> ())
 }
 
 
+ATLAS_MAP_FEDERATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module AtlasMapFederationPublicGuard where
+import Atlas (atlasWitnessOwner)
+import AtlasFederation (AtlasFederation)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasMapFederation
+import DataTransformation
+import DataTransformationMap
+import Navigation
+import StableConfederalData
+  ( EmbeddedAtlasFederation, ForgottenAtlasFederation, ForgottenStableConfederalData
+  , forgetAtlasFederationToDataTransformation )
+
+{-@ observedFederation :: f:AtlasFederation s i
+      -> choose:(forall a. n:{Navigation a (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            NavigationInto (forgetAtlasFederationToDataTransformation f) n}
+            -> {m:AtlasMap a | ExpeditionOwner m n})
+      -> {p:AtlasMapFederation s i | atlasMapFederationAtlasFederation p == f &&
+          atlasMapFederationForgottenMap p ==
+            dataTransformationMap (forgetAtlasFederationToDataTransformation f) choose} @-}
+observedFederation :: AtlasFederation s i
+  -> (forall a. Navigation a (ForgottenAtlasFederation s i) -> AtlasMap a)
+  -> AtlasMapFederation s i
+observedFederation = atlasMapFederation
+
+{-@ observedUnderlying :: p:AtlasMapFederation s i
+      -> {m:DataTransformationMap (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            dataTransformationMapDataTransformation m ==
+              forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p)} @-}
+observedUnderlying :: AtlasMapFederation s i -> DataTransformationMap (ForgottenAtlasFederation s i)
+observedUnderlying = atlasMapFederationForgottenMap
+
+{-@ observedOwner :: p:AtlasMapFederation s i
+      -> n:{Navigation a (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+          (if transformationIdentity (navigationHom n)
+           then presheafEndpoint (Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p))) == presheafEndpoint (Just yoneda)
+           else presheafTarget (navigationHom n) == Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p)))}
+      -> {m:AtlasMap a | atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m) &&
+           m == dataTransformationMapAtlasMap (atlasMapFederationForgottenMap p) n} @-}
+observedOwner :: AtlasMapFederation s i -> Navigation a (ForgottenAtlasFederation s i) -> AtlasMap a
+observedOwner = atlasMapFederationAtlasMap
+
+{-@ ple observedCallback @-}
+{-@ observedCallback :: f:AtlasFederation s i
+      -> choose:(forall b. n:{Navigation b (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            NavigationInto (forgetAtlasFederationToDataTransformation f) n}
+            -> {m:AtlasMap b | ExpeditionOwner m n})
+      -> n:{Navigation a (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            NavigationInto (forgetAtlasFederationToDataTransformation f) n}
+      -> {m:AtlasMap a | m == choose n} @-}
+observedCallback :: AtlasFederation s i
+  -> (forall b. Navigation b (ForgottenAtlasFederation s i) -> AtlasMap b)
+  -> Navigation a (ForgottenAtlasFederation s i) -> AtlasMap a
+observedCallback f choose n = atlasMapFederationAtlasMap (atlasMapFederation f choose) n
+"""
+
+
+ATLAS_MAP_FEDERATION_PUBLIC_GUARDS = {
+    "atlas map federation " + label: public_observation_guard(
+        ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name == "Callback")
+    for label, name, old, new in [
+        ("requires an owned callback", "Federation", "ExpeditionOwner m n", "True"),
+        ("retains the federation", "Federation", "p == f", "p /= f"),
+        ("stores the chosen map", "Federation", "atlasMapFederationForgottenMap p ==", "atlasMapFederationForgottenMap p /="),
+        ("uses the actual forgotten action", "Underlying", "m ==", "m /="),
+        ("checks the identity endpoint", "Owner",
+         "presheafEndpoint (Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p))) == presheafEndpoint (Just yoneda)", "True"),
+        ("checks the concrete target", "Owner",
+         "presheafTarget (navigationHom n) == Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p))", "True"),
+        ("preserves the owner", "Owner", "== atlasWitnessOwner", "/= atlasWitnessOwner"),
+        ("applies the stored map", "Owner", "m == dataTransformationMapAtlasMap", "m /= dataTransformationMapAtlasMap"),
+        ("returns the callback result", "Callback", "m == choose n", "m /= choose n"),
+    ]
+}
+
+
+
 DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -33812,6 +33895,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(DAY_PUBLIC_SOURCE, DAY_PUBLIC_GUARDS)
         check_group(SINGLETON_PUBLIC_SOURCE, SINGLETON_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
+        check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)

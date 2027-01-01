@@ -619,6 +619,28 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("dataTransversalCompatible f", middle)
         self.assertIn("proofGuard = composeDataTransversalHoms", middle)
 
+    def test_map_federation_checks_both_navigation_endpoints_and_the_selected_map(self):
+        source = guards.ATLAS_MAP_FEDERATION_PUBLIC_SOURCE
+        cases = guards.ATLAS_MAP_FEDERATION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 9))
+        self.assertEqual(len(batch.spans), 9)
+        self.assertIn("import AtlasMapFederation\n", baseline.source)
+        self.assertNotIn("import AtlasMapFederation.", source)
+        self.assertIn("m == choose n", baseline.source)
+        self.assertIn("forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p)", source)
+        for check, removed, retained in (
+            ("identity endpoint", "presheafEndpoint", "presheafTarget"),
+            ("concrete target", "presheafTarget", "presheafEndpoint"),
+        ):
+            case = cases["atlas map federation checks the " + check]
+            self.assertIn("proofGuard = atlasMapFederationAtlasMap", case)
+            self.assertNotIn(removed, case)
+            self.assertIn(retained, case)
+        owner = cases["atlas map federation requires an owned callback"]
+        self.assertNotIn("ExpeditionOwner", owner)
+        self.assertIn("NavigationInto (forgetAtlasFederationToDataTransformation f) n", owner)
+        self.assertIn("proofGuard = atlasMapFederation", owner)
+
     def test_restricted_presheaf_checks_both_targets_and_the_returned_owner(self):
         source = guards.DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE
         cases = guards.DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS

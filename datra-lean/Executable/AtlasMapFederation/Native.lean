@@ -1,4 +1,4 @@
-import Executable.AtlasMapFederation
+import Executable.AtlasMapFederation.Routes
 
 /-! Construct navigations into the actual raw federation action. The left
 inverse in this file is chosen on syntax. Interpreting that decoder on
@@ -174,7 +174,6 @@ theorem represents_route (a : Federation family)
 
 /-- Owner coverage is a different quantifier from surjectivity at
 executable sources. Require only owners of sources of incoming monos. -/
--- ALIGN: ATLAS-MAP-FEDERATION-NATIVE-COVERAGE.
 theorem covers_iff_owners (a : Federation family) :
     (∀ sem : Datra.Semantics.Navigation a.interpret.toDaTra,
       ∃ (A : Atlas) (n : Navigation Input A (Raw (Report family))),
