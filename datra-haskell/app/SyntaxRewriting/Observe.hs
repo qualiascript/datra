@@ -112,8 +112,7 @@ import SyntaxRewriting.Types
   , CompletedCaptureState (..)
   , MissingDeclaration (..)
   , ObservedCapture
-  , OutcomeDeclarations (NoDeclarations)
-  , OutcomeSelection (ExactSelection, NoSelection)
+  , OutcomeSelection (ExactSelection)
   , RewriteBinding
   , RewriteOutcome (..)
   , SelectedCandidate (..)

@@ -40,7 +40,6 @@ import DatraTypes.FunctionType
   )
 import DatraTypes.Scope
   ( DeclarationOccurrence
-  , DependentDeclarationBinding
   , Scope
   , ScopedDependentDeclaration
   , scopeActivation

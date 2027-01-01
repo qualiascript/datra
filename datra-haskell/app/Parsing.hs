@@ -585,7 +585,10 @@ symbolicSyntaxLiteral = try $ do
 -- every unambiguous expression position, but multiplication requires explicit
 -- grouping on each skip side: @(*) * 7@ and @7 * (*)@.
 bareSkip :: Parser Expression
-bareSkip = Skip <$ operatorToken AST.MultiplicationOperator
+bareSkip = try $ do
+  _ <- operatorToken AST.MultiplicationOperator
+  notFollowedBy (continuedOperator AST.MultiplicationOperator)
+  pure Skip
 
 identifierReference :: Parser Expression
 identifierReference = try (IdentifierReference <$> bareSimpleIdentifier)
@@ -769,7 +772,9 @@ tightArithmeticOperatorTable =
   , [ Prefix (constructor <$ operatorToken operator)
     | (operator, constructor) <- arithmeticPrefixOperators
     ]
-  , [InfixL (Multiplication <$ continuedOperator AST.MultiplicationOperator)]
+  , [ InfixL (Multiplication <$
+        try (continuedOperator AST.MultiplicationOperator <* notFollowedBy bareSkip))
+    ]
   ]
 
 arithmeticOperatorTable :: [[Operator Parser Expression]]

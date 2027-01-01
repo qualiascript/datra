@@ -5105,10 +5105,16 @@ pr3fFunAndCoalizedCollectionTests =
     [ testCase "fun_body scalar, inline factorial, renamed rule, and productive prefix access" $ do
         assertEqual "fun 5 evaluates to 5" "5"
           =<< evalFunText [] "fun 5"
-        assertEqual "fun 5 specifies into Nat" "5 ~> Nat"
-          =<< evalFunText [] "(fun 5) ~> Nat"
-        assertEqual "fun 5 reverse specifies from Nat" "5 ~> Nat"
-          =<< evalFunText [] "Nat <~ (fun 5)"
+        natVal <- evalFunVal [] "Nat"
+        specFiveNat <- evalFunVal [] "5 ~> Nat"
+        funSpecForward <- evalFunVal [] "(fun 5) ~> Nat"
+        funSpecReverse <- evalFunVal [] "Nat <~ (fun 5)"
+        assertBool "fun 5 specifies into Nat identically to 5 ~> Nat"
+          (valuesProveEqual funSpecForward specFiveNat)
+        assertBool "fun 5 reverse specifies from Nat identically to 5 ~> Nat"
+          (valuesProveEqual funSpecReverse specFiveNat)
+        assertEqual "(fun 5) ~> Nat is a subfederation of Nat" (DecisionProved ())
+          (decideValueSubfederation funSpecForward natVal)
         assertEqual "fun 5 works as an optional named argument" "6"
           =<< evalFunText
             [ "apply := ({value? : Nat} -> Nat) (do yield value + 1)" ]
@@ -5149,8 +5155,11 @@ pr3fFunAndCoalizedCollectionTests =
         factVal <- evalFunVal [] "fun ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))"
         assertEqual "fun with attached signature preserves function contract" (DecisionProved ())
           (decideValueSubfederation factVal intToIntSig)
-        assertEqual "fun with explicit specification validates target contract" "5 ~> Nat"
-          =<< evalFunText [] "fun (5 ~> Nat)"
+        funInnerSpec <- evalFunVal [] "fun (5 ~> Nat)"
+        assertBool "fun with explicit specification validates target contract"
+          (valuesProveEqual funInnerSpec specFiveNat)
+        assertEqual "fun (5 ~> Nat) is a subfederation of Nat" (DecisionProved ())
+          (decideValueSubfederation funInnerSpec natVal)
         fnA <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
         fnB <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
         assertBool "closure over fun_body treats fun's this as local and proves structural equality"

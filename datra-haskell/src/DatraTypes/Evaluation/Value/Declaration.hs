@@ -168,6 +168,8 @@ interpretedSyntaxExpression value = case valueSourceForm value of
   SyntaxExpressionForm captured -> Just captured
   DependentDeclarationValueForm decl ->
     interpretedSyntaxExpression (declarationEffectivePayload decl)
+  SequentialMapForm [single] ->
+    interpretedSyntaxExpression single
   _ -> Nothing
 
 preparedDependentSlotName :: PreparedDependentSlot -> Maybe BinderName

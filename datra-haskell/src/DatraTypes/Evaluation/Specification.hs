@@ -100,6 +100,16 @@ specifyValuesWithoutEvidence source target
         specifyValues
         source
         target
+  | Just _ <- collectionDependentSumView source
+  , Just _ <- collectionDependentSumView target =
+      case decideValueSubfederation source target of
+        DecisionProved () -> Right source
+        DecisionRefuted ->
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        DecisionUndecidable ->
+          Left (AtlasMapFederationOperationUndecidable
+            (NoAtlasMapFederationDecisionProcedure
+              AtlasMapFederationSpecification))
   | Just dependent <- dependentSumView target =
       dependentSumSpecify dependent source
   | Just (EitherForm _) <- exactValueForm target
