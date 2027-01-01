@@ -17574,7 +17574,7 @@
         "chainedDominionInsertionTraversal"
       ],
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17657,7 +17657,7 @@
         "rankedDominionInsertionTraversal"
       ],
       "lean_target": "Datra.Executable.RankedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17813,7 +17813,7 @@
         "dominionTraversal"
       ],
       "lean_target": "Datra.Executable.DomanialInclusion.Native.OriginTraversal",
-      "coverage": "partial"
+      "coverage": "aligned"
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",

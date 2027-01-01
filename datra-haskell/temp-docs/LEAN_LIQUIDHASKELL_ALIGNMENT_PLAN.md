@@ -46,13 +46,16 @@ reuses 167 interfaces. Its two clients verify the chart map, both hom
 inverses and both naturalities through the actual exports. Both clients
 reuse their successful baselines and all 53 rejection cases.
 
-Check the shared `DomanialInclusion.Traversal` worker, then its ranked
-and chained constructors. Both have native Lean proofs, checked
-coalition and component laws, and runtime tests for off-image lookup.
-Verify the transfer to the indexed witness and observe the actual
-owners, insertion, component decoder and raw inverse through both
-constructors. The two roots share 126 modules and need 139 in total.
-Their combined public client uses that same dependency set.
+All 95 Cartography and all 29 coalition modules are aligned. The ranked
+and chained Dominion traversals share 126 modules. Their combined public
+client uses exactly the 139 modules required by the two constructors.
+
+Start with `AtlasHorizontalSum.Internal`. Its Lean model verifies the
+coherence laws. The Haskell reindexing map still needs evidence that
+each output tag selects the same Atlas as its input tag. Check the
+complete identity path there and both endpoint owners on each branch
+of `atlasHorizontalSumHom`. Test both directions of every structural
+isomorphism through the public API.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
 
@@ -77,8 +80,8 @@ public eliminators and the laws of the selected monad before closure.
 The owning coalition factory and Domanial producer have full proof and
 public observation checks. The combined hom boundary passes all 1,319
 constraints and exports its interface through the public facade.
-Both public clients pass. Of 29 coalition modules, 28 are aligned.
-The remaining worker transfers the component law at the retained Atlas.
+Both public clients pass. The shared traversal worker transfers the
+component law at the retained Atlas to the indexed witness.
 
 [Coalization on stable transversals](../../datra-lean/Executable/Atlas/Coalization.lean)
 is the comonad of `dominionAdjunction`. `Coa` extracts the covered
@@ -96,7 +99,8 @@ uses those bridges and retains the complete native arrow through target
 restoration. `RawCoalitionData.Produced` models the private storage paths.
 `Native.PublicInsertion` uses their source invariant for the original forward
 outputs. `DomanialInclusion.Hom` uses the stable raw composition exports
-directly. The pinned checker reuses all 127 modules of the public closure.
+directly. The full public closure contains 127 modules. Consult the
+focused plan before running the hom clients.
 
 The factory consumes `OwnedPageElement` and erases its certificate into
 the original raw storage.
@@ -535,8 +539,8 @@ The inventory check passes with 2,196 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 289 inventoried modules have executable models. Of these, 272 are
-aligned and 17 are partial. Eleven need construction or contract work.
+All 289 inventoried modules have executable models. Of these, 275 are
+aligned and 14 are partial. Eight need construction or contract work.
 Four need representation changes for federation separation, stable Kan
 observations, the Day tensor and the commutative monad. Both Kleisli
 modules need proof coverage.
@@ -1467,6 +1471,8 @@ LiquidHaskell 0.9.14.1.1 emits `Assume Overwrites Specifications` on opaque
 reflections including `transportObjectApplication`, `stableActionCoalitionInverse`,
 `unindexValidTransversalImage`, `coalitionToDominionAction`,
 `coalitionToDominionConstruction`, `coaToDomIncConstruction`,
+`traversalLeftInverse`, `rankedDominionInsertionTraversal`,
+`chainedDominionInsertionTraversal`, `canonicalPresentation`, `canonicalPagination`,
 `stableCoalitionInsertionData`, `normalizedStableData`, `sequenceDataPreserves`,
 `sequenceDataMap`, `sequenceDataAction`, `indexedOwnedTransposal`, `sequenceMemberObject`,
 `leftMergeForward`, `rightMergeForward`, `leftMergeAt`, `rightMergeAt`,
@@ -1536,11 +1542,11 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasSequence.Inclusion` | 14 / 59 | 390 s | 0 |
 | `AtlasSequence.Morphism` | 16 / 61 | 463 s | 0 |
 | `AtlasSequence.MemberAction` | 17 / 62 | 523 s | 0 |
-| `AtlasSequence.Order` | 19 / 80 | 679 s | 0 |
-| `AtlasSequence` | 21 / 82 | 840 s | 0 |
+| `AtlasSequence.Order` | 18 / 80 | 640 s | 0 |
+| `AtlasSequence` | 20 / 82 | 801 s | 0 |
 | `AtlasMerge.Inclusion` | 11 / 56 | 226 s | 0 |
 | `AtlasMerge.Component` | 12 / 57 | 304 s | 0 |
-| `AtlasMerge.Order` | 13 / 69 | 338 s | 0 |
+| `AtlasMerge.Order` | 12 / 69 | 299 s | 0 |
 | `DatraOrdinal.Interval` | 1 / 5 | 2 s | 0 |
 | `AtlasMerge.Preimage` | 4 / 50 | 33 s | 0 |
 | `AtlasMerge.Naturality` | 14 / 59 | 477 s | 0 |
@@ -1554,16 +1560,16 @@ memory-constrained export. Resource settings alone do not force a check.
 | `StableAtlasTransversal.Core` | 0 / 88 | — | 0 |
 | `StableAtlasTransversal` | 5 / 95 | 806 s | 0 |
 | `Coalition` | 7 / 97 | 1,075 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 13 / 117 | 1,712 s | 0 |
-| `DomanialInclusion.Internal` | 14 / 119 | 1,902 s | 0 |
-| `DomanialInclusion` | 22 / 127 | 3,217 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 0 / 117 | — | 0 |
+| `DomanialInclusion.Internal` | 0 / 119 | — | 0 |
+| `DomanialInclusion` | 8 / 127 | 1,315 s | 0 |
 | `Charter.Map.Witness` | 0 / 117 | — | 0 |
 | `Charter.Adjunction` | 0 / 160 | — | 0 |
 | `Charter.Internal` | 0 / 166 | — | 0 |
 | `Charter` | 0 / 167 | — | 0 |
-| `DomanialInclusion` + `Charter` | 22 / 208 | 3,217 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 38 / 99 | 1,834 s | 0 |
-| `AtlasMerge` | 26 / 87 | 1,162 s | 0 |
+| `DomanialInclusion` + `Charter` | 8 / 208 | 1,315 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 37 / 99 | 1,795 s | 0 |
+| `AtlasMerge` | 25 / 87 | 1,123 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
 | `AtlasConfederation.Result` | 16 / 60 | 372 s | 0 |
 | `AtlasConfederation.Internal` | 5 / 93 | 492 s | 0 |
@@ -1571,7 +1577,7 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasHorizontalSum.Internal` | 21 / 110 | 1,011 s | 1 |
 | `AtlasFederation.Internal` | 21 / 110 | 1,011 s | 1 |
 | `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 0 / 103 | — | 0 |
-| `RankedDominionAtlas` + `ChainedDominionAtlas` | 18 / 139 | 1,922 s | 3 |
+| `RankedDominionAtlas` + `ChainedDominionAtlas` | 0 / 139 | — | 0 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`.
 `AtlasConfederation.Internal` imports
@@ -1639,13 +1645,15 @@ the whole raw inverse before specializing the source to a Dominion. These
 proofs use separate observations because off-image success and failure
 are both observable even when the forward codes agree.
 
-The native worker's full check and interface export took 273 seconds.
-The indexed adapter took 189 seconds. Both use
-`--heap-limit 48G --compact --stack-limit 1G --heap-growth 1.5`.
-The forward observation module took 140 seconds with those settings.
-`DomanialInclusion.Components` took 257 seconds and `.Stability` took 198.
-`StableAtlasTransversal.Index` took 99 seconds with a 32 GB cap,
-compacting GC, a 1 GB stack and heap growth 1.5. Retain these per-module resource
+The full `DomanialInclusion.LiquidInternal` check and interface export
+took 451 seconds, including 187 seconds of cooling. The indexed adapter
+took 325 seconds and the traversal worker took 309. All three use
+`--heap-limit 64G --compact --stack-limit 1G --heap-growth 1.5`.
+`DomanialInclusion.Map` took 448 seconds at 48 GB with heap growth 1.2.
+`.Stability` took 354 seconds with those settings. `.Forward` took
+217 seconds at 48 GB with heap growth 1.5. `.Components` took 412 seconds
+at 32 GB with heap growth 1.2. `StableAtlasTransversal.Index` took
+169 seconds at 32 GB with heap growth 1.5. Retain these per-module resource
 hints and confirm sufficient available memory before a necessary rerun. Re-plan
 after changes to source, imports or checker artifacts and check fresh dependencies
 in batches of at most four. Reuse certificates only when their dependency
@@ -1699,7 +1707,7 @@ inverse. `coalitionInverseAssociative` applies the checked equality of the
 callbacks before comparing the records. The full `.Normalization` check and
 interface export pass with 528 constraints in 226.2 seconds.
 `.Internal` and the public facade have zero local constraints. Their interface
-exports took 110.8 and 96.1 seconds. The focused plan reuses all 95 modules.
+exports took 110.8 and 96.1 seconds. The focused plan covers 95 modules.
 `nativeComposedActions` takes the actual native result and its retained
 transversal equality, so `nativeReassociated` preserves map, raw inverse and
 path observations without relying on GADT constructor-term equality.
@@ -1735,7 +1743,7 @@ finish consumers before opening unrelated proof work.
 | DataTransformations | Presheaf actions are lawful and Kan and Day operations descend to the intended quotients. | Tie laws to the stored actions. Kan elimination respects stable reindexing. Day elimination respects reindexing in both factors. Establish the Kan universal property, the Day tensor and its unit. The Kan and navigation branch is independent of confederation tensor proofs. |
 | DataTransformations | The extra executable monad and Kleisli APIs satisfy their actual laws. | After Day, check natural unit and join, monad and Fubini laws, then category and run, return and sequence equations. This code scope extends beyond the preprint's symmetric monoidal conclusion. |
 | AtlasConfederations | Merge, sequence and concat consume the same owning-image contracts. Confederations carry matching presentations and selected component endpoints. | Native inclusion lookup retains the selected tag, target trace, datum and chosen inverse. Reject mismatched tags, components and composition endpoints. Preserve duplicate Atlas values at distinct tags. Require horizontal sum reindexing to preserve each selected witness and check both directions through the public API. |
-| Cartography | The public adjunction retains the supplied maps, both inverses and both naturalities. | Keep the two Charter clients current. For ranked and chained Dominion traversals, check the retained Atlas, coalition insertion and component decoder at the public constructors. |
+| Cartography | The public adjunction retains the supplied maps, both inverses and both naturalities. Both Dominion constructors retain the original Atlas, insertion and component decoder. | Keep the two Charter clients and the shared Dominion traversal client current. Observe the raw inverse off the image. |
 
 The indexed constructor and hom clients both import the public
 `DomanialInclusion` and `StableAtlasTransversal` modules. Plan the public
@@ -3356,9 +3364,15 @@ primitive map, the whole raw inverse and the arrow built by `coaToDomInc`.
 `DominionTraversalPublicGuard` calls both public constructors and
 `stableCoalitionRawPreimage` on an arbitrary raw target. It imports the
 stable projections from `StableAtlasTransversal.Core`, which the public
-facade re-exports unchanged. The runtime test uses that facade. The
-worker, both constructors and the ten client cases still need full
-LiquidHaskell verification.
+facade re-exports unchanged. The runtime test uses that facade.
+
+The shared worker passes 41 constraints. The ranked constructor passes
+63 and the chained constructor passes 57. The public client checks a
+valid example for each constructor and rejects changes to each owner,
+the coalition insertion, the component decoder and the raw inverse.
+One baseline and one batch cover all ten cases in 662.5 seconds,
+including 298.1 seconds of cooling. The cached repeat takes 0.3 seconds
+with zero compiler calls.
 
 ### Endpoint transport and raw materialization
 
@@ -4620,7 +4634,7 @@ make -C datra-haskell verify-liquid-plan MODULES='RankedDominionAtlas ChainedDom
 make -C datra-haskell verify-liquid-focused MODULES='RankedDominionAtlas ChainedDominionAtlas' MAX_CHECKS=4
 make typecheck-proof-guards GUARD_CLIENTS=DominionTraversalPublicGuard GUARD_BATCH_SIZE=16
 # Run the client after the combined plan has no fresh checks.
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
+GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_CLIENTS=DominionTraversalPublicGuard GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Both indexed and hom clients need the DomanialInclusion facade.
@@ -4862,7 +4876,7 @@ make -C datra-haskell check-alignment \
 Use `DomanialInclusion.Internal` for work confined to the indexed constructor.
 The public root also covers `StableAtlasTransversal` and `DomanialInclusion.Hom`.
 If a relevant edit invalidates `DomanialInclusion.LiquidInternal`, use its verified
-`--heap-limit 48G --compact --stack-limit 1G --heap-growth 1.5` configuration
+`--heap-limit 64G --compact --stack-limit 1G --heap-growth 1.5` configuration
 with sufficient available memory. Use
 `Executable.Atlas.DomanialInclusionHom` as `TARGET` for its production Lean
 assembly, or `Executable.Atlas.CharterAdjunction` for the shared image path's
@@ -4931,9 +4945,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [DomanialInclusion.Traversal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Traversal.hs) | C | Medium | Check transfer to the retained witness and the exact stable arrow, owners and raw inverse. |
-| [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | Medium | Verify the ranked stable assembly and reject changes to either owner, the original rank lookup or the component decoder. |
-| [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | Medium | Verify the chained stable assembly and reject changes to either owner, the full raw lookup or the component decoder. |
 | [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C | Medium | Require equal selected witnesses at each reindexed tag and matching owners for paired arrows. Check the public structural maps, their inverse pairs and the complete paths against the Lean coherence laws. |
 | [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Large | Complete the raw-interface review. Carry the full native cell through `atlasPageCell` and the remaining Atlas constructors and eliminators. Use a successful lookup or the actual origin as evidence. A matching trace permits a different payload. |
 | [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | Large | Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
