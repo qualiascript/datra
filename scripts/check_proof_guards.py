@@ -12,6 +12,8 @@ cases. Every case must still produce its own refinement mismatch.
 Filtered runs with checked interfaces reuse successful public baselines,
 exact rejection batches and isolated GHC type rejections. Use --fresh to recheck them.
 Filtered plans also show which local module roots cover the selected clients.
+Use --typecheck to compile public baselines and refinement cases against the
+current sources in one GHC invocation. This runs no proof or type rejections.
 """
 import argparse
 from contextlib import nullcontext
@@ -56,11 +58,14 @@ def guard_batch(source, cases):
     return text, spans
 
 
+def public_client(source):
+    return (re.search(r"^module\s+\w*Public\w*Guard\s+where", source, re.M) is not None
+            and not re.search(r"\bproofGuard\b", source))
+
+
 def guard_batches(source, cases, batch_size):
     """Batch independent public cases even when a fixture has isolated cases."""
-    public = (batch_size > 1
-              and re.search(r"^module\s+\w*Public\w*Guard\s+where", source, re.M)
-              and not re.search(r"\bproofGuard\b", source))
+    public = batch_size > 1 and public_client(source)
     batches, pending = [], []
 
     def flush():
@@ -31650,12 +31655,15 @@ proofGuard = observedNormalize
 
 
 def guard_module(source):
-    match = re.search(r"^module\s+([\w.]+)", source, re.M)
+    match = liquid.MODULE_DECLARATION.search(source)
     return match[1] if match else "fixture"
 
 
 def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run=False, build_dir=None,
-        fresh=False, clients=()):
+        fresh=False, clients=(), typecheck=False):
+    client_sources = []
+    if typecheck:
+        interface_dir = None
     requested = set(clients)
     unmatched = requested.copy()
     focused = bool(requested or pattern)
@@ -31670,28 +31678,29 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
     reused = 0
     if interface_dir is not None:
         interface_dir = Path(interface_dir).resolve()
-    lock = nullcontext() if dry_run else liquid.compiler_lock()
+    lock = nullcontext() if dry_run or typecheck else liquid.compiler_lock()
     with lock, tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
-        plan, library = liquid.library_plan(build)
-        if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
-            raise SystemExit("Build the library with -fliquid before checking proof guards")
-        temporary = Path(directory)
-        target = temporary / "LiquidInternal.hs"
-        command = ["cabal", f"--project-file={project}"]
-        if build_dir:
-            command.append("--builddir=" + str(build))
-        command += ["exec", "-fliquid", "--", "ghc",
-                   "-v0", "-c", "-fno-code", "-fforce-recomp", "-DDATRA_LIQUID",
-                   "-hide-all-packages",
-                   "-this-unit-id", library["id"],
-                   "-i" + str(Path(library["dist-dir"]) / "build")]
-        if interface_dir is not None:
-            # Prefer freshly checked public refinements over Cabal's interfaces.
-            command.insert(-1, "-i" + str(interface_dir))
-        for dependency in library["depends"]:
-            command.extend(["-package-id", dependency])
+        if not typecheck:
+            plan, library = liquid.library_plan(build)
+            if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
+                raise SystemExit("Build the library with -fliquid before checking proof guards")
+            temporary = Path(directory)
+            target = temporary / "LiquidInternal.hs"
+            command = ["cabal", f"--project-file={project}"]
+            if build_dir:
+                command.append("--builddir=" + str(build))
+            command += ["exec", "-fliquid", "--", "ghc",
+                       "-v0", "-c", "-fno-code", "-fforce-recomp", "-DDATRA_LIQUID",
+                       "-hide-all-packages",
+                       "-this-unit-id", library["id"],
+                       "-i" + str(Path(library["dist-dir"]) / "build")]
+            if interface_dir is not None:
+                # Prefer freshly checked public refinements over Cabal's interfaces.
+                command.insert(-1, "-i" + str(interface_dir))
+            for dependency in library["depends"]:
+                command.extend(["-package-id", dependency])
 
-        planning_modules = liquid.source_modules() if dry_run and focused else None
+        planning_modules = liquid.source_modules() if dry_run and focused and not typecheck else None
         selected_modules = set()
 
         def include_source(source):
@@ -31711,8 +31720,11 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             return config, planning_modules if planning_modules is not None else liquid.source_modules()
 
         def check_group(source, guards):
+            nonlocal checked
             name = guard_module(source)
             if requested and name not in requested:
+                return
+            if typecheck and not public_client(source):
                 return
             selected = [(description, guard) for description, guard in guards.items()
                         if not pattern or re.search(pattern, description)]
@@ -31722,7 +31734,13 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                             f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"', source)
             checks = list(guard_checks(source, guard_batches(source, selected, batch_size)))
             unmatched.discard(name)
-            run_checks(name, source, checks, len(selected))
+            if typecheck:
+                # Include one positive client even when all cases are isolated.
+                client_sources.append(source)
+                client_sources.extend(check.source for check in checks if check.spans)
+                checked += len(selected)
+            else:
+                run_checks(name, source, checks, len(selected))
 
         def run_checks(name, source, checks, case_count):
             nonlocal checked, compiler_calls, reused
@@ -32224,7 +32242,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard presentation = withAtlasPresentation presentation (\\value -> value)\n",
              ("Couldn't match type", "withAtlasPresentation")),
         ]
-        for source_path, description, guard, diagnostics in typing_guards:
+        for source_path, description, guard, diagnostics in (() if typecheck else typing_guards):
             if pattern and not re.search(pattern, description):
                 continue
             source = type_guard_source(
@@ -32240,6 +32258,9 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             run_checks("isolated type guard: " + description, check.source, [check], 1)
     if checked == 0 or unmatched:
         raise SystemExit(f"No proof guards matched filter: {sorted(unmatched) if unmatched else pattern!r}")
+    if typecheck:
+        print(f"GHC typecheck for {checked} public refinement cases and their baselines", flush=True)
+        return liquid.check([], typecheck_clients=client_sources, build_dir=build_dir, dry_run=dry_run)
     if planning_modules is not None:
         roots = guard_roots(planning_modules, selected_modules)
         if roots:
@@ -32253,6 +32274,8 @@ if __name__ == "__main__":
     parser.add_argument("--client", action="append", default=[], metavar="MODULE",
                         help="Select an exact Haskell module name, repeat for multiple clients")
     parser.add_argument("--filter", help="Run only guard descriptions matching this regular expression")
+    parser.add_argument("--typecheck", action="store_true",
+                        help="GHC only, for public client baselines and their refinement mutations")
     parser.add_argument("--interface-dir", type=Path,
                         help="Prefer interfaces from a focused LiquidHaskell check")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
@@ -32262,4 +32285,4 @@ if __name__ == "__main__":
     parser.add_argument("--build-dir", help="Use the Cabal plan and packages from an isolated toolchain build")
     arguments = parser.parse_args()
     run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run, arguments.build_dir,
-        arguments.fresh, arguments.client)
+        arguments.fresh, arguments.client, typecheck=arguments.typecheck)

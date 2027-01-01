@@ -4028,8 +4028,16 @@ alone cannot establish ownership of an arbitrary payload.
   planning roots are `AtlasMerge.Action` and `Charter.Map.Witness`.
   Use `GUARD_FRESH=1` for a fresh focused run. Unfiltered audits, production
   mutations and isolated cases always run the compiler.
-- Use GHC typechecks and targeted Lean builds for quick feedback; report their
-  limits explicitly. Binder checks and source typechecks cannot close proof work.
+- For quick feedback on public clients, use `make typecheck-proof-guards`.
+  One GHC invocation compiles the selected public clients' positive baselines
+  and refinement cases against the current sources. It skips production
+  mutations and intentional GHC type errors. It leaves proof certificates
+  untouched. Run `verify-proof-guards` with current interfaces to establish
+  the actual refinement rejections. GHC checked both Charter clients and
+  their 53 cases in 3.0 seconds. The full set of 3,376 public cases took
+  13.4 seconds in GHC. These timings exclude Cabal setup.
+- Report the limits of targeted Lean builds and GHC typechecks explicitly.
+  Binder checks and source typechecks cannot close proof work.
   Use `--binder` for selected definitions or `--diagnose-module` for every
   definition in one temporary source. Both use `-fno-code` and leave the
   target's proof and interface files untouched. Diagnostics suppress temporary
@@ -4163,6 +4171,9 @@ make -C datra-haskell verify-liquid-plan MODULES='AtlasTransposal AtlasTransposa
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(relabel |owning transposal relabel )' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+# Check both public clients against the current sources before verifying proofs.
+make typecheck-proof-guards \
+  GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=21
 # Check the shared witness dependencies before the public adjunction.
 make -C datra-haskell verify-liquid-plan MODULES=Charter.Map.Witness
 make -C datra-haskell verify-liquid-focused MODULES=Charter.Map.Witness MAX_CHECKS=4

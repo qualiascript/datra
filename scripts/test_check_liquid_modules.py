@@ -514,6 +514,36 @@ class FocusedChecks(unittest.TestCase):
         self.assertEqual((self.cache / "Facade.hi").read_bytes(), interface)
         self.assertFalse(self.compiler_sources[-1][0].parent.exists())
 
+    def test_typecheck_clients_share_the_current_closure_without_certifying_it(self):
+        self.check()
+        self.compiler_commands.clear()
+        old = {p: p.read_bytes() for p in self.cache.rglob("*") if p.is_file()}
+        self.leaf.write_text(self.leaf.read_text() + "newDefinition = ()\n")
+        client = "module ExamplePublicGuard where\nimport Facade\n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            driver.check([], typecheck_clients=[client, client + "guardCase = observed\n"])
+        self.assertEqual(len(self.compiler_commands), 1)
+        command = self.compiler_commands[0]
+        self.assertIn("--make", command)
+        self.assertIn("-fno-code", command)
+        self.assertNotIn("-DDATRA_LIQUID", command)
+        self.assertNotIn("-i" + str(self.cache), command)
+        sources = self.source_snapshots[-1]
+        self.assertEqual(set(sources), {"Leaf.hs", "Facade.hs", "ExamplePublicGuardCheck0.hs",
+                                        "ExamplePublicGuardCheck1.hs"})
+        self.assertIn("newDefinition", sources["Leaf.hs"])
+        self.assertNotIn("guardCase", sources["ExamplePublicGuardCheck0.hs"])
+        self.assertIn("module ExamplePublicGuardCheck1 where", sources["ExamplePublicGuardCheck1.hs"])
+        self.assertIn("guardCase = observed", sources["ExamplePublicGuardCheck1.hs"])
+        self.assertFalse(self.compiler_sources[-1][0].parent.exists())
+        self.assertEqual(old, {p: p.read_bytes() for p in self.cache.rglob("*") if p.is_file()})
+
+    def test_typecheck_client_cannot_shadow_a_library_module(self):
+        (self.haskell / "src/ExamplePublicGuardCheck0.hs").write_text("module ExamplePublicGuardCheck0 where\n")
+        with self.assertRaisesRegex(SystemExit, "Duplicate module"):
+            driver.check([], typecheck_clients=["module ExamplePublicGuard where\n"])
+        self.assertFalse(self.compiler_commands)
+
     def test_failed_typecheck_cleans_temporary_sources(self):
         self.fail = "Facade"
         with self.assertRaises(subprocess.CalledProcessError):

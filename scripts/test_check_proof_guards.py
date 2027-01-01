@@ -1581,6 +1581,35 @@ class FocusedGuardCacheTests(unittest.TestCase):
             guards.run(pattern="^test ", interface_dir=self.cache, **options)
         return output.getvalue()
 
+    def test_public_typecheck_collects_one_baseline_and_all_cases_before_compiling(self):
+        for batch_size, expected in ((2, [0, 2]), (1, [0, 1, 1])):
+            with self.subTest(batch_size=batch_size), patch.object(liquid, "check") as compiler:
+                self.check(typecheck=True, clients=["ExamplePublicGuard"], batch_size=batch_size)
+                compiler.assert_called_once()
+                sources = compiler.call_args.kwargs["typecheck_clients"]
+                self.assertEqual([s.count("{-@ proofGuard") for s in sources], expected)
+                self.assertTrue(all("module ExamplePublicGuard where" in s for s in sources))
+                self.assertFalse(self.calls)
+                self.assertFalse((self.cache / ".proof-guards").exists())
+
+    def test_public_typecheck_skips_ghc_rejections_and_never_uses_checked_interfaces(self):
+        with patch.object(liquid, "check") as compiler, patch.object(liquid, "library_plan") as plan, \
+                contextlib.redirect_stdout(io.StringIO()):
+            guards.run(typecheck=True, clients=["OwnedPageElementPublicGuard"], dry_run=True,
+                       interface_dir=self.root / "absent", build_dir="isolated")
+        compiler.assert_called_once()
+        options = compiler.call_args.kwargs
+        self.assertTrue(options["dry_run"])
+        self.assertEqual(options["build_dir"], "isolated")
+        client = guards.OWNED_PAGE_ELEMENT_PUBLIC_SOURCE
+        cases = list(guards.OWNED_PAGE_ELEMENT_PUBLIC_GUARDS.items())
+        expected = list(guards.guard_checks(client, guard_batches(client, cases, guards.DEFAULT_BATCH_SIZE)))
+        self.assertEqual(len(options["typecheck_clients"]), len(expected))
+        for source in options["typecheck_clients"]:
+            self.assertNotIn("proofGuard owned source = owned {", source)
+            self.assertNotIn("proofGuard domain source = OwnedPageElement", source)
+        plan.assert_not_called()
+
     def test_exact_clients_intersect_descriptions_and_keep_type_checks(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             guards.run(dry_run=True, clients=["MaterializationPublicGuard", "PrimitiveMorphismPublicGuard"])

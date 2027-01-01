@@ -110,6 +110,9 @@ def module_fingerprint(configuration, source, imports, modules, fingerprints):
     }, sort_keys=True).encode())
 
 
+MODULE_DECLARATION = re.compile(r"^module\s+([\w.]+)", re.M)
+
+
 def source_imports(source):
     return re.findall(r"^import\s+(?:qualified\s+)?([\w.]+)", source, re.M)
 
@@ -130,7 +133,7 @@ def source_modules():
     modules = {}
     for path in sorted((HASKELL / "src").rglob("*.hs")):
         source = path.read_text()
-        declaration = re.search(r"^module\s+([\w.]+)", source, re.M)
+        declaration = MODULE_DECLARATION.search(source)
         if declaration:
             name = declaration[1]
             if name in modules:
@@ -196,7 +199,9 @@ def checked_interfaces(cache, configuration, modules, imports):
 
 def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
           build_dir=None, compact=None, max_checks=None, stack_limit=None, heap_growth=None,
-          cached_interfaces=False, diagnose_module=False):
+          cached_interfaces=False, diagnose_module=False, typecheck_clients=()):
+    # Temporary clients can only be GHC inputs, never sources of proof interfaces.
+    typecheck = typecheck or bool(typecheck_clients)
     diagnostic = diagnose_module or bool(binders)
     if cached_interfaces and not diagnostic:
         raise SystemExit("--cached-interfaces requires --binder or --diagnose-module")
@@ -206,6 +211,18 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
         if diagnostic or typecheck:
             raise SystemExit("--max-checks applies only to full-module proof checks and plans")
     modules = source_modules()
+    if typecheck_clients:
+        targets = list(targets)
+        for index, source in enumerate(typecheck_clients):
+            # The baseline and each batch declare the same public module.
+            declaration = MODULE_DECLARATION.search(source)
+            assert declaration is not None
+            name = f"{declaration[1]}Check{index}"
+            if name in modules:
+                raise SystemExit(f"Duplicate module {name}: {modules[name][0]}")
+            text = source[:declaration.start(1)] + name + source[declaration.end(1):]
+            modules[name] = (None, text, source_imports(text))
+            targets.append(name)
     ordered = dependency_order(modules, targets)
     if typecheck and diagnostic:
         raise SystemExit("GHC typechecking checks the selected modules; --binder is a LiquidHaskell diagnostic")
