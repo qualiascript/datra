@@ -10,7 +10,6 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , cachedPreparedDeclarationBranch
-  , cachedBranchSlotTarget
   , scopeDependentDeclarationBranches
   , scopeMatcherLayers
   , resolveLocalDeclarationBranch
@@ -105,7 +104,7 @@ import DatraTypes.Evaluation (EvalM, freshEvalIdentity)
 import DatraTypes.Scope
 import Evaluation.Scope.Internal
 import DatraTypes.Strings qualified as Strings
-import StringInterpolation (CaptureSlot, DeclarativeCapture)
+import StringInterpolation (DeclarativeCapture)
 import StringInterpolation.Matching (MatcherIndex)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -119,17 +118,6 @@ cachedPreparedDeclarationBranch selected = do
   atSlot
     (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
     (declarationPreparedBranches evidence)
-
-cachedBranchSlotTarget
-  :: ScopedDependentDeclarationBranch
-  -> CaptureSlot
-  -> Maybe (Either InterpretingError PreparedDependentSlot)
-cachedBranchSlotTarget selected slot = do
-  evidence <- scopedDeclarationEvidence (scopedDependentDeclarationBranchDeclaration selected)
-  declarationBranchSlotTarget
-    (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
-    slot
-    evidence
 
 scopeDependentDeclarationBranches
   :: Scope

@@ -38,9 +38,11 @@ module DatraTypes.Evaluation
   , SyntaxEvaluator
   , makeSyntaxEvaluator
   , makeSyntaxEvaluatorWithBindings
+  , prepareSyntaxScope
   , observeSyntaxExpression
   , observeSyntaxExpressionWithBindings
   , observeSyntaxTarget
+  , observeSyntaxSlotWith
   , invokeSyntaxBranch
   , DeclarationCapture (..)
   , declarationCaptureExpression
@@ -57,7 +59,10 @@ import Data.Sequence qualified as Seq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST (Expression, GenericArgument)
-import DatraLanguage.DependentDeclaration (BlockEntry)
+import DatraLanguage.DependentDeclaration
+  ( BlockEntry
+  , dependentDeclarationBranchOrdinal
+  )
 import DatraTypes
   ( BinderName
   , EvaluationIdentity
@@ -65,6 +70,7 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError
   , PreparedDependentSlot
+  , declarationBranchSlotTarget
   , forkIdentities
   )
 import DatraTypes.Scope
@@ -73,7 +79,11 @@ import DatraTypes.Scope
   , Scope
   , ScopedDependentDeclaration
   , ScopedDependentDeclarationBranch
+  , scopedDeclarationEvidence
+  , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationBranchValue
   )
+import Evaluation.Scope.Internal (noDeclarationEvidence, withDeclarationEvidencePolicy)
 import StringInterpolation (CaptureSlot)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
@@ -414,11 +424,40 @@ data SyntaxEvaluator = SyntaxEvaluator
       -> Expression
       -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
       -> Either InterpretingError InterpretedValue
+  , syntaxEvaluatorUsesCachedEvidence :: !Bool
   }
 
 observeSyntaxExpression :: SyntaxEvaluator -> Scope -> Interpreter
 observeSyntaxExpression evaluate scope expr =
   fst <$> observeSyntaxExpressionWithBindings evaluate scope expr
+
+-- | Align a root rewrite 'Scope''s evidence policy with the active
+-- 'SyntaxEvaluator' so custom mock evaluators never consult cached standard
+-- evaluator evidence.
+prepareSyntaxScope :: SyntaxEvaluator -> Scope -> Scope
+prepareSyntaxScope evaluate scope
+  | syntaxEvaluatorUsesCachedEvidence evaluate = scope
+  | otherwise = withDeclarationEvidencePolicy noDeclarationEvidence scope
+
+-- | Observe one branch capture slot, reusing its lazy per-slot
+-- 'PreparedBranchCache' when the active 'SyntaxEvaluator' owns the scope's
+-- cached evidence and otherwise delegating directly to 'observeSyntaxTarget'.
+observeSyntaxSlotWith
+  :: SyntaxEvaluator
+  -> ScopedDependentDeclarationBranch
+  -> CaptureSlot
+  -> (Interpreter -> Either InterpretingError PreparedDependentSlot)
+  -> Either InterpretingError PreparedDependentSlot
+observeSyntaxSlotWith evaluate branch slot prepareFresh
+  | syntaxEvaluatorUsesCachedEvidence evaluate
+  , Just evidence <- scopedDeclarationEvidence decl
+  , Just cached <- declarationBranchSlotTarget
+      (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue branch))
+      slot
+      evidence = cached
+  | otherwise = prepareFresh (observeSyntaxTarget evaluate decl slot)
+  where
+    decl = scopedDependentDeclarationBranchDeclaration branch
 
 makeSyntaxEvaluator
   :: (Scope -> Interpreter)
@@ -430,8 +469,8 @@ makeSyntaxEvaluator
         -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
         -> Either InterpretingError InterpretedValue)
   -> SyntaxEvaluator
-makeSyntaxEvaluator observeExpr =
-  makeSyntaxEvaluatorWithBindings (\scope expr -> (, []) <$> observeExpr scope expr)
+makeSyntaxEvaluator observeExpr observeTarget invoke =
+  SyntaxEvaluator (\scope expr -> (, []) <$> observeExpr scope expr) observeTarget invoke False
 
 makeSyntaxEvaluatorWithBindings
   :: (Scope -> Expression -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)]))
@@ -443,7 +482,8 @@ makeSyntaxEvaluatorWithBindings
         -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
         -> Either InterpretingError InterpretedValue)
   -> SyntaxEvaluator
-makeSyntaxEvaluatorWithBindings = SyntaxEvaluator
+makeSyntaxEvaluatorWithBindings observeExpr observeTarget invoke =
+  SyntaxEvaluator observeExpr observeTarget invoke True
 
 -- | Canonical input supplies source slots. Rewriting can also supply a
 -- semantic value already observed or normalized in the caller.

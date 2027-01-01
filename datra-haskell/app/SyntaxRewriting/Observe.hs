@@ -71,7 +71,7 @@ import DatraTypes.Evaluation
   , invokeSyntaxBranch
   , observeSyntaxExpression
   , observeSyntaxExpressionWithBindings
-  , observeSyntaxTarget
+  , observeSyntaxSlotWith
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
@@ -79,7 +79,6 @@ import Evaluation.Expression.Recursion (lazyRecursivePrefix)
 import Evaluation.Scope
   ( AccessReceiverView (..)
   , accessReceiverView
-  , cachedBranchSlotTarget
   , declarationGroupScope
   , openIsolatedProvider
   , resolveLocalDeclarationBranch
@@ -202,13 +201,8 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
     let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
           (structuralCandidateDeclarationBranch candidate)
         outcome = do
-          prepared <- case cachedBranchSlotTarget liveBranch slot of
-            Just cached -> cached
-            Nothing -> prepareDependentSlotWith
-              (observeSyntaxTarget evaluate
-                (scopedDependentDeclarationBranchDeclaration liveBranch)
-                slot)
-              dependentSlot
+          prepared <- observeSyntaxSlotWith evaluate liveBranch slot
+            (\evalTarget -> prepareDependentSlotWith evalTarget dependentSlot)
           expectedType <- preparedDependentSlotExpectedType prepared
           pure (prepared, expectedType)
     in either classifyInterpretingError SemanticProved outcome

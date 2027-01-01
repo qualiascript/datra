@@ -37,6 +37,7 @@ import DatraTypes.Scope
   , DeclarationOccurrence
   , Scope
   , ScopedDependentDeclaration
+  , scopedDeclarationEvidence
   , scopedDeclarationOccurrence
   )
 import Evaluation.Scope.Internal
@@ -47,7 +48,6 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationHead
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
@@ -360,7 +360,7 @@ resolveBranchInverse activeOccurrence scope reference =
           targetOcc = scopedDeclarationOccurrence targetScoped
       in if Just targetOcc == activeOccurrence
           then Right Nothing
-          else case scopedDependentDeclarationBranchEvidence selected >>= declarationCanonicalEvidence of
+          else case scopedDeclarationEvidence targetScoped >>= declarationCanonicalEvidence of
             Nothing -> Right Nothing
             Just evidenceEither -> Just . declarationCanonicalInverse <$> evidenceEither
   where

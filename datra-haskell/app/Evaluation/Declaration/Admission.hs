@@ -74,7 +74,9 @@ declarationNameAlternatives role mCached evaluate branches =
   where
     alternative cached parts =
       let partList = NonEmpty.toList parts
-          cache = maybe (buildPreparedBranchCache evaluate parts) id cached
+          cache = case cached of
+            Just existing | Right _ <- preparedBranchCacheValue existing -> existing
+            _ -> buildPreparedBranchCache evaluate parts
           prepared = preparedBranchCacheValue cache
           (nameLang, matchCandidate) = case prepared of
             Left failure -> (Left failure, const (Left failure))

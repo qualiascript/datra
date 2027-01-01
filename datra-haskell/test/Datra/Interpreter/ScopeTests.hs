@@ -10,6 +10,7 @@ import DatraTypes
   , ProtectedOutcome (..)
   , Decision (..)
   , DeclarationSourceWitness (..)
+  , declarationNameSelector
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (functionDomain, functionCodomain)
   , FunctionFailure (NoApplicableFunctionAlternative)
@@ -162,11 +163,16 @@ import Evaluation.Scope
 import DatraTypes.Scope
   ( OpenedDeclarationProvider (..)
   , Scope
-  , declarationGroupEntries
   , declarationGroupMembers
+  , scopedDeclarationEvidence
   , scopedDeclarationOccurrence
   )
-import Evaluation.Scope.Fixtures (activationIdentity, firstOccurrence, withoutAdmission)
+import Evaluation.Scope.Fixtures
+  ( activationIdentity
+  , firstOccurrence
+  , withoutAdmission
+  , withoutDeclarationEvidence
+  )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
@@ -711,8 +717,8 @@ modulePreparationTests = testGroup "module preparation"
       group <- maybe (assertFailure "expected declaration group for Std" >> fail "unreachable") pure
         (scopedDeclarationGroupForValue qualifiedFamily)
       let retained = declarationGroupMembers group
-      case (declarationGroupEntries group, declarationGroupEntries (preparedModuleDeclarations unqualified), declarationGroupEntries (preparedModuleDeclarations qualified)) of
-        ([(_, Just _)], [(_, Just _)], [(_, Just _)]) -> pure ()
+      case (map scopedDeclarationEvidence retained, map scopedDeclarationEvidence (declarationGroupMembers (preparedModuleDeclarations unqualified)), map scopedDeclarationEvidence (declarationGroupMembers (preparedModuleDeclarations qualified))) of
+        ([Just _], [Just _], [Just _]) -> pure ()
         _ -> assertFailure "module preparation lost the declaration name evidence"
       assertEqual "the complete declaration has one retained occurrence" 1 (length retained)
       assertBool "unqualified opening preserves the same lexical occurrence"
@@ -849,11 +855,11 @@ declarationAdmissionTests = testGroup "block name admission"
         (executeScopeLayersIn scope [[first, second]] (identifier "this"))
       group <- maybe (assertFailure "the completed block did not retain its admitted declarations" >> fail "unreachable") pure
         (scopedDeclarationGroupForValue thisVal)
-      case declarationGroupEntries group of
-        [(owner, Just _), _] -> do
-          let observe scoped admitted
+      case declarationGroupMembers group of
+        [owner, _] | Just _ <- scopedDeclarationEvidence owner -> do
+          let observe scoped
                 | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence owner
-                , Just evidence <- admitted = declarationNameSelector evidence key
+                , Just evidence <- scopedDeclarationEvidence scoped = declarationNameSelector evidence key
                 | otherwise = Left (UnknownIdentifier "unexpected_membership_probe")
           selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe keyNonEmpty group)
           assertEqual "the retained inverse recovers the ordered witness"
@@ -879,10 +885,11 @@ declarationAdmissionTests = testGroup "block name admission"
         (executeScopeLayersIn scope [[first, second]] (identifier "this"))
       group <- maybe (assertFailure "the completed block did not retain its admitted declarations" >> fail "unreachable") pure
         (scopedDeclarationGroupForValue thisVal)
-      case declarationGroupEntries group of
-        [(owner, Just evidence), _] -> do
-          let admittedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner (Just evidence)))
-              uncheckedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner Nothing))
+      case declarationGroupMembers group of
+        [owner, _] | Just _ <- scopedDeclarationEvidence owner -> do
+          let admittedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner))
+              uncheckedFamily = enumeratedDeclarationFamily emptyNamedNamespace
+                (Just (project (withoutDeclarationEvidence owner)))
           coalized <- either (fail . show) pure (coalizeDependentDeclarationFamily admittedFamily)
           rowsVal <- maybe (assertFailure "the ordinal path discarded the admitted branch" >> fail "unreachable") pure coalized
           assertEqual "the ordinal path has the original capture family" (finiteOrdinal 5)
@@ -1033,13 +1040,15 @@ declarationAdmissionTests = testGroup "block name admission"
         (executeScopeLayersIn scope [[brokenRule, firstOrdinary, secondOrdinary]] (identifier "this"))
       group <- maybe (assertFailure "expected admitted declarations group with rule and two ordinary declarations" >> fail "unreachable") pure
         (scopedDeclarationGroupForValue thisVal)
-      case declarationGroupEntries group of
-        [(ruleDecl, Just _), (firstDecl, Just _), _] -> do
-          let observe scoped admitted
+      case declarationGroupMembers group of
+        [ruleDecl, firstDecl, _]
+          | Just _ <- scopedDeclarationEvidence ruleDecl
+          , Just _ <- scopedDeclarationEvidence firstDecl -> do
+          let observe scoped
                 | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence ruleDecl
-                , Just evidence <- admitted = declarationNameSelector evidence key
+                , Just evidence <- scopedDeclarationEvidence scoped = declarationNameSelector evidence key
                 | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence firstDecl
-                , Just evidence <- admitted = declarationNameSelector evidence key
+                , Just evidence <- scopedDeclarationEvidence scoped = declarationNameSelector evidence key
                 | otherwise = Left (UnknownIdentifier "unexpected_sibling_probe")
           keyNonEmpty <- either (fail . show) pure (Strings.validateNonEmptyDatraString key)
           selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe keyNonEmpty group)

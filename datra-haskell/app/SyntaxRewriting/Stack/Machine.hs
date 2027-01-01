@@ -95,7 +95,6 @@ import SyntaxRewriting.Stack.Monad
 import SyntaxRewriting.Stack.Types
   ( ApplyArgMode (..)
   , BlockedCaptureTarget (..)
-  , ContainerFrame (..)
   , ContainerSpec
   , ContainerStep (..)
   , FrameReturnTarget (ReturnNormal)

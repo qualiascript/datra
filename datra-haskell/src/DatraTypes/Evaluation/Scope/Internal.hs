@@ -33,6 +33,11 @@ module Evaluation.Scope.Internal
   , declarationGroupHasForwardedSyntax
   , declarationBranchesOf
   , withBranchProvider
+  , contextualTargetNonEmpty
+  , declarationBranchSkeletonLang
+  , declarationStaticNameLang
+  , identifierHeadAcceptsName
+  , declarationAcceptsName
   , layerDeclarationGroup
   , layerContent
   , layerIsLocal
@@ -72,6 +77,11 @@ import Evaluation.Value
   , declarationGroupHasForwardedSyntax
   , declarationBranchesOf
   , withBranchProvider
+  , contextualTargetNonEmpty
+  , declarationBranchSkeletonLang
+  , declarationStaticNameLang
+  , identifierHeadAcceptsName
+  , declarationAcceptsName
   , layerDeclarationGroup
   , layerContent
   , layerIsLocal

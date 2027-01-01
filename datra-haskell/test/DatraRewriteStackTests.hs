@@ -198,7 +198,6 @@ import Evaluation.Scope
   , scopeVisibleDeclarationCandidates
   , scopedDeclarationGroupForValue
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationHead

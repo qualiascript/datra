@@ -84,9 +84,13 @@ import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Internal
-  ( DependentDeclarationBinding (EvaluatedDeclarationBinding, SourceDeclarationBinding)
+  ( DeclarationEvidencePolicy
+  , DependentDeclarationBinding (EvaluatedDeclarationBinding, SourceDeclarationBinding)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
+  , applyDeclarationEvidencePolicy
+  , makeDeclarationEvidencePolicy
   )
+import StringInterpolation (CaptureSlot)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
   , selectUnprotectedDeclaration
