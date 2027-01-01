@@ -137,19 +137,20 @@ runExpressionIn
   -> String
   -> Either SourceFailure InterpretedValue
 runExpressionIn stdScope source = do
+  scope <- first SourceParseFailure stdScope
   expression <- first SourceParseFailure
     (parseSourceIn stdScope "test/Datra/TestSupport.hs" ("(" <> source <> "\n)"))
-  first SourceEvaluationFailure (evaluateClosedExpression expression)
+  first SourceEvaluationFailure (evaluateExpressionInScope scope expression)
 
 runProgramIn
   :: StandardLibraryScope
   -> String
   -> Either SourceFailure InterpretedValue
 runProgramIn stdScope source = do
+  scope <- first SourceParseFailure stdScope
   expression <- first SourceParseFailure
     (parseSourceIn stdScope "test/Datra/TestSupport.hs" ("(do\n" <> source <> "\n)"))
-  first SourceEvaluationFailure
-    (executeWithModules emptyPreparedModules expression)
+  first SourceEvaluationFailure (executeExpressionInScope scope expression)
 
 hostBinding :: DependentDeclarationBinding
 hostBinding = either (error . show) id datraDeclaration
@@ -211,7 +212,7 @@ expressionCaseIn
   -> String
   -> TestTree
 expressionCaseIn stdScope name source expected =
-  testCase name (assertRendered expected (runExpressionIn stdScope source))
+  testCase name (assertRenderedIn stdScope expected (runExpressionIn stdScope source))
 
 programCaseIn
   :: StandardLibraryScope
@@ -220,7 +221,7 @@ programCaseIn
   -> String
   -> TestTree
 programCaseIn stdScope name source expected =
-  testCase name (assertRendered expected (runProgramIn stdScope source))
+  testCase name (assertRenderedIn stdScope expected (runProgramIn stdScope source))
 
 expressionFailureCaseIn
   :: StandardLibraryScope
@@ -230,7 +231,7 @@ expressionFailureCaseIn
   -> TestTree
 expressionFailureCaseIn stdScope name source expected =
   testCase name
-    (assertFailureResult name expected (runExpressionIn stdScope source))
+    (assertFailureResultIn stdScope name expected (runExpressionIn stdScope source))
 
 programFailureCaseIn
   :: StandardLibraryScope
@@ -240,30 +241,33 @@ programFailureCaseIn
   -> TestTree
 programFailureCaseIn stdScope name source expected =
   testCase name
-    (assertFailureResult name expected (runProgramIn stdScope source))
+    (assertFailureResultIn stdScope name expected (runProgramIn stdScope source))
 
-assertRendered
+assertRenderedIn
   :: Show failure
-  => String
+  => StandardLibraryScope
+  -> String
   -> Either failure InterpretedValue
   -> Assertion
-assertRendered expected result =
+assertRenderedIn stdScope expected result =
   case result of
     Left failure -> assertFailure ("unexpected failure: " <> show failure)
     Right value -> assertEqual "rendered Datra value"
-      expected (renderInterpretedValue value)
+      expected (renderInterpretedValueInScope (either (const hostScope) id stdScope) value)
 
-assertFailureResult
+assertFailureResultIn
   :: (Eq failure, Show failure)
-  => String
+  => StandardLibraryScope
+  -> String
   -> failure
   -> Either failure InterpretedValue
   -> Assertion
-assertFailureResult label expected result =
+assertFailureResultIn stdScope label expected result =
   case result of
     Left failure -> assertEqual label expected failure
     Right value -> assertFailure
-      (label <> ": unexpectedly produced " <> renderInterpretedValue value)
+      (label <> ": unexpectedly produced "
+        <> renderInterpretedValueInScope (either (const hostScope) id stdScope) value)
 
 first :: (left -> right) -> Either left value -> Either right value
 first transform = either (Left . transform) Right
