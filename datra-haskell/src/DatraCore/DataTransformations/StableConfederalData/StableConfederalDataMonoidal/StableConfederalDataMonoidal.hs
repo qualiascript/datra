@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | The symmetric monoidal category of stable confederal data
 -- and its commutative monads.
 module StableConfederalDataMonoidal

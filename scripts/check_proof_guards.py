@@ -3029,6 +3029,89 @@ proofGuard l r = horizontalSumObserver l r (\p -> p) (\_ -> ())
 }
 
 
+STABLE_ENDOFUNCTOR_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module StableEndofunctorPublicGuard where
+import StableConfederalDataMonoidal
+import StableConfederalData.Presheaf
+
+{-@ observedBuild ::
+      obj:(forall v. StableConfederalData v -> StableConfederalData (t v))
+      -> arr:(forall a b. s:StableConfederalData a -> u:StableConfederalData b
+          -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+          -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions (obj s) (obj u) h})
+      -> (forall v x. d:StableConfederalData v -> p:StableConfederalDataValue (t v) x
+          -> {PreservesConfederalIdentity arr d p})
+      -> (forall a b c x. s:StableConfederalData a -> m:StableConfederalData b
+          -> u:StableConfederalData c
+          -> g:{StableConfederalDataHom b c | BetweenConfederalActions m u g}
+          -> f:{StableConfederalDataHom a b | BetweenConfederalActions s m f}
+          -> p:StableConfederalDataValue (t a) x
+          -> {PreservesConfederalComposition arr s m u g f p})
+      -> StableConfederalDataEndofunctor t @-}
+observedBuild
+  :: (forall v. StableConfederalData v -> StableConfederalData (t v))
+  -> (forall a b. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b))
+  -> (forall v x. StableConfederalData v -> StableConfederalDataValue (t v) x -> ())
+  -> (forall a b c x. StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+      -> StableConfederalDataHom b c -> StableConfederalDataHom a b -> StableConfederalDataValue (t a) x -> ())
+  -> StableConfederalDataEndofunctor t
+observedBuild obj arr unit compose = stableConfederalDataEndofunctor obj arr unit compose
+
+{-@ observedArrow :: k:StableConfederalDataEndofunctor t
+      -> s:StableConfederalData a -> u:StableConfederalData b
+      -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+      -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions
+            (mapStableConfederalDataObject k s) (mapStableConfederalDataObject k u) h} @-}
+observedArrow :: StableConfederalDataEndofunctor t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b)
+observedArrow = mapStableConfederalDataArrow
+
+{-@ observedIdentity :: k:StableConfederalDataEndofunctor t
+      -> d:StableConfederalData a -> e:StableConfederalData a -> p:StableConfederalDataValue (t a) x
+      -> {mapStableConfederalDataHom (mapStableConfederalDataArrow k d d identityStableConfederalDataHom) p == p} @-}
+observedIdentity :: StableConfederalDataEndofunctor t
+  -> StableConfederalData a -> StableConfederalData a -> StableConfederalDataValue (t a) x -> ()
+observedIdentity k d _ p = stableConfederalEndofunctorIdentity k d p
+
+{-@ observedOrder :: k:StableConfederalDataEndofunctor t
+      -> d:StableConfederalData a
+      -> g:{StableConfederalDataHom a a | BetweenConfederalActions d d g}
+      -> f:{StableConfederalDataHom a a | BetweenConfederalActions d d f}
+      -> p:StableConfederalDataValue (t a) x
+      -> {mapStableConfederalDataHom (mapStableConfederalDataArrow k d d (composeStableConfederalDataHoms g f)) p ==
+          mapStableConfederalDataHom (mapStableConfederalDataArrow k d d g)
+            (mapStableConfederalDataHom (mapStableConfederalDataArrow k d d f) p)} @-}
+observedOrder :: StableConfederalDataEndofunctor t -> StableConfederalData a
+  -> StableConfederalDataHom a a -> StableConfederalDataHom a a -> StableConfederalDataValue (t a) x -> ()
+observedOrder k d g f p = stableConfederalEndofunctorComposition k d d d g f p
+"""
+
+
+STABLE_ENDOFUNCTOR_PUBLIC_GUARDS = {
+    "stable endofunctor " + label: public_observation_guard(
+        STABLE_ENDOFUNCTOR_PUBLIC_SOURCE, "observed" + name, old, new)
+    for label, name, old, new in [
+        ("requires the mapped endpoints", "Build", "BetweenConfederalActions (obj s) (obj u) h", "True"),
+        ("requires identity", "Build", "PreservesConfederalIdentity arr d p", "True"),
+        ("requires composition", "Build", "PreservesConfederalComposition arr s m u g f p", "True"),
+        ("requires the input endpoints", "Arrow", "BetweenConfederalActions s u f", "True"),
+        ("uses the supplied action", "Identity", "k d d identityStableConfederalDataHom", "k e e identityStableConfederalDataHom"),
+        ("preserves the input report", "Identity", "p == p", "p /= p"),
+        ("requires the first arrow", "Order", "BetweenConfederalActions d d f", "True"),
+        ("requires the second arrow", "Order", "BetweenConfederalActions d d g", "True"),
+        ("preserves order", "Order", "composeStableConfederalDataHoms g f", "composeStableConfederalDataHoms f g"),
+    ]
+}
+
+
 ATLAS_MAP_FEDERATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -33895,6 +33978,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(DAY_PUBLIC_SOURCE, DAY_PUBLIC_GUARDS)
         check_group(SINGLETON_PUBLIC_SOURCE, SINGLETON_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
+        check_group(STABLE_ENDOFUNCTOR_PUBLIC_SOURCE, STABLE_ENDOFUNCTOR_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

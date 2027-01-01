@@ -19502,13 +19502,29 @@
         "StableConfederalDataEndofunctor",
         "CommutativeStableConfederalDataMonad"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "stableConfederalDataEndofunctor",
+        "mapStableConfederalDataObject",
+        "mapStableConfederalDataArrow",
+        "stableConfederalFmap",
+        "mapMonadObject"
+      ],
+      "refinements": [
+        "stableConfederalDataEndofunctor",
+        "mapStableConfederalDataArrow",
+        "stableConfederalEndofunctorIdentity",
+        "stableConfederalEndofunctorComposition",
+        "stableConfederalFmap",
+        "stableConfederalBind"
+      ],
       "lean_target": "Datra.Executable.StableConfederalDataMonoidal",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "PreservesConfederalIdentity",
+        "PreservesConfederalComposition"
+      ],
       "refinement_aliases": []
     },
     {

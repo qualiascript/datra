@@ -619,6 +619,23 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("dataTransversalCompatible f", middle)
         self.assertIn("proofGuard = composeDataTransversalHoms", middle)
 
+    def test_endofunctor_checks_report_laws_and_order_on_the_same_family(self):
+        source = guards.STABLE_ENDOFUNCTOR_PUBLIC_SOURCE
+        cases = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 9))
+        self.assertEqual(len(batch.spans), 9)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        self.assertNotIn("import StableConfederalDataMonoidal.", source)
+        for omitted, retained in (("identity", "composition"), ("composition", "identity")):
+            case = cases["stable endofunctor requires " + omitted]
+            self.assertNotIn("PreservesConfederal" + omitted.title(), case)
+            self.assertIn("PreservesConfederal" + retained.title(), case)
+            self.assertIn("stableConfederalDataEndofunctor obj arr unit compose", case)
+        order = cases["stable endofunctor preserves order"]
+        self.assertIn("composeStableConfederalDataHoms f g", order)
+        self.assertIn("stableConfederalEndofunctorComposition k d d d g f p", order)
+        self.assertIn("k e e identityStableConfederalDataHom", cases["stable endofunctor uses the supplied action"])
+
     def test_map_federation_checks_both_navigation_endpoints_and_the_selected_map(self):
         source = guards.ATLAS_MAP_FEDERATION_PUBLIC_SOURCE
         cases = guards.ATLAS_MAP_FEDERATION_PUBLIC_GUARDS

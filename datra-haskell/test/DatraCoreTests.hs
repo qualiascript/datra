@@ -1669,8 +1669,9 @@ identityStableConfederalEndofunctor =
   stableConfederalDataEndofunctor
     identityStableConfederalObject
     identityStableConfederalArrow
-    (const ())
-    (\_ _ _ _ _ -> ())
+    (\_ (IdentityStableConfederalValue _) -> ())
+    (\_ _ _ second first (IdentityStableConfederalValue value) ->
+      stableConfederalDataHomComposition second first value)
 
 identityStableConfederalUnit
   :: StableConfederalData values
@@ -4445,14 +4446,16 @@ testRestrictedDataTransformations = do
             pure ()
   stableConfederalEndofunctorIdentity
       identityStableConfederalEndofunctor
-      testStableConfederalData `seq`
+      testStableConfederalData
+      (IdentityStableConfederalValue input) `seq`
     stableConfederalEndofunctorComposition
       identityStableConfederalEndofunctor
       testStableConfederalData
       testStableConfederalData
       testStableConfederalData
+      doubleStableConfederalData
       incrementStableConfederalData
-      incrementStableConfederalData `seq`
+      (IdentityStableConfederalValue input) `seq`
         stableConfederalMonadLeftIdentity
           identityStableConfederalMonad
           testStableConfederalData `seq`
@@ -4481,6 +4484,21 @@ testRestrictedDataTransformations = do
       && identityStableConfederalNatural joinedIdentityValue == 29
       && identityHorizontalSumComponents identityFubiniValue == (11, 17)
     )
+
+  let report = IdentityStableConfederalValue input
+      observeMapped arrow = identityStableConfederalNatural
+        (mapStableConfederalDataHom (wrapArrow arrow) report)
+      observeTwice first second = identityStableConfederalNatural
+        (mapStableConfederalDataHom (wrapArrow second)
+          (mapStableConfederalDataHom (wrapArrow first) report))
+  assert "the identity effect preserves both composition orders and symbolic units"
+    (observeMapped identityStableConfederalDataHom == 29
+      && observeMapped confederalForward == 60
+      && observeMapped confederalReverse == 59
+      && observeMapped confederalForward == observeTwice incrementStableConfederalData doubleStableConfederalData
+      && observeMapped confederalReverse == observeTwice doubleStableConfederalData incrementStableConfederalData
+      && observeTwice identityStableConfederalDataHom incrementStableConfederalData == 30
+      && observeTwice incrementStableConfederalData identityStableConfederalDataHom == 30)
 
   assert "Fubini commutes with distinct actions on the left and right reports"
     (identityHorizontalSumComponents (mapStableConfederalDataHom fubini mappedPair) == (12, 34)

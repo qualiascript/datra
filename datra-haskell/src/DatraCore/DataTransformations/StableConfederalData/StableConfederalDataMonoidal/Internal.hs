@@ -1,6 +1,11 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
 
 -- | Hidden implementation of the symmetric monoidal base category and its
 -- commutative monads.
@@ -32,101 +37,116 @@ import HorizontalSum
 import StableConfederalData.Presheaf
   ( StableConfederalData
   , StableConfederalDataHom
+  , StableConfederalDataValue
+#ifdef DATRA_LIQUID
+  , composeStableConfederalDataHoms
+  , identityStableConfederalDataHom
+  , mapStableConfederalDataHom
+#endif
   )
 
--- | An endofunctor on the category of stable confederal data.
--- @transform@ maps defunctionalized presheaf carriers to carriers.
-type role StableConfederalDataEndofunctor nominal
-data StableConfederalDataEndofunctor
-  (transform :: Type -> Type) =
-  StableConfederalDataEndofunctor
-    (forall values.
-      StableConfederalData values
-      -> StableConfederalData (transform values))
-    (forall source target.
-      StableConfederalData source
-      -> StableConfederalData target
-      -> StableConfederalDataHom source target
-      -> StableConfederalDataHom
-           (transform source) (transform target))
-    (forall values.
-      StableConfederalData values
-      -> ())
-    (forall source middle target.
-      StableConfederalData source
-      -> StableConfederalData middle
-      -> StableConfederalData target
-      -> StableConfederalDataHom middle target
-      -> StableConfederalDataHom source middle
-      -> ())
+{-@ predicate PreservesConfederalIdentity A D P =
+      mapStableConfederalDataHom (A D D identityStableConfederalDataHom) P == P @-}
+{-@ predicate PreservesConfederalComposition A S M U G F P =
+      mapStableConfederalDataHom (A S U (composeStableConfederalDataHoms G F)) P ==
+      mapStableConfederalDataHom (A M U G) (mapStableConfederalDataHom (A S M F) P) @-}
 
--- | Construct an endofunctor from its object and arrow actions and the two
--- functor-law witnesses.
--- ALIGN: STACONFDA-MONAD-FUNCTOR.
-stableConfederalDataEndofunctor
-  :: (forall values.
-       StableConfederalData values
-       -> StableConfederalData (transform values))
-  -> (forall source target.
-       StableConfederalData source
-       -> StableConfederalData target
-       -> StableConfederalDataHom source target
-       -> StableConfederalDataHom
-            (transform source) (transform target))
-  -> (forall values.
-       StableConfederalData values
-       -> ())
-  -> (forall source middle target.
-       StableConfederalData source
-       -> StableConfederalData middle
-       -> StableConfederalData target
-       -> StableConfederalDataHom middle target
-       -> StableConfederalDataHom source middle
-       -> ())
-  -> StableConfederalDataEndofunctor transform
-stableConfederalDataEndofunctor =
+-- | An endofunctor on stable confederal data. The laws compare the
+-- two results at the very same object and transformed report.
+type role StableConfederalDataEndofunctor nominal
+{-@ data StableConfederalDataEndofunctor t = StableConfederalDataEndofunctor
+      { objectAction :: forall v. StableConfederalData v -> StableConfederalData (t v)
+      , arrowAction :: forall a b. s:StableConfederalData a -> u:StableConfederalData b
+          -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+          -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions (objectAction s) (objectAction u) h}
+      , functorIdentity :: forall v x. d:StableConfederalData v -> p:StableConfederalDataValue (t v) x
+          -> {PreservesConfederalIdentity arrowAction d p}
+      , functorComposition :: forall a b c x. s:StableConfederalData a -> m:StableConfederalData b
+          -> u:StableConfederalData c
+          -> g:{StableConfederalDataHom b c | BetweenConfederalActions m u g}
+          -> f:{StableConfederalDataHom a b | BetweenConfederalActions s m f}
+          -> p:StableConfederalDataValue (t a) x
+          -> {PreservesConfederalComposition arrowAction s m u g f p}
+      } @-}
+data StableConfederalDataEndofunctor (t :: Type -> Type) =
   StableConfederalDataEndofunctor
+    (forall v. StableConfederalData v -> StableConfederalData (t v))
+    (forall a b. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b))
+    (forall v x. StableConfederalData v -> StableConfederalDataValue (t v) x -> ())
+    (forall a b c x. StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+      -> StableConfederalDataHom b c -> StableConfederalDataHom a b -> StableConfederalDataValue (t a) x -> ())
+
+-- | Both endpoint and component laws refer to these stored actions.
+-- ALIGN: STACONFDA-MONAD-FUNCTOR.
+{-@ reflect stableConfederalDataEndofunctor @-}
+{-@ stableConfederalDataEndofunctor ::
+      obj:(forall v. StableConfederalData v -> StableConfederalData (t v))
+      -> arr:(forall a b. s:StableConfederalData a -> u:StableConfederalData b
+          -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+          -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions (obj s) (obj u) h})
+      -> (forall v x. d:StableConfederalData v -> p:StableConfederalDataValue (t v) x
+          -> {PreservesConfederalIdentity arr d p})
+      -> (forall a b c x. s:StableConfederalData a -> m:StableConfederalData b
+          -> u:StableConfederalData c
+          -> g:{StableConfederalDataHom b c | BetweenConfederalActions m u g}
+          -> f:{StableConfederalDataHom a b | BetweenConfederalActions s m f}
+          -> p:StableConfederalDataValue (t a) x
+          -> {PreservesConfederalComposition arr s m u g f p})
+      -> StableConfederalDataEndofunctor t @-}
+stableConfederalDataEndofunctor
+  :: (forall v. StableConfederalData v -> StableConfederalData (t v))
+  -> (forall a b. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b))
+  -> (forall v x. StableConfederalData v -> StableConfederalDataValue (t v) x -> ())
+  -> (forall a b c x. StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+      -> StableConfederalDataHom b c -> StableConfederalDataHom a b -> StableConfederalDataValue (t a) x -> ())
+  -> StableConfederalDataEndofunctor t
+stableConfederalDataEndofunctor obj arr unit comp = StableConfederalDataEndofunctor obj arr unit comp
 
 -- | Apply the endofunctor to an object.
-mapStableConfederalDataObject
-  :: StableConfederalDataEndofunctor transform
-  -> StableConfederalData values
-  -> StableConfederalData (transform values)
-mapStableConfederalDataObject
-  (StableConfederalDataEndofunctor objectMap _ _ _) = objectMap
+{-@ reflect mapStableConfederalDataObject @-}
+mapStableConfederalDataObject :: StableConfederalDataEndofunctor t
+  -> StableConfederalData v -> StableConfederalData (t v)
+mapStableConfederalDataObject (StableConfederalDataEndofunctor obj _ _ _) d = obj d
 
--- | Categorical 'fmap' for natural transformations.
-mapStableConfederalDataArrow
-  :: StableConfederalDataEndofunctor transform
-  -> StableConfederalData source
-  -> StableConfederalData target
-  -> StableConfederalDataHom source target
-  -> StableConfederalDataHom
-       (transform source) (transform target)
-mapStableConfederalDataArrow
-  (StableConfederalDataEndofunctor _ arrowMap _ _) = arrowMap
+-- | Apply the arrow action at the actual endpoints.
+{-@ reflect mapStableConfederalDataArrow @-}
+{-@ ple mapStableConfederalDataArrow @-}
+{-@ mapStableConfederalDataArrow :: k:StableConfederalDataEndofunctor t
+      -> s:StableConfederalData a -> u:StableConfederalData b
+      -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+      -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions
+            (mapStableConfederalDataObject k s) (mapStableConfederalDataObject k u) h} @-}
+mapStableConfederalDataArrow :: StableConfederalDataEndofunctor t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b)
+mapStableConfederalDataArrow (StableConfederalDataEndofunctor _ arr _ _) s u f = arr s u f
 
--- | Invoke the endofunctor identity-law witness.
 -- ALIGN: STACONFDA-MONAD-FUNCTOR-IDENTITY.
-stableConfederalEndofunctorIdentity
-  :: StableConfederalDataEndofunctor transform
-  -> StableConfederalData values
-  -> ()
-stableConfederalEndofunctorIdentity
-  (StableConfederalDataEndofunctor _ _ law _) = law
+{-@ ple stableConfederalEndofunctorIdentity @-}
+{-@ stableConfederalEndofunctorIdentity :: k:StableConfederalDataEndofunctor t
+      -> d:StableConfederalData v -> p:StableConfederalDataValue (t v) x
+      -> {mapStableConfederalDataHom (mapStableConfederalDataArrow k d d identityStableConfederalDataHom) p == p} @-}
+stableConfederalEndofunctorIdentity :: StableConfederalDataEndofunctor t
+  -> StableConfederalData v -> StableConfederalDataValue (t v) x -> ()
+stableConfederalEndofunctorIdentity (StableConfederalDataEndofunctor _ _ law _) d p = law d p
 
--- | Invoke the endofunctor composition-law witness.
 -- ALIGN: STACONFDA-MONAD-FUNCTOR-COMP.
-stableConfederalEndofunctorComposition
-  :: StableConfederalDataEndofunctor transform
-  -> StableConfederalData source
-  -> StableConfederalData middle
-  -> StableConfederalData target
-  -> StableConfederalDataHom middle target
-  -> StableConfederalDataHom source middle
-  -> ()
-stableConfederalEndofunctorComposition
-  (StableConfederalDataEndofunctor _ _ _ law) = law
+{-@ ple stableConfederalEndofunctorComposition @-}
+{-@ stableConfederalEndofunctorComposition :: k:StableConfederalDataEndofunctor t
+      -> s:StableConfederalData a -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataHom b c | BetweenConfederalActions m u g}
+      -> f:{StableConfederalDataHom a b | BetweenConfederalActions s m f}
+      -> p:StableConfederalDataValue (t a) x
+      -> {mapStableConfederalDataHom (mapStableConfederalDataArrow k s u (composeStableConfederalDataHoms g f)) p ==
+          mapStableConfederalDataHom (mapStableConfederalDataArrow k m u g)
+            (mapStableConfederalDataHom (mapStableConfederalDataArrow k s m f) p)} @-}
+stableConfederalEndofunctorComposition :: StableConfederalDataEndofunctor t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataHom b c -> StableConfederalDataHom a b
+  -> StableConfederalDataValue (t a) x -> ()
+stableConfederalEndofunctorComposition (StableConfederalDataEndofunctor _ _ _ law) s m u g f p = law s m u g f p
 
 -- | A commutative monad on the symmetric monoidal category of stable
 -- confederal data.
@@ -213,6 +233,13 @@ stableConfederalReturn
 
 -- | Monad endofunctor action, analogous to Haskell's 'fmap'.
 -- ALIGN: STACONFDA-MONAD-FMAP.
+{-@ reflect stableConfederalFmap @-}
+{-@ ple stableConfederalFmap @-}
+{-@ stableConfederalFmap :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> u:StableConfederalData b
+      -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+      -> {h:StableConfederalDataHom (t a) (t b) |
+            BetweenConfederalActions (mapMonadObject k s) (mapMonadObject k u) h} @-}
 stableConfederalFmap
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData source
@@ -221,8 +248,8 @@ stableConfederalFmap
   -> StableConfederalDataHom
        (transform source) (transform target)
 stableConfederalFmap
-  (CommutativeStableConfederalDataMonad functor _ _ _ _ _ _ _) =
-    mapStableConfederalDataArrow functor
+  (CommutativeStableConfederalDataMonad functor _ _ _ _ _ _ _) s u f =
+    mapStableConfederalDataArrow functor s u f
 
 -- | Monad multiplication, analogous to Haskell's 'join'.
 -- ALIGN: STACONFDA-MONAD-JOIN.
@@ -239,6 +266,11 @@ stableConfederalJoin
 -- | Haskell-style Kleisli bind in the stable-confederal presheaf category.
 -- ALIGN: STACONFDA-MONAD-BIND.
 -- ALIGN: STACONFDA-MONAD-EVALUATE.
+{-@ stableConfederalBind :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> StableConfederalDataHom a (t b)
+      -> {g:StableConfederalDataHom b (t c) | BetweenConfederalActions m (mapMonadObject k u) g}
+      -> StableConfederalDataHom a (t c) @-}
 stableConfederalBind
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData middle
@@ -255,13 +287,14 @@ stableConfederalBind monad middle target computation continuation =
       continuation
     Category.. computation
 
+{-@ reflect mapMonadObject @-}
 mapMonadObject
   :: CommutativeStableConfederalDataMonad transform
   -> StableConfederalData values
   -> StableConfederalData (transform values)
 mapMonadObject
-  (CommutativeStableConfederalDataMonad functor _ _ _ _ _ _ _) =
-    mapStableConfederalDataObject functor
+  (CommutativeStableConfederalDataMonad functor _ _ _ _ _ _ _) d =
+    mapStableConfederalDataObject functor d
 
 -- | The symmetric Fubini map witnessing compatibility with horizontal sum.
 -- ALIGN: STACONFDA-MONAD-FUBINI.
