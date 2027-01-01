@@ -4918,29 +4918,48 @@ testCaptureFrameRebaseRefreshesCompletedCaptures = do
         [ "Tag := \"ok\" | \"no\""
         , "rule `pick %Tag [(first %(Expr)); (second %(Expr))?]` := (((Tag; [Expr; Expr]) | (Tag; [Expr])) -> Any) (do yield \"branch0\")"
         , "rule `only_two %Tag first %(Expr) second %(Expr)` := ((Tag; Expr; Expr) -> Any) (do yield \"matched\")"
-        , "rule `hold_on_fwd` := ForwardType"
+        , "rule `hold_fwd %ForwardType` := (ForwardType -> Any) (do yield \"held\")"
         ]
-  -- 1. Two-branch competing rule: branch 0 must win after ForwardType wakes
-  --    (not fall through to branch 1 with `hold_on_fwd second "b"`).
+  -- 1a. CaptureFrame rebase: capture 1 (`hold_fwd "x"`) suspends on ForwardType
+  --     inside CaptureFrame while capture 0 (`_t`) sits blocked in csCompleted.
+  --     Waking ForwardType rebases ApplyArgFrame and CaptureFrame so branch 0 wins.
   (scTwo, rwTwoRes) <- rewriteHostFixture
     ( preamble
-        <> [ "f := (_t : Tag -> ForwardType) (do yield pick _t first hold_on_fwd second \"b\")"
+        <> [ "f := (_t : Tag -> ForwardType) (do yield pick _t first (hold_fwd \"x\") second \"b\")"
            , "let ForwardType := Any"
            ]
     )
     "f \"ok\""
-  rwTwo <- req "rewrite two-branch rebase" rwTwoRes
-  assertBool "two-branch rule selected branch 0 instead of leaving 'second' unresolved"
+  rwTwo <- req "rewrite two-branch CaptureFrame rebase" rwTwoRes
+  assertBool ("two-branch CaptureFrame rebase selected branch 0; got: " <> show rwTwo)
     (not (containsIdentifier "second" rwTwo))
-  valTwo <- req "eval two-branch rebase" (executeExpressionInScope scTwo rwTwo)
-  assertEqual "two-branch rebase evaluates cleanly" "\"branch0\""
-    =<< req "render two-branch rebase" (canonicalValueText valTwo)
+  valTwo <- req "eval two-branch CaptureFrame rebase" (executeExpressionInScope scTwo rwTwo)
+  assertEqual "two-branch CaptureFrame rebase evaluates cleanly" "\"branch0\""
+    =<< req "render two-branch CaptureFrame rebase" (canonicalValueText valTwo)
+
+  -- 1b. Settlement-time rebased HoldingPreparedCandidate: capture 1 finishes
+  --     immediately so branch 0 suspends at HoldingPreparedCandidate on `_t`
+  --     under an ApplyArgFrame blocked on ForwardType; settling after
+  --     ForwardType publishes must advance branch 0 via the rebased scope.
+  (scSettle, rwSettleRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "f := (_t : Tag -> ForwardType) (do yield pick _t first \"a\" second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "f \"ok\""
+  rwSettle <- req "rewrite two-branch settlement rebase" rwSettleRes
+  assertBool ("two-branch settlement rebase selected branch 0; got: " <> show rwSettle)
+    (not (containsIdentifier "second" rwSettle))
+  valSettle <- req "eval two-branch settlement rebase" (executeExpressionInScope scSettle rwSettle)
+  assertEqual "two-branch settlement rebase evaluates cleanly" "\"branch0\""
+    =<< req "render two-branch settlement rebase" (canonicalValueText valSettle)
 
   -- 2. Single-branch rule (no competing fallback): must settle cleanly after
   --    ForwardType wakes rather than rejecting with stale blocker on _t.
   (scOne, rwOneRes) <- rewriteHostFixture
     ( preamble
-        <> [ "g := (_t : Tag -> ForwardType) (do yield only_two _t first hold_on_fwd second \"b\")"
+        <> [ "g := (_t : Tag -> ForwardType) (do yield only_two _t first (hold_fwd \"x\") second \"b\")"
            , "let ForwardType := Any"
            ]
     )
@@ -4956,7 +4975,7 @@ testCaptureFrameRebaseRefreshesCompletedCaptures = do
   --    provided by ApplyArgFrame), only_two must NOT falsely accept.
   (_, rwNegRes) <- rewriteHostFixture
     ( preamble
-        <> [ "h := (_t : Tag -> ForwardType) (do yield only_two missing_tag first hold_on_fwd second \"b\")"
+        <> [ "h := (_t : Tag -> ForwardType) (do yield only_two missing_tag first (hold_fwd \"x\") second \"b\")"
            , "let ForwardType := Any"
            ]
     )

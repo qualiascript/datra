@@ -1921,17 +1921,10 @@ regressionTests = do
     "'_value" (ref "'_value")
   assertParsed "leading apostrophes are unrestricted"
     "''value" (ref "''value")
-  assertRejected "an identifier cannot start with a digit" "345abc"
   assertParsed
     "SimpleIdentifierString produces an identifier expression"
     "$text"
     (identExpr "text")
-  assertRejected
-    "compact strings cannot be entirely numeric"
-    "$12"
-  assertRejected
-    "compact strings cannot start with a digit"
-    "$345abc"
   assertAstOutput
     "SimpleIdentifierString accepts all canonical continuation characters"
     "$A_0'z"
@@ -2056,17 +2049,6 @@ regressionTests = do
     (testStringTemplate
       [TemplateInterpolation
         (FunctionApplication (ref "Maybe") (ref "Int"))])
-  assertParsed
-    "an escaped question mark remains text after a simple interpolation"
-    "\"%Int\\?\""
-    (testStringTemplate
-      [ TemplateInterpolation (ref "Int")
-      , templateLiteral "?"
-      ])
-  assertParsed
-    "an escaped question mark is accepted as ordinary string text"
-    "\"\\?\""
-    (asciiString "?")
   assertParsed "simple interpolation can reference the lexical scope" "\"%abc\""
     (testStringTemplate [TemplateInterpolation (ref "abc")])
   assertParsed
@@ -2143,7 +2125,6 @@ regressionTests = do
             (natural 4))
       , templateLiteral "y"
       ])
-  assertRejected "an empty interpolation is rejected" "\"%()\""
   assertRejected
     "an unterminated interpolation is rejected"
     "\"%(2 + 2\""

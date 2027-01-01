@@ -48,6 +48,8 @@ import SyntaxRewriting.Stack.Suspend
   , rebaseParentFrame
   , rootScopeOf
   , subtreeMatchesWake
+  , tryAdvanceHeldCandidate
+  , tryAdvanceHeldScopeOpen
   , unzipSuspendedSubtree
   )
 import SyntaxRewriting.Stack.Types
@@ -97,13 +99,16 @@ data SpeculationOutcome
   = SpeculationPartial [ContainerSlot] [VerifiedDeferredWork]
   | SpeculationComplete [ReadySlot] [VerifiedDeferredWork]
 
--- | Settle a blocked suspended root: first attempt transactional defer-and-verify
--- on innermost speculatable containers, then fall back to leftmost rejection.
+-- | Settle a blocked suspended root: first resume any leaf unblocked by a
+-- rebased enclosing frame (e.g. an @ApplyArgFrame@ whose signature now binds
+-- its parameter), then attempt transactional defer-and-verify on innermost
+-- speculatable containers, and finally fall back to leftmost rejection.
 settleBlocked :: SuspendedNode -> StackM (StackResume, [ParentFrame])
 settleBlocked rootSusp = do
   let suspRootScope = rootScopeOf rootSusp
   settled <- runMaybeT $ asum
-    [ MaybeT (trySpeculateSubtree suspRootScope rootSusp)
+    [ MaybeT (unzipLeftmostLeafM tryRebasedLeaf suspRootScope rootSusp)
+    , MaybeT (trySpeculateSubtree suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchCandidate True) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchPhrase True) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchScopeOpen True) suspRootScope rootSusp)
@@ -113,13 +118,21 @@ settleBlocked rootSusp = do
     ]
   maybe throwExhausted pure settled
   where
-    unzipLeftmostLeaf matchLeaf = unzipSuspendedSubtree SubtreeUnzipPolicy
+    unzipLeftmostLeafM matchLeaf = unzipSuspendedSubtree SubtreeUnzipPolicy
       { policyFilterChild = const True
       , policyOverrideFrame = \_ _ -> Nothing
-      , policyMatchLeaf = \inSpec env expr occ kind -> pure (matchLeaf inSpec env expr occ kind)
+      , policyMatchLeaf = matchLeaf
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
       , policyContainerPendingWakes = \_ -> []
       }
+
+    unzipLeftmostLeaf matchLeaf =
+      unzipLeftmostLeafM (\inSpec env expr occ kind -> pure (matchLeaf inSpec env expr occ kind))
+
+    tryRebasedLeaf _ env expr occ kind = case kind of
+      LeafHeldCandidate held -> tryAdvanceHeldCandidate env expr occ held
+      LeafHeldScopeOpen held -> tryAdvanceHeldScopeOpen env occ held
+      LeafHeldPhrase _ -> pure Nothing
 
     matchCandidate onlySpec inSpec env expr occ (LeafHeldCandidate held)
       | not onlySpec || inSpec = Just (ResumeRejectHeld env expr occ held)

@@ -65,7 +65,10 @@ import Evaluation.Scope.Frame
   , tieFrameDeclarations
   )
 import SyntaxRewriting.Candidates (advanceCaptureContinuation)
-import SyntaxRewriting.Diagnostics (filterFallbackRejectionsAndBlocked)
+import SyntaxRewriting.Diagnostics
+  ( FallbackRejectionPolicy
+  , filterFallbackRejectionsAndBlocked
+  )
 import SyntaxRewriting.Observe (observeSemantic)
 import SyntaxRewriting.Types
   ( BlockedDeclarationPublication (..)
@@ -201,12 +204,13 @@ admitBlockEffects evaluate baseScope allEffects =
 
 finalizeNodeEffects
   :: SyntaxEvaluator
+  -> FallbackRejectionPolicy
   -> Scope
   -> DeclarationOccurrence
   -> RewriteOutcome
   -> [CandidateRejection]
   -> (RewriteOutcome, [CandidateRejection])
-finalizeNodeEffects evaluate env occ outcome rejections =
+finalizeNodeEffects evaluate fallbackPolicy env occ outcome rejections =
   case declarationEffectsForOutcome occ outcome of
     firstEffect : restEffects ->
       ( outcome
@@ -218,7 +222,8 @@ finalizeNodeEffects evaluate env occ outcome rejections =
     [] -> case rejections of
       _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
         let fallbackObs = observeSemantic evaluate env (ObserveExpression (outcomeExpression outcome))
-            (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked fallbackObs rejections
+            (filteredRejs, blocked) =
+              filterFallbackRejectionsAndBlocked fallbackPolicy fallbackObs rejections
             nextDecls = case NonEmpty.nonEmpty (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked) of
               Nothing -> outcomeDeclarations outcome
               Just nonEmptyEffects | not (null blocked) -> UnadmittedDeclarations nonEmptyEffects

@@ -72,6 +72,7 @@ import SyntaxRewriting.Admission
   )
 import SyntaxRewriting.Capture (bindDeclarationCaptureParameters)
 import SyntaxRewriting.Candidates (candidateStateAtTopLevel)
+import SyntaxRewriting.Diagnostics (FallbackRejectionPolicy (FallbackCoreForm))
 import SyntaxRewriting.Observe
   ( bindingsFromObservation
   , expressionMayProduceNamedBindings
@@ -188,7 +189,7 @@ classifyExpressionContainer expr = case expr of
   MaybeThen left right -> do
     bodyIdent <- freshIdentity
     pure (MultiSlotContainer
-      (maybeThenContainerSpec expr bodyIdent)
+      (maybeThenContainerSpec bodyIdent)
       (MaybeThenSlots (SlotOpaque, left) (SlotOpaque, right)))
   _ ->
     let holes = collectRewriteHoles expr
@@ -196,8 +197,8 @@ classifyExpressionContainer expr = case expr of
          HoleDone _ -> LeafExpression expr
          _ ->
            let spec
-                 | expressionPropagatesNamedBindings expr = namedPropagatingContainerSpec expr
-                 | otherwise = plainContainerSpec expr
+                 | expressionPropagatesNamedBindings expr = namedPropagatingContainerSpec
+                 | otherwise = plainContainerSpec
            in MultiSlotContainer spec (fmap (SlotOpaque,) holes)
 
 expressionPropagatesNamedBindings :: Expression -> Bool
@@ -431,7 +432,6 @@ declarationContainerSpec eval headId rhsId declaration = ContainerSpec
   , containerSlotBindings = \_ _ _ -> []
   , containerProvisionalPublications = \synthOcc -> provisionalPublicationFor synthOcc declaration
   , containerFinalize = \_ -> finalizeNonPublishing
-      (DeclarationExpression declaration)
       (DeclarationExpression . fmap readySlotExpr)
   , containerSpeculation = Nothing
   , containerLineSplice = Nothing
@@ -509,40 +509,40 @@ nonPublishingContainerSpec analyzeScopes slotBindings finalize = ContainerSpec
   }
 
 finalizeNonPublishing
-  :: Expression
-  -> (f ReadySlot -> Expression)
+  :: (f ReadySlot -> Expression)
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> f ReadySlot
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizeNonPublishing _effectOrigExpr buildExpr baseScope maybeOcc rejections allSlots = do
+finalizeNonPublishing buildExpr baseScope maybeOcc rejections allSlots = do
   eval <- askEvaluator
   let raw = ordinaryOutcome NoDeclarations NoSelection (buildExpr allSlots)
   occ <- maybe freshOccurrence pure maybeOcc
-  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope occ raw rejections
+  let (finalOutcome, finalRejections) =
+        finalizeNodeEffects eval FallbackCoreForm baseScope occ raw rejections
   pure (ReadyTree finalOutcome finalRejections, [])
 
-maybeThenContainerSpec :: Expression -> EvaluationIdentity -> ContainerSpec MaybeThenSlots
-maybeThenContainerSpec origExpr bodyIdent =
+maybeThenContainerSpec :: EvaluationIdentity -> ContainerSpec MaybeThenSlots
+maybeThenContainerSpec bodyIdent =
   nonPublishingContainerSpec
     (\baseScope _ -> MaybeThenSlots baseScope (enterDependentDeclarationScope bodyIdent baseScope))
     (\_ _ _ -> [])
-    (finalizeNonPublishing origExpr (\(MaybeThenSlots l r) -> MaybeThen (readySlotExpr l) (readySlotExpr r)))
+    (finalizeNonPublishing (\(MaybeThenSlots l r) -> MaybeThen (readySlotExpr l) (readySlotExpr r)))
 
-plainContainerSpec :: Expression -> ContainerSpec (RewriteHoles Expression)
-plainContainerSpec origExpr =
+plainContainerSpec :: ContainerSpec (RewriteHoles Expression)
+plainContainerSpec =
   nonPublishingContainerSpec
     (\baseScope cells -> fmap (const baseScope) cells)
     (\_ _ _ -> [])
-    (finalizeNonPublishing origExpr (finalizeOrdinaryShape . fillRewriteHoles . fmap readySlotExpr))
+    (finalizeNonPublishing (finalizeOrdinaryShape . fillRewriteHoles . fmap readySlotExpr))
 
-namedPropagatingContainerSpec :: Expression -> ContainerSpec (RewriteHoles Expression)
-namedPropagatingContainerSpec origExpr =
+namedPropagatingContainerSpec :: ContainerSpec (RewriteHoles Expression)
+namedPropagatingContainerSpec =
   nonPublishingContainerSpec
     (\baseScope cells -> snd (mapAccumL (step baseScope) Seq.empty cells))
     namedBindingsFor
-    (finalizeNonPublishing origExpr (finalizeOrdinaryShape . fillRewriteHoles . fmap readySlotExpr))
+    (finalizeNonPublishing (finalizeOrdinaryShape . fillRewriteHoles . fmap readySlotExpr))
   where
     step baseScope prefixBindings cell =
       let slotScope = extendNamedBindings (toList prefixBindings) baseScope

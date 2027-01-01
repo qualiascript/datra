@@ -10,6 +10,8 @@ module SyntaxRewriting.Stack.Suspend
   , rebaseParentFrame
   , unzipSuspendedSubtree
   , tryWakeSubtree
+  , tryAdvanceHeldScopeOpen
+  , tryAdvanceHeldCandidate
   ) where
 
 import Control.Monad (guard)
@@ -301,9 +303,19 @@ tryWakeHeldScopeOpen
   -> Maybe DeclarationOccurrence
   -> HeldScopeOpen
   -> StackM (Maybe StackResume)
-tryWakeHeldScopeOpen wakeScoped newEnv maybeOcc held = runMaybeT $ do
-  let prevMissing@(MissingDeclaration name) = heldScopeOpenBlocker held
-  guard (declarationAcceptsName name wakeScoped)
+tryWakeHeldScopeOpen wakeScoped newEnv maybeOcc held =
+  let MissingDeclaration name = heldScopeOpenBlocker held
+  in if declarationAcceptsName name wakeScoped
+       then tryAdvanceHeldScopeOpen newEnv maybeOcc held
+       else pure Nothing
+
+tryAdvanceHeldScopeOpen
+  :: Scope
+  -> Maybe DeclarationOccurrence
+  -> HeldScopeOpen
+  -> StackM (Maybe StackResume)
+tryAdvanceHeldScopeOpen newEnv maybeOcc held = runMaybeT $ do
+  let prevMissing = heldScopeOpenBlocker held
   eval <- lift askEvaluator
   case heldScopeOpenMode held of
     HeldAccessOpen {} ->
@@ -321,8 +333,19 @@ tryWakeHeldCandidate
   -> Maybe DeclarationOccurrence
   -> HeldCandidate
   -> StackM (Maybe StackResume)
-tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held = runMaybeT $ do
-  guard (any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped) (heldCandidateBlockers held))
+tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held =
+  if any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
+       (heldCandidateBlockers held)
+    then tryAdvanceHeldCandidate newEnv expr maybeOcc held
+    else pure Nothing
+
+tryAdvanceHeldCandidate
+  :: Scope
+  -> Expression
+  -> Maybe DeclarationOccurrence
+  -> HeldCandidate
+  -> StackM (Maybe StackResume)
+tryAdvanceHeldCandidate newEnv expr maybeOcc held = runMaybeT $ do
   eval <- lift askEvaluator
   case heldCandidateStage held of
     HoldingCaptureTarget blocked -> do
