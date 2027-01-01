@@ -279,7 +279,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/NaturalEncoding.hs",
       "haskell_declaration": "unpairPair",
       "lean_namespace": "Datra.Executable.Ordinal",
-      "lean_declaration": "pair_unpairNatural"
+      "lean_declaration": "unpairNatural_pair"
     },
     {
       "id": "CHAIN-LOOKUP-POSITION",
@@ -6657,6 +6657,34 @@
       "haskell_declaration": "lookupRank",
       "lean_namespace": "Datra.Executable",
       "lean_declaration": "Dominion.lookupRank_sound"
+    },
+    {
+      "id": "DOMINION-EMBED-DECODER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Internal.hs",
+      "haskell_declaration": "embed",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "embed_elementAt"
+    },
+    {
+      "id": "DOMINION-LOOKUP-EXACT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
+      "haskell_declaration": "lookupRank",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "lookupRank_some_iff"
+    },
+    {
+      "id": "DOMINION-LOOKUP-MISSING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
+      "haskell_declaration": "lookupRank",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "lookupRank_none_iff"
+    },
+    {
+      "id": "DOMINION-LOOKUP-REJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
+      "haskell_declaration": "lookupRank",
+      "lean_namespace": "Datra.Executable.Dominion",
+      "lean_declaration": "lookupRank_reject"
     },
     {
       "id": "DOMINION-LOOKUP-ROUNDTRIP",
@@ -14038,12 +14066,15 @@
         "MembershipDominion",
         "CountableSet"
       ],
-      "reflected": [],
+      "reflected": [
+        "elementAt",
+        "embed"
+      ],
       "refinements": [
         "dominion"
       ],
       "lean_target": "Datra.Executable.Dominion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -17289,7 +17320,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Dominion/Dominion.hs",
       "module": "Dominion",
       "lean_target": "Datra.Executable.MembershipDominion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "lookupRank",
         "membershipDominion"

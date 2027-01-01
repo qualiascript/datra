@@ -47,6 +47,9 @@ dominion = Internal.dominion
 
 -- | Accept a decoder candidate only at its actual forward rank.
 -- ALIGN: DOMINION-LOOKUP-RANK.
+-- ALIGN: DOMINION-LOOKUP-EXACT.
+-- ALIGN: DOMINION-LOOKUP-MISSING.
+-- ALIGN: DOMINION-LOOKUP-REJECT.
 {-@ reflect lookupRank @-}
 {-@ lookupRank :: owner:Dominion a -> index:Natural
       -> Maybe {value:a | rank owner value == index} @-}

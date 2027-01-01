@@ -34,12 +34,11 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-All 45 `AtlasTransposals` modules are aligned. Check `Dominion.Internal`
-and `Dominion` together next. A single public client can distinguish
-the decoder returned by `elementAt (embed owner)` from checked
-`lookupRank`, including a successful decode at the wrong rank. Check
-the client against the existing interfaces before changing these widely
-imported modules.
+All 45 `AtlasTransposals` modules are aligned. Check `NaturalEncoding`
+with the existing public ordinal client next. The two inverse laws for
+pairs, the corresponding list laws and normalization of decoded ordinal
+coefficients can share a baseline and one rejection batch. Use the
+existing cross-language fixtures for raw codes and normalized values.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -503,12 +502,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,901 registered correspondences and zero
+The inventory check passes with 1,905 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 243 are marked aligned,
-31 partial and 13 pending. Of the partial modules, 18 need proof or observation
+Of 287 inventoried modules, 245 are marked aligned,
+29 partial and 13 pending. Of the partial modules, 16 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -516,13 +515,13 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,878 distinct qualified Lean names in the
-manifest and checks the axioms of 902 declarations. Its selection covers
+The native audit resolves all 1,883 distinct qualified Lean names in the
+manifest and checks the axioms of 957 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
-arithmetic, page and Atlas construction, materialization at fixed indices,
-chained Dominion Atlases and coalization. Of these declarations, 82 require
-no axioms. The other 820 use only `propext`, `Classical.choice` and
+arithmetic, natural encoding, Dominion decoding, page and Atlas construction,
+materialization at fixed indices, chained Dominion Atlases and coalization.
+Of these declarations, 90 require no axioms. The other 867 use only `propext`, `Classical.choice` and
 `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -2474,7 +2473,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 18 P-only rows alongside the constructor that consumes its
+Close each of the 16 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2608,6 +2607,34 @@ Run the 46 worker guards with `GUARD_BATCH_SIZE=20` and
 `GUARD_FILTER='^(chained (region selection|presentation|assembly|owner|canonical|coverage|Dominion) |two-page coverage )'`.
 The five public clients and four GHC scope checks take 14 compiler calls
 on a cold guard cache and none on an unchanged replay.
+
+### Dominion decoding and enumeration
+
+[`Dominion.Internal`](../src/DatraCore/Atlases/Core/Dominion/Internal.hs)
+stores the two supplied functions and the proof that decoding a value's
+rank recovers it. `MembershipDominion` restricts the carrier to the stored
+predicate. The [public constructor and eliminators](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs)
+preserve that predicate and the supplied Dominion.
+`Dominion.mk_functions`, `rank_injective`, `MembershipDominion.package` and
+`unrank_accepted` give the corresponding [Lean statements](../../datra-lean/Executable/Dominion.lean).
+
+`elementAt (embed owner)` returns the entire raw decoder. In the
+[lookup model](../../datra-lean/Executable/DominionLookup.lean),
+`embed_elementAt` is equality of functions. `lookupRank_some_iff` and
+`lookupRank_none_iff` characterize the checked result by the forward
+rank and its image. `lookupRank_reject` covers the case where the raw
+decoder succeeds at the wrong index. `lookupRank_semantics` identifies
+successful lookup with the rank of the embedding in the written category.
+The core fixture doubles ranks and decodes by division. Both 2 and 3
+decode to 1. Only 2 gives a successful checked lookup. A decoder that
+rejects odd indices returns no candidate at 3 through either interface.
+
+The full LiquidHaskell checks pass 3, 12 and 16 constraints for
+`Dominion.Internal`, `Dominion` and `Dominion.Tags`. The public client
+checks the constructor, coherence, rank and both decoders, including
+failure, and rejects widening the membership carrier. Its 13 rejections
+and the ten tag cases share two baselines and two batches, with all four
+results reused in 0.3 seconds on a warm run.
 
 ### Chained coalition insertion
 
@@ -3459,8 +3486,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 805
-  compiler calls across 3,235 guards. A batch size of eight schedules 967 calls.
+  clients. The default batch of 16 independent public cases schedules 804
+  compiler calls across 3,245 guards. A batch size of eight schedules 967 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3545,7 +3572,7 @@ python3 scripts/audit_alignment.py --remaining markdown
 python3 scripts/audit_alignment.py --remaining markdown --module Charter
 # List open workers in each family separately from the downstream impact.
 python3 scripts/audit_alignment.py --remaining --module DomanialInclusion --module Charter
-python3 scripts/audit_alignment.py --remaining --module Dominion.Internal --module Dominion
+python3 scripts/audit_alignment.py --remaining --module Folio.Presentation --module Folio.Internal
 python3 scripts/audit_alignment.py CoalitionElement coalitionElement rechartCoalition coalitionFromCharted coalitionUnrankAt
 python3 scripts/audit_alignment.py normalizedRawPreimage --contracts --affected
 python3 scripts/audit_alignment.py dominionAdjunction --module DomanialInclusion.Hom --contracts
@@ -3581,7 +3608,13 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module AtlasSequence --module PageElements.Ownership \
   --module PageElements.Construction --module Atlas.Construction --module ChainedDominionAtlas \
   --module Atlas.Morphism.Index --module Atlas.Materialization.Index \
-  --module AtlasTransposal --module OrderedAtlasTransposal > /tmp/DatraAuditNames.lean
+  --module AtlasTransposal --module OrderedAtlasTransposal \
+  --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal > /tmp/DatraAuditNames.lean
+for name in Dominion.lookupRank_semantics MembershipDominion.unrank_accepted \
+    Ordinal.coefficientTuple_encode Ordinal.encode_coefficientTuple Ordinal.unpairNaturalGo_bounds \
+    Ordinal.pairNatural_injective Ordinal.unpairNatural_second_le; do
+  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
+done
 for name in OwnsChainedAllocation.of_action chainedDominionAtlasMap_retains rawCoalition_reconstruct \
     rawCoalitionInsertion_valid rawCoalitionInsertion_canonical chainedCoalitionInsertion_reindex; do
   echo "#print axioms Datra.Executable.ChainedDominionAtlas.$name" >> /tmp/DatraAuditNames.lean
@@ -3995,8 +4028,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [Dominion.Internal](../src/DatraCore/Atlases/Core/Dominion/Internal.hs) | P | Medium | Close constructor/observation correspondence, including off-image decoder behavior. |
-| [Dominion](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs) | P | Medium | Close public lookup/decoder observations, including rejected candidates and off-image results. |
 | [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) | P | Medium | Close the encoding inventory and ordinal integration. |
 | [Folio.Presentation](../src/DatraCore/Atlases/Core/Folio/Presentation.hs) | P | Medium | Close constructor/eliminator and interval-transport coverage, including the chosen inverse operations. |
 | [Folio.Internal](../src/DatraCore/Atlases/Core/Folio/Internal.hs) | P | Medium | Close all exposed lookup/transport observations against the exact stored spine. |

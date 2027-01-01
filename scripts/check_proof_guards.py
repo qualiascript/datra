@@ -23856,19 +23856,102 @@ DOMINION_TAGS_PUBLIC_GUARDS = {
     "Dominion tags decode only zero for the unit": tag_guard("observedUnit", "result ==", "result /="),
 }
 
-DOMINION_LOOKUP_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Dominion/Dominion.hs"
-DOMINION_LOOKUP_GUARDS = {
-    "Dominion rank lookup rejects a candidate with a different forward rank": """
-{-@ proofGuard :: owner:Dominion a -> index:Natural -> Maybe {value:a | rank owner value /= index} @-}
-proofGuard :: Dominion a -> Natural -> Maybe a
-proofGuard = lookupRank
-""",
-    "Dominion rank lookup retains the round trip": """
-{-@ proofGuard :: owner:Dominion a -> value:a -> {lookupRank owner (rank owner value) /= Just value} @-}
-proofGuard :: Dominion a -> a -> ()
-proofGuard = lookupRankRoundTrip
-""",
+DOMINION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module DominionPublicGuard where
+import Dominion
+import Numeric.Natural (Natural)
+
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect unrank @-}
+{-@ opaque-reflect dominionMembership @-}
+{-@ opaque-reflect memberDominion @-}
+
+{-@ observedConstructor :: encode:(a -> Natural) -> decode:(Natural -> Maybe a)
+      -> (x:a -> {decode (encode x) == Just x})
+      -> {result:Dominion a | rank result == encode && unrank result == decode} @-}
+observedConstructor :: (a -> Natural) -> (Natural -> Maybe a) -> (a -> ()) -> Dominion a
+observedConstructor = dominion
+
+{-@ observedCoherence :: owner:Dominion a -> value:a
+      -> {unrank owner (rank owner value) == Just value} @-}
+observedCoherence :: Dominion a -> a -> ()
+observedCoherence = dominionCoherence
+
+{-@ observedSound :: owner:Dominion a -> index:Natural
+      -> Maybe {value:a | rank owner value == index} @-}
+observedSound :: Dominion a -> Natural -> Maybe a
+observedSound = lookupRank
+
+{-@ observedRoundTrip :: owner:Dominion a -> value:a
+      -> {lookupRank owner (rank owner value) == Just value} @-}
+observedRoundTrip :: Dominion a -> a -> ()
+observedRoundTrip = lookupRankRoundTrip
+
+{-@ observedMiss :: owner:Dominion a -> index:{Natural | unrank owner index == Nothing}
+      -> {result:Maybe a | result == Nothing} @-}
+observedMiss :: Dominion a -> Natural -> Maybe a
+observedMiss = lookupRank
+
+{-@ observedCandidate :: owner:Dominion a -> index:Natural
+      -> {value:a | unrank owner index == Just value}
+      -> {result:Maybe a | result == (if rank owner value == index then Just value else Nothing)} @-}
+observedCandidate :: Dominion a -> Natural -> a -> Maybe a
+observedCandidate owner index _ = lookupRank owner index
+
+{-@ observedMembership :: accepts:(a -> Bool) -> carrier:Dominion ({x:a | accepts x})
+      -> {result:MembershipDominion a | dominionMembership result == accepts && memberDominion result == carrier} @-}
+observedMembership :: (a -> Bool) -> Dominion a -> MembershipDominion a
+observedMembership = membershipDominion
+
+{-@ observedCarrier :: owner:MembershipDominion a -> Dominion ({x:a | dominionMembership owner x}) @-}
+observedCarrier :: MembershipDominion a -> Dominion a
+observedCarrier = memberDominion
+
+{-@ observedEnumeration :: owner:Dominion a -> index:Natural
+      -> {result:Maybe a | result == unrank owner index} @-}
+observedEnumeration :: Dominion a -> Natural -> Maybe a
+observedEnumeration owner index = elementAt (embed owner) index
+"""
+
+
+def dominion_guard(name, old, new):
+    return public_observation_guard(DOMINION_PUBLIC_SOURCE, name, old, new)
+
+
+DOMINION_PUBLIC_GUARDS = {
+    "Dominion constructor retains the rank function": dominion_guard(
+        "observedConstructor", "rank result == encode", "rank result /= encode"),
+    "Dominion constructor retains the entire decoder": dominion_guard(
+        "observedConstructor", "unrank result == decode", "unrank result /= decode"),
+    "Dominion constructor requires coherence": dominion_guard(
+        "observedConstructor", "{decode (encode x) == Just x}", "()"),
+    "Dominion decoder recovers the input": dominion_guard(
+        "observedCoherence", "== Just value", "/= Just value"),
+    "Dominion rank lookup rejects a candidate with a different forward rank": dominion_guard(
+        "observedSound", "== index", "/= index"),
+    "Dominion rank lookup retains the round trip": dominion_guard(
+        "observedRoundTrip", "== Just value", "/= Just value"),
+    "Dominion rank lookup preserves a missing candidate": dominion_guard(
+        "observedMiss", "result == Nothing", "result /= Nothing"),
+    "Dominion rank lookup accepts the candidate at its rank": dominion_guard(
+        "observedCandidate", "then Just value", "then Nothing"),
+    "Dominion rank lookup discards an off-image decoder result": dominion_guard(
+        "observedCandidate", "else Nothing", "else Just value"),
+    "Dominion package retains the membership predicate": dominion_guard(
+        "observedMembership", "== accepts", "/= accepts"),
+    "Dominion package retains the supplied carrier": dominion_guard(
+        "observedMembership", "== carrier", "/= carrier"),
+    "existential Dominion packaging cannot discard membership": dominion_guard(
+        "observedCarrier", "Dominion ({x:a | dominionMembership owner x})", "Dominion a"),
+    "Dominion enumeration retains every decoder result": dominion_guard(
+        "observedEnumeration", "result == unrank", "result /= unrank"),
 }
+
 RANKED_DOMINION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs"
 
 CONSTRUCTION_PUBLIC_SOURCE = r"""
@@ -24310,16 +24393,6 @@ proofGuard finalPage traceLimit action = AtlasData finalPage traceLimit action
   (\\_ _ -> ()) (\\_ _ _ -> ()) (\\_ _ _ -> ()) (\\_ _ _ _ _ _ -> ())
 """,
 }
-
-MEMBERSHIP_DOMINION_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Dominion/Internal.hs"
-MEMBERSHIP_DOMINION_GUARDS = {
-    "existential Dominion packaging cannot discard membership": """
-{-@ proofGuard :: MembershipDominion a -> Dominion a @-}
-proofGuard :: MembershipDominion a -> Dominion a
-proofGuard = memberDominion
-""",
-}
-
 
 MERGE_RESOLUTION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -29807,18 +29880,17 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (PAGE_ARROW_SOURCE, PAGE_ARROW_GUARDS),
                                     (TERRITORY_SOURCE, TERRITORY_GUARDS),
                                     (PAGE_API_SOURCE, PAGE_API_GUARDS),
-                                    (DOMINION_LOOKUP_SOURCE, DOMINION_LOOKUP_GUARDS),
                                     (PAGINATION_API_SOURCE, PAGINATION_API_GUARDS),
                                     (PAGE_INDEX_SOURCE, PAGE_INDEX_GUARDS),
                                     (ATLAS_SOURCE, ATLAS_GUARDS),
                                     (ATLAS_PRESENTATION_SOURCE, ATLAS_PRESENTATION_GUARDS),
                                     (ATLAS_CONSTRUCTION_SOURCE, ATLAS_CONSTRUCTION_GUARDS),
                                     (ATLAS_DATA_SOURCE, ATLAS_DATA_GUARDS),
-                                    (MEMBERSHIP_DOMINION_SOURCE, MEMBERSHIP_DOMINION_GUARDS),
                                     (MERGE_CELL_SOURCE, MERGE_CELL_GUARDS)]:
             check_group(source_path.read_text(), guards)
 
         check_group(CONSTRUCTION_PUBLIC_SOURCE, CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(DOMINION_PUBLIC_SOURCE, DOMINION_PUBLIC_GUARDS)
         check_group(DOMINION_TAGS_PUBLIC_SOURCE, DOMINION_TAGS_PUBLIC_GUARDS)
         check_group(COALITION_ELEMENT_PUBLIC_SOURCE, COALITION_ELEMENT_PUBLIC_GUARDS)
         check_group(COALITION_PUBLIC_SOURCE, COALITION_PUBLIC_GUARDS)

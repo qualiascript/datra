@@ -445,6 +445,11 @@ testRankedDominionOffImage =
           index <- pageElementIndex (atlasPageElements valueAtlas) 1 (finiteOrdinal position)
           pure $ withPageElement (pageElement index) $ \region ->
             isJust (unrank (atlasDataAt valueAtlas region) 0)
+    assert "enumeration preserves decoder aliases while checked lookup rejects them"
+      (map (elementAt (embed sparse)) [2, 3] == [Just 1, Just 1]
+        && map (lookupRank sparse) [2, 3] == [Just 1, Nothing])
+    assert "enumeration and checked lookup preserve missing candidates"
+      (isNothing (elementAt (embed strict) 3) && isNothing (lookupRank strict 3))
     assert "a ranked region accepts only a candidate at its forward rank"
       (map occupied [0, 1, 2, 3, 4] == map Just [True, False, True, False, True])
     assert "ranked coverage keeps the source ranking after decoder validation"
@@ -452,6 +457,8 @@ testRankedDominionOffImage =
   where
     sparse :: Dominion Natural
     sparse = dominion (* 2) (Just . (`div` 2)) (const ())
+    strict :: Dominion Natural
+    strict = dominion (* 2) (\n -> if even n then Just (n `div` 2) else Nothing) (const ())
 
 -- Rank and chain order deliberately disagree. The fixed recipe must preserve both.
 data ChainedSample = FirstInChain | FirstInDominion deriving Eq

@@ -534,6 +534,26 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_dominion_client_separates_the_raw_decoder_and_checked_lookup(self):
+        source = guards.DOMINION_PUBLIC_SOURCE
+        cases = guards.DOMINION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 13)
+        self.assertIn("import Dominion\n", baseline.source)
+        self.assertNotIn("Dominion.Internal", baseline.source)
+        enumeration = cases["Dominion enumeration retains every decoder result"]
+        self.assertIn("elementAt (embed owner) index", enumeration)
+        self.assertIn("result /= unrank owner index", enumeration)
+        self.assertNotIn("lookupRank", enumeration)
+        miss = cases["Dominion rank lookup preserves a missing candidate"]
+        self.assertIn("unrank owner index == Nothing", miss)
+        self.assertIn("result /= Nothing", miss)
+        reject = cases["Dominion rank lookup discards an off-image decoder result"]
+        self.assertIn("unrank owner index == Just value", reject)
+        self.assertIn("then Just value else Just value", reject)
+        self.assertIn("lookupRank owner index", reject)
+        self.assertIn("proofGuard = memberDominion", cases["existential Dominion packaging cannot discard membership"])
+
     def test_chained_insertion_has_a_restricted_image_and_unrestricted_lookup(self):
         source = guards.CHAINED_COALITION_PUBLIC_SOURCE
         cases = guards.CHAINED_COALITION_PUBLIC_GUARDS
