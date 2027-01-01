@@ -380,6 +380,90 @@
       "lean_declaration": "comp_assoc"
     },
     {
+      "id": "CONSOLIDATION-IDENTITY-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "identityConsolidation",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "identity_functions"
+    },
+    {
+      "id": "CONSOLIDATION-COMP-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeConsolidations",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "comp_functions"
+    },
+    {
+      "id": "CONSOLIDATION-COMP-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeConsolidations",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "comp_interpretation"
+    },
+    {
+      "id": "COCONSOLIDATION-OP-UNOP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "op",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "op_unop"
+    },
+    {
+      "id": "COCONSOLIDATION-UNOP-OP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "unop",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "unop_op"
+    },
+    {
+      "id": "COCONSOLIDATION-COMP-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeCoconsolidations",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "comp_functions"
+    },
+    {
+      "id": "COCONSOLIDATION-COMP-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "composeCoconsolidations",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "comp_interpretation"
+    },
+    {
+      "id": "CONSOLIDATION-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "consolidationTransport",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "transport_interpretation"
+    },
+    {
+      "id": "CONSOLIDATION-TRANSPORT-ID",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "consolidationTransportIdentity",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "transport_identity"
+    },
+    {
+      "id": "CONSOLIDATION-TRANSPORT-COMP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "consolidationTransportComposition",
+      "lean_namespace": "Datra.Executable.Consolidation",
+      "lean_declaration": "transport_comp"
+    },
+    {
+      "id": "COCONSOLIDATION-TRANSPORT-COMP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "transportCoconsolidation",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "transport_comp"
+    },
+    {
+      "id": "COCONSOLIDATION-TRANSPORT-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
+      "haskell_declaration": "transportCoconsolidationPreimage",
+      "lean_namespace": "Datra.Executable.Coconsolidation",
+      "lean_declaration": "transport_preimage"
+    },
+    {
       "id": "PE-TRACE-SUFFIX",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
       "haskell_declaration": "traceSuffix",
@@ -13898,7 +13982,7 @@
         "consolidationTransportComposition"
       ],
       "lean_target": "Datra.Executable.Consolidation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],

@@ -534,6 +534,25 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_consolidation_public_guards_retain_both_functions_and_opposite_order(self):
+        source = guards.CONSOLIDATION_PUBLIC_SOURCE
+        cases = guards.CONSOLIDATION_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertIn("import Consolidation.Core", baseline.source)
+        self.assertNotIn("Consolidation.Internal", baseline.source)
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16])
+        forward = cases["consolidation checks the composite map function"]
+        section = cases["consolidation checks the composite preimage function"]
+        self.assertIn("applyConsolidation out /= composeFunctions (applyConsolidation g) (applyConsolidation f)", forward)
+        self.assertIn("consolidationPreimage out == composeFunctions", forward)
+        self.assertIn("applyConsolidation out == composeFunctions", section)
+        self.assertIn("consolidationPreimage out /= composeFunctions (consolidationPreimage f) (consolidationPreimage g)", section)
+        opposite = cases["consolidation checks the opposite preimage"]
+        self.assertIn("result /= consolidationPreimage (unop g) (consolidationPreimage (unop f) y)", opposite)
+        self.assertIn("consolidationPreimage (unop (composeCoconsolidations g f)) y", opposite)
+        self.assertIn("restrictedConsolidation", cases["consolidation checks the accepted preimage"])
+        self.assertIn("consolidationPointSurjective", cases["consolidation checks the pointwise section"])
+
     def test_ordinal_laws_guard_each_side_of_the_interval_and_lift(self):
         source = guards.ORDINAL_LAWS_PUBLIC_SOURCE
         cases = guards.ORDINAL_LAWS_PUBLIC_GUARDS

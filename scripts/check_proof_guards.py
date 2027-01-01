@@ -776,8 +776,192 @@ proofGuard = unique
 }
 
 CHAIN_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Chain/Internal.hs"
-CONSOLIDATION_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Consolidation/Core.hs"
+CONSOLIDATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module ConsolidationPublicGuard where
+import Consolidation.Core
+
+{-@ observedIdentity :: x:a -> {result:a | result == x} @-}
+observedIdentity :: a -> a
+observedIdentity x = identityMap x `seq` consolidationPreimage identityConsolidation x
+
+{-@ observedMap :: g:Consolidation b c -> f:Consolidation a b -> x:a
+      -> {result:c | result == applyConsolidation g (applyConsolidation f x)} @-}
+observedMap :: Consolidation b c -> Consolidation a b -> a -> c
+observedMap g f x = composeConsolidationsApply g f x `seq` applyConsolidation (composeConsolidations g f) x
+
+{-@ observedPreimage :: g:Consolidation b c -> f:Consolidation a b -> y:c
+      -> {result:a | result == consolidationPreimage f (consolidationPreimage g y)} @-}
+observedPreimage :: Consolidation b c -> Consolidation a b -> c -> a
+observedPreimage g f y =
+  composeFunctions (consolidationPreimage f) (consolidationPreimage g) y `seq`
+    consolidationPreimage (composeConsolidations g f) y
+
+{-@ observedOpposite :: g:Coconsolidation b c -> f:Coconsolidation a b
+      -> {result:Consolidation c a | result == composeConsolidations (unop f) (unop g)} @-}
+observedOpposite :: Coconsolidation b c -> Coconsolidation a b -> Consolidation c a
+observedOpposite g f = unop (composeCoconsolidations g f)
+
+{-@ observedOppositePreimage :: g:Coconsolidation b c -> f:Coconsolidation a b -> y:a
+      -> {result:c | result == consolidationPreimage (unop g) (consolidationPreimage (unop f) y)} @-}
+observedOppositePreimage :: Coconsolidation b c -> Coconsolidation a b -> a -> c
+observedOppositePreimage g f y =
+  composeFunctions (consolidationPreimage (unop g)) (consolidationPreimage (unop f)) y `seq`
+    consolidationPreimage (unop (composeCoconsolidations g f)) y
+
+{-@ observedTransport :: f:Consolidation a b
+      -> {out:ConsolidationTransport a b | runConsolidationTransport out == applyConsolidation f} @-}
+observedTransport :: Consolidation a b -> ConsolidationTransport a b
+observedTransport = consolidationTransport
+
+{-@ observedPullback :: f:Coconsolidation a b
+      -> {out:ConsolidationTransport b a | runConsolidationTransport out == applyConsolidation (unop f)} @-}
+observedPullback :: Coconsolidation a b -> ConsolidationTransport b a
+observedPullback = transportCoconsolidation
+
+{-@ observedReturn :: f:Coconsolidation a b -> y:a
+      -> {runConsolidationTransport (transportCoconsolidation f) (consolidationPreimage (unop f) y) == y} @-}
+observedReturn :: Coconsolidation a b -> a -> ()
+observedReturn = transportCoconsolidationPreimage
+
+{-@ observedConstructor :: forall <leA :: a -> a -> Bool, leB :: b -> b -> Bool>.
+      forward:(a -> b) -> backward:(b -> a)
+      -> (x:a -> fx:{b | fx == forward x} -> y:a<leA x> -> {fy:b<leB fx> | fy == forward y})
+      -> (z:b -> {forward (backward z) == z})
+      -> {out:Consolidation <leA, leB> a b |
+            applyConsolidation out == forward && consolidationPreimage out == backward} @-}
+observedConstructor :: (a -> b) -> (b -> a) -> (a -> b -> a -> b) -> (b -> ()) -> Consolidation a b
+observedConstructor = consolidation
+
+{-@ observedRestricted :: forall <leA :: a -> a -> Bool, leB :: b -> b -> Bool>.
+      accepts:(a -> Bool) -> contains:(b -> Bool)
+      -> forward:({x:a | accepts x} -> {y:b | contains y})
+      -> backward:({y:b | contains y} -> {x:a | accepts x})
+      -> (x:{a | accepts x} -> fx:{b | contains fx && fx == forward x}
+          -> y:{a<leA x> | accepts y} -> {fy:b<leB fx> | contains fy && fy == forward y})
+      -> (z:{b | contains z} -> {forward (backward z) == z})
+      -> {out:Consolidation <leA, leB> {x:a | accepts x} {y:b | contains y} |
+            applyConsolidation out == forward && consolidationPreimage out == backward} @-}
+observedRestricted :: (a -> Bool) -> (b -> Bool) -> (a -> b) -> (b -> a)
+  -> (a -> b -> a -> b) -> (b -> ()) -> Consolidation a b
+observedRestricted = restrictedConsolidation
+
+{-@ observedMonotone :: forall <leA :: a -> a -> Bool, leB :: b -> b -> Bool>.
+      f:Consolidation <leA, leB> a b -> x:a -> y:a<leA x>
+      -> {result:b<leB (applyConsolidation f x)> | result == applyConsolidation f y} @-}
+observedMonotone :: Consolidation a b -> a -> a -> b
+observedMonotone = consolidationMonotone
+
+{-@ observedSection :: f:Consolidation a b -> y:b
+      -> {applyConsolidation f (consolidationPreimage f y) == y} @-}
+observedSection :: Consolidation a b -> b -> ()
+observedSection = consolidationPointSurjective
+
+{-@ observedUnop :: f:Consolidation a b -> {result:Consolidation a b | result == f} @-}
+observedUnop :: Consolidation a b -> Consolidation a b
+observedUnop f = unop (op f)
+
+{-@ observedOp :: f:Coconsolidation a b -> {result:Coconsolidation a b | result == f} @-}
+observedOp :: Coconsolidation a b -> Coconsolidation a b
+observedOp f@(Coconsolidation _) = op (unop f)
+
+{-@ observedTransportIdentity :: x:a -> {runConsolidationTransport (consolidationTransport identityConsolidation) x == x} @-}
+observedTransportIdentity :: a -> ()
+observedTransportIdentity = consolidationTransportIdentity
+
+{-@ observedTransportComposition :: g:Consolidation b c -> f:Consolidation a b -> x:a
+      -> {runConsolidationTransport (consolidationTransport (composeConsolidations g f)) x
+          == runConsolidationTransport (consolidationTransport g) (runConsolidationTransport (consolidationTransport f) x)} @-}
+observedTransportComposition :: Consolidation b c -> Consolidation a b -> a -> ()
+observedTransportComposition = consolidationTransportComposition
+
+{-@ observedFunctions :: g:Consolidation b c -> f:Consolidation a b
+      -> {out:Consolidation a c |
+             applyConsolidation out == composeFunctions (applyConsolidation g) (applyConsolidation f)
+          && consolidationPreimage out == composeFunctions (consolidationPreimage f) (consolidationPreimage g)} @-}
+observedFunctions :: Consolidation b c -> Consolidation a b -> Consolidation a c
+observedFunctions = composeConsolidations
+
+{-@ observedUnits :: {out:Consolidation a a |
+      applyConsolidation out == identityMap && consolidationPreimage out == identityMap} @-}
+observedUnits :: Consolidation a a
+observedUnits = identityConsolidation
+
+{-@ observedOppositeMap :: g:Coconsolidation b c -> f:Coconsolidation a b -> x:c
+      -> {result:a | result == applyConsolidation (unop f) (applyConsolidation (unop g) x)} @-}
+observedOppositeMap :: Coconsolidation b c -> Coconsolidation a b -> c -> a
+observedOppositeMap g f x =
+  coconsolidationComposition g f x `seq` applyConsolidation (unop (composeCoconsolidations g f)) x
+"""
+
+
+def consolidation_guard(name, old, new):
+    return public_observation_guard(CONSOLIDATION_PUBLIC_SOURCE, name, old, new)
+
+
 CONSOLIDATION_GUARDS = {
+    "consolidation checks the selected identity input": consolidation_guard(
+        "observedIdentity", "result == x", "result /= x"),
+    "consolidation checks the composite value": consolidation_guard(
+        "observedMap", "result == applyConsolidation", "result /= applyConsolidation"),
+    "consolidation checks the chosen composite preimage": consolidation_guard(
+        "observedPreimage", "result == consolidationPreimage", "result /= consolidationPreimage"),
+    "consolidation checks the reversed composite": consolidation_guard(
+        "observedOpposite", "result == composeConsolidations", "result /= composeConsolidations"),
+    "consolidation checks the opposite preimage": consolidation_guard(
+        "observedOppositePreimage", "result == consolidationPreimage", "result /= consolidationPreimage"),
+    "consolidation checks the transport function": consolidation_guard(
+        "observedTransport", "== applyConsolidation", "/= applyConsolidation"),
+    "consolidation checks the opposite transport function": consolidation_guard(
+        "observedPullback", "== applyConsolidation", "/= applyConsolidation"),
+    "consolidation checks the transported section": consolidation_guard(
+        "observedReturn", "== y", "/= y"),
+    "consolidation checks the supplied map": consolidation_guard(
+        "observedConstructor", "out == forward", "out /= forward"),
+    "consolidation checks the supplied preimage": consolidation_guard(
+        "observedConstructor", "out == backward", "out /= backward"),
+    "consolidation checks the constructor section premise": consolidation_guard(
+        "observedConstructor", "{forward (backward z) == z}", "()"),
+    "consolidation checks the monotonicity result": consolidation_guard(
+        "observedConstructor", "{fy:b<leB fx> | fy == forward y}", "b<leB fx>"),
+    "consolidation checks the restricted map": consolidation_guard(
+        "observedRestricted", "out == forward", "out /= forward"),
+    "consolidation checks the restricted preimage": consolidation_guard(
+        "observedRestricted", "out == backward", "out /= backward"),
+    "consolidation checks the restricted section premise": consolidation_guard(
+        "observedRestricted", "{forward (backward z) == z}", "()"),
+    "consolidation checks the accepted forward image": consolidation_guard(
+        "observedRestricted", "-> {y:b | contains y}", "-> b"),
+    "consolidation checks the accepted preimage": consolidation_guard(
+        "observedRestricted", "-> {x:a | accepts x}", "-> a"),
+    "consolidation checks the ordered input": consolidation_guard(
+        "observedMonotone", "y:a<leA x>", "y:a"),
+    "consolidation checks the actual monotone image": consolidation_guard(
+        "observedMonotone", "result == applyConsolidation", "result /= applyConsolidation"),
+    "consolidation checks the pointwise section": consolidation_guard(
+        "observedSection", "== y", "/= y"),
+    "consolidation checks the original consolidation": consolidation_guard(
+        "observedUnop", "result == f", "result /= f"),
+    "consolidation checks the original opposite": consolidation_guard(
+        "observedOp", "result == f", "result /= f"),
+    "consolidation checks the transport identity": consolidation_guard(
+        "observedTransportIdentity", "== x", "/= x"),
+    "consolidation checks the transport composition order": consolidation_guard(
+        "observedTransportComposition", "== runConsolidationTransport", "/= runConsolidationTransport"),
+    "consolidation checks the composite map function": consolidation_guard(
+        "observedFunctions", "applyConsolidation out ==", "applyConsolidation out /="),
+    "consolidation checks the composite preimage function": consolidation_guard(
+        "observedFunctions", "consolidationPreimage out ==", "consolidationPreimage out /="),
+    "consolidation checks the identity map function": consolidation_guard(
+        "observedUnits", "applyConsolidation out ==", "applyConsolidation out /="),
+    "consolidation checks the identity preimage function": consolidation_guard(
+        "observedUnits", "consolidationPreimage out ==", "consolidationPreimage out /="),
+    "consolidation checks the opposite composite value": consolidation_guard(
+        "observedOppositeMap", "result == applyConsolidation", "result /= applyConsolidation"),
     "restricted consolidations require accepted source values": """
 {-@ proofGuard :: Consolidation {value:Int | value == 0} {value:Int | value == 0}
       -> Int -> Int @-}
@@ -30073,6 +30257,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
 
         check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
         check_group(ORDINAL_LAWS_PUBLIC_SOURCE, ORDINAL_LAWS_PUBLIC_GUARDS)
+        check_group(CONSOLIDATION_PUBLIC_SOURCE, CONSOLIDATION_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -30089,7 +30274,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (DATA_TRANSFORMATION_CORE_SOURCE, DATA_TRANSFORMATION_CORE_GUARDS),
                                     (NATURAL_SEARCH_SOURCE, NATURAL_SEARCH_GUARDS),
                                     (CHAIN_SINGLETON_SOURCE, CHAIN_SINGLETON_GUARDS),
-                                    (CONSOLIDATION_SOURCE, CONSOLIDATION_GUARDS),
                                     (ORDERED_CONSOLIDATION_SOURCE, ORDERED_CONSOLIDATION_GUARDS),
                                     (SUM_CONSOLIDATION_SOURCE, SUM_CONSOLIDATION_GUARDS),
                                     (REINDEX_CONSOLIDATION_SOURCE, REINDEX_CONSOLIDATION_GUARDS),

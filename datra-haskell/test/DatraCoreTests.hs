@@ -719,6 +719,27 @@ testConsolidation = do
             (Consolidation.op halve))))
       values
       == map (applyConsolidation doubledHalve) values)
+  let direct = composeConsolidations nonzero halve
+      alternate = composeConsolidations chooseSeven halve
+      opposite = Consolidation.composeCoconsolidations (Consolidation.op halve) (Consolidation.op chooseSeven)
+      reverseOrder = Consolidation.op halve Category.. Consolidation.op chooseSeven
+      carrier = consolidationTransport chooseSeven Category.. consolidationTransport halve
+      observe f = (map (applyConsolidation f) values, map (consolidationPreimage f) [False, True])
+  assert "the same forward map can retain two different composite sections"
+    (map (applyConsolidation direct) values == map (applyConsolidation alternate) values
+      && consolidationPreimage direct True == 2
+      && consolidationPreimage alternate True == 14)
+  assert "opposite composition reverses the arrows and preserves the selected section"
+    (observe (Consolidation.unop opposite) == observe alternate
+      && observe (Consolidation.unop reverseOrder) == observe alternate
+      && observe (chooseSeven Category.. halve) == observe alternate)
+  assert "opposite transport follows the underlying forward map"
+    (map (runConsolidationTransport carrier) values == map (> 1) values
+      && map (runConsolidationTransport (transportCoconsolidation reverseOrder)) values == map (> 1) values)
+  assert "the three Category identities retain their observable functions"
+    (observe (Category.id Category.. alternate) == observe alternate
+      && observe (Consolidation.unop (reverseOrder Category.. Category.id)) == observe alternate
+      && map (runConsolidationTransport (Category.id Category.. carrier)) values == map (> 1) values)
 
 testConsolidationSum :: IO ()
 testConsolidationSum = do

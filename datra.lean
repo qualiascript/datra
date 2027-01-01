@@ -3,6 +3,7 @@ import Executable.Ordinal.Public
 import Executable.Ordinal.Observations
 import Executable.DominionLookup
 import Executable.ChainSequence
+import Executable.ConsolidationTransport
 import Executable.Atlas.Materialization
 import Executable.Atlas.MaterializationIndex
 import Executable.OwnedPageElement

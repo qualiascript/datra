@@ -139,10 +139,12 @@ restrictedConsolidation _ _ forward backward monotone surjective =
 --
 -- The constructor is used directly so reflection can expose the carrier map
 -- while LiquidHaskell checks the abstract order refinements.
+-- ALIGN: CONSOLIDATION-IDENTITY-FUNCTIONS.
 {-@
 identityConsolidation
   :: forall <objectLe :: object -> object -> Bool>.
-     Consolidation <objectLe, objectLe> object object
+     {result:Consolidation <objectLe, objectLe> object object |
+       applyConsolidation result == identityMap && consolidationPreimage result == identityMap}
 @-}
 {-@ reflect identityConsolidation @-}
 identityConsolidation :: Consolidation object object
@@ -196,11 +198,15 @@ identityPointSurjective _ = ()
        , targetLe :: target -> target -> Bool >.
      second:Consolidation <middleLe, targetLe> middle target
      -> first:Consolidation <sourceLe, middleLe> source middle
-     -> Consolidation <sourceLe, targetLe> source target
+     -> {result:Consolidation <sourceLe, targetLe> source target |
+        applyConsolidation result == composeFunctions (applyConsolidation second) (applyConsolidation first)
+        && consolidationPreimage result == composeFunctions (consolidationPreimage first) (consolidationPreimage second)}
 @-}
 -- ALIGN: CONSOLIDATION-LEFT-IDENTITY.
 -- ALIGN: CONSOLIDATION-RIGHT-IDENTITY.
 -- ALIGN: CONSOLIDATION-ASSOC.
+-- ALIGN: CONSOLIDATION-COMP-FUNCTIONS.
+-- ALIGN: CONSOLIDATION-COMP-INTERPRETATION.
 composeConsolidations
   :: Consolidation middle target
   -> Consolidation source middle
@@ -261,6 +267,7 @@ data Coconsolidation source target = Coconsolidation
        , targetLe :: target -> target -> Bool >.
      Consolidation <sourceLe, targetLe> source target
      -> Coconsolidation <targetLe, sourceLe> target source @-}
+-- ALIGN: COCONSOLIDATION-OP-UNOP.
 op :: Consolidation source target -> Coconsolidation target source
 op = Coconsolidation
 
@@ -271,6 +278,7 @@ op = Coconsolidation
        , targetLe :: target -> target -> Bool >.
      Coconsolidation <targetLe, sourceLe> target source
      -> Consolidation <sourceLe, targetLe> source target @-}
+-- ALIGN: COCONSOLIDATION-UNOP-OP.
 unop :: Coconsolidation target source -> Consolidation source target
 unop (Coconsolidation value) = value
 
@@ -280,9 +288,12 @@ unop (Coconsolidation value) = value
        < sourceLe :: source -> source -> Bool
        , middleLe :: middle -> middle -> Bool
        , targetLe :: target -> target -> Bool >.
-     Coconsolidation <middleLe, targetLe> middle target
-     -> Coconsolidation <sourceLe, middleLe> source middle
-     -> Coconsolidation <sourceLe, targetLe> source target @-}
+     second:Coconsolidation <middleLe, targetLe> middle target
+     -> first:Coconsolidation <sourceLe, middleLe> source middle
+     -> {result:Coconsolidation <sourceLe, targetLe> source target |
+          unop result == composeConsolidations (unop first) (unop second)} @-}
+-- ALIGN: COCONSOLIDATION-COMP-FUNCTIONS.
+-- ALIGN: COCONSOLIDATION-COMP-INTERPRETATION.
 composeCoconsolidations
   :: Coconsolidation middle target
   -> Coconsolidation source middle
@@ -429,6 +440,7 @@ data ConsolidationTransport source target = ConsolidationTransport
 
 -- | The morphism action of the consolidation-transport functor.
 {-@ reflect consolidationTransport @-}
+-- ALIGN: CONSOLIDATION-TRANSPORT.
 consolidationTransport
   :: Consolidation source target
   -> ConsolidationTransport source target
@@ -436,6 +448,7 @@ consolidationTransport value = ConsolidationTransport (applyConsolidation value)
 
 -- | Carrier transport follows the underlying map in the opposite direction.
 {-@ reflect transportCoconsolidation @-}
+-- ALIGN: COCONSOLIDATION-TRANSPORT-COMP.
 transportCoconsolidation
   :: Coconsolidation source target -> ConsolidationTransport target source
 transportCoconsolidation value = consolidationTransport (unop value)
@@ -443,11 +456,13 @@ transportCoconsolidation value = consolidationTransport (unop value)
 {-@ transportCoconsolidationPreimage :: transition:Coconsolidation source target -> value:source
       -> {runConsolidationTransport (transportCoconsolidation transition)
             (consolidationPreimage (unop transition) value) == value} @-}
+-- ALIGN: COCONSOLIDATION-TRANSPORT-PREIMAGE.
 transportCoconsolidationPreimage :: Coconsolidation source target -> source -> ()
 transportCoconsolidationPreimage transition value =
   consolidationPointSurjective (unop transition) value
 
 -- | Consolidation transport preserves identity pointwise.
+-- ALIGN: CONSOLIDATION-TRANSPORT-ID.
 {-@
 consolidationTransportIdentity
   :: value:object ->
@@ -459,6 +474,7 @@ consolidationTransportIdentity :: object -> ()
 consolidationTransportIdentity = identityConsolidationApply
 
 -- | Consolidation transport preserves composition pointwise.
+-- ALIGN: CONSOLIDATION-TRANSPORT-COMP.
 {-@
 consolidationTransportComposition
   :: second:Consolidation middle target
