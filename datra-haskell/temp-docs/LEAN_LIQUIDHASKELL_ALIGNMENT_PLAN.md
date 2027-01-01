@@ -38,6 +38,8 @@ plan before editing a widely imported module. Use area and family totals
 to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
+The [DataTransformations implementation plans](#datatransformations-implementation-plans)
+give the dependencies and acceptance tests for each of the five modules.
 
 All three `Pagination` modules, the six projections of
 `Atlas.Morphism.Evaluation.Internal`, all 45 `AtlasTransposals` modules
@@ -5209,3 +5211,177 @@ The work code describes the obligation independently of its effort.
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Require `CommutativeStableConfederalDataMonad` to check the endofunctor and monad laws, naturality of unit and join, Fubini coherence and compatibility of Fubini with both unit and join. Tie each equation to the stored operations. |
 | [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public wrapper and composition against `eval_compose`. Check both identities and associativity with the selected monad, actual intermediate action and retained target. |
 | [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Large | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
+
+## DataTransformations implementation plans
+
+Use the [remaining module audit](#remaining-module-audit) for live status.
+Each numbered step below is a focused change that can be checked on its own.
+The two chains share the checked confederal presheaf interface.
+
+| Chain | Start here | What it unlocks |
+| --- | --- | --- |
+| Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses its forgotten action. The Lean arrow construction can proceed independently. |
+| Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
+
+Finish the owner checks first. If they need another proof iteration, the
+endofunctor contracts and the Kleisli wrapper round trip are independent
+changes. Reassess the cheapest unblocked step after each check. Run one
+compiler at a time.
+
+### Singleton restriction
+
+**StableConfederalData.Internal** · [Haskell](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs) · [Lean](../../datra-lean/Executable/StableConfederalData/Forget.lean)
+
+1. Keep the source witness, target witness and transversal together in
+   `SingletonArrow` while opening the Atlas indices. Check
+   `StableComponentOwners` at construction and at the call to
+   `singletonAtlasConfederationHom`. Prove `singletonCompositeOwners`
+   on the composition tree, then use the endpoint equalities exported by
+   `composeStableAtlasTransversals`. Cover both empty paths, either empty
+   path and two concrete paths sharing the middle owner.
+2. Check `singletonStep` and `singletonNaturality` on the stored report.
+   `Singleton.represented_incompatible` rules out general equality of raw
+   reports. Require the reader in `SingletonObservation` to commute with
+   every owned step. Derive `singletonIdentity` and `singletonComposition`
+   through `singletonLookup` at that reader.
+3. Tie `withForgottenStableConfederalDataValue` to the same observed
+   action in the `KanObserver`. Prove `forgottenLookup` for both
+   `composeAtlasHoms` and `presheafCompose`. Check `forgottenReindex`,
+   `forgottenMapReport` and the two represented lookups
+   `embeddedAtlasMapLookup` and `embeddedAtlasFederationLookup`.
+
+**Acceptance.** Check the worker and `StableConfederalData` facade.
+`SingletonRestrictionPublicGuard` must accept its baseline and reject all
+25 mutations. In the focused Core fixtures, distinguish the three raw
+lookup counts 0, 1 and 2, preserve both federation tags, and read 41,
+42 and 43 through the actual forgotten transformations.
+
+### Atlas map federation
+
+**AtlasMapFederation.Internal** · [Haskell](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) · [Lean](../../datra-lean/Executable/AtlasMapFederation.lean)
+
+1. Refine the private pair so the underlying action of
+   `atlasMapFederationForgottenMap` is exactly
+   `forgetAtlasFederationToDataTransformation` of the stored federation.
+   Restrict the callback to `NavigationInto` that action. Expose the
+   selected map through `atlasMapFederationAtlasMap` and check
+   `ExpeditionOwner` for the very same navigation.
+2. Discharge `fromNative_onto_iff` at executable sources. Construct a
+   primitive from the semantic arrow on normalized cells, prove its page
+   and data actions agree, then use `native_present` with the selected tag
+   and identity report. A fresh inverse need only invert the image.
+   Preserve any supplied decoder, including its results off the image.
+3. For each incoming mono, construct a navigation at the selected tag.
+   Prove naturality by reindexing its stored path and prove a left inverse
+   on the full syntax. Check its image using `fromNative_routes`. Prove
+   the observation commutes with every input action. Apply `covers_iff`
+   separately to the owners. An arrow between executable endpoints gives
+   no witness for an arbitrary semantic source. Supply the witness for each
+   required source. Keep the module open if that construction needs an
+   unproved hypothesis.
+
+**Acceptance.** Exercise the empty family and a family with distinct
+tags. Distinguish a symbolic identity from a primitive with the same
+action. Add a public client that rejects a substituted federation, a
+navigation into a different action, a changed callback result and a
+different owner. Check the stored package through `Package.interpret`
+with both value and representative coverage justified.
+
+### Monad and horizontal sum
+
+**StableConfederalDataMonoidal.Internal** · [Haskell](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) · [Lean](../../datra-lean/Executable/StableConfederalDataMonoidal.lean)
+
+1. Refine `StableConfederalDataEndofunctor` first. Reuse
+   `BetweenConfederalActions` for concrete arrows and symbolic units.
+   Give `mapStableConfederalDataArrow` endpoints obtained by applying
+   the stored object map. Check `fmap_identity` and `fmap_comp` at each
+   input report, including an identity at the intermediate action.
+2. Tie `stableConfederalReturn`, `stableConfederalFmap` and
+   `stableConfederalJoin` to that endofunctor. Give each law callback
+   the arrows, actions and input report needed to state its equation.
+   Check `pure_natural`, `join_natural`, both unit laws and associativity.
+   For `stableConfederalBind`, derive `bind_evaluate` by applying
+   the computation, mapping the continuation from the middle action to
+   `mapMonadObject monad target`, then joining at the target.
+3. Require `stableConfederalFubini` to take the horizontal sum of the
+   two transformed actions into the transform of their horizontal sum.
+   Use `horizontalSumHom` and the checked Day observers to compare
+   results across a change of survey. Transport reassociation, unitors
+   and symmetry through `Model.comparison`. Verify naturality, both
+   unit diagrams, associativity, braiding, `combine_pure` and
+   `combine_join`. Derive `Effect.interchange` from these equations.
+   Keep equality on observed Day values independent of generator choice.
+4. Give the identity effect genuine witnesses for the strengthened
+   constructors. Migrate `identityStableConfederalEndofunctor` and
+   `identityStableConfederalMonad` together with their callers. Keep the
+   proof parameters out of ordinary evaluation.
+
+**Acceptance.** A public client must construct a lawful package and
+reject an unconstrained proof, a law for another action, a reversed
+composition and a Fubini operation with a wrong endpoint or missing
+coherence law. Check both orders on the inputs 11 and 17. Each must
+observe `(12, 34)` after incrementing the left and doubling the right.
+
+### Kleisli arrows
+
+**StableConfederalDataKleisli.Internal** · [Haskell](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) · [Lean](../../datra-lean/Executable/StableConfederalDataKleisli.lean)
+
+1. Check the `stableConfederalKleisliHom` and `stableConfederalKleisliArrow`
+   round trip. Prove that `mapStableConfederalKleisliHom` evaluates the
+   retained arrow at the original family and input. These checks can run
+   before the full monad laws are available.
+2. For a selected monad, require the first arrow to end at the transformed
+   middle action and the second to start at that middle action and end at
+   the transformed target. Prove `stableConfederalKleisliReturn` using
+   `eval_return` and `composeStableConfederalKleisliHoms` using
+   `eval_compose`. Reuse the checked bind equation. Establish
+   `stableConfederalKleisliBind m y z f g = composeStableConfederalKleisliHoms m y z g f`.
+3. Transport the two identities and associativity through `realize` for
+   that same effect. Check them pointwise on Haskell reports using the
+   stored naturality and monad laws. The proof must work even when the
+   two sides have different syntax trees.
+
+**Acceptance.** Test the public wrapper, return and composition with an
+intermediate carrier different from the final one. Reject a substituted
+middle action of the same type, an exchanged argument order and a lost
+join. Incrementing 29 before doubling must give 60. Reversing the order
+must give 59.
+
+### Program syntax
+
+**StableConfederalDataKleisli.Syntax** · [Haskell](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) · [Lean](../../datra-lean/Executable/StableConfederalDataKleisli/Syntax.lean)
+
+1. Give `ProgramResult` a checked observation of its stored target and
+   a builder contract indexed by the supplied package. At each run, check
+   that the arrow supplied to `step` ends at the transform of its stored
+   target under the chosen monad. Two packages may share a carrier type
+   while using different actions.
+2. Prove `run_step`, `run_return` and `run_lift`. The lifted arrow runs
+   the base transformation followed by the selected unit at the stored
+   target. Prove `lift_compose` via naturality and the Kleisli unit laws.
+3. In `(>>)`, pass the very same monad to both builders, feed the first
+   target into bind and keep the second target in the result. Check
+   `target_sequence` and `run_sequence` first. Derive the equations
+   for `(>=>)` and `(<=<)`, then prove `return_first`, `return_last`
+   and `sequence_assoc` by comparing runs for every lawful package.
+
+**Acceptance.** Use the `stable confederal Kleisli syntax` Core fixture
+to compare qualified do notation, both composition operators and both
+parenthesizations. Retain 60 through the wrapped intermediate carrier.
+The public client must reject mixing two packages with the same carrier,
+replacing the intermediate action and reporting the first target as final.
+
+### Verification for each plan
+
+- Start with `verify-liquid-plan` on the public module and reuse current
+  interfaces. Limit `verify-liquid-focused` to four stale modules per
+  batch. Use small diagnostics for failed laws and the full worker and
+  public interface checks for closure.
+- For each public client, require a passing baseline and a mismatch at
+  every mutated contract. Reuse the client cache on identical inputs.
+  Run only the relevant Core fixtures. Exclude parsing and interpreting.
+- Build the affected Lean declarations, check their axioms, refresh the
+  Haskell declaration inventory and link each obligation in
+  `lean-correspondence.json`. Apply the [closure criteria](#closure-criteria)
+  and rerun `scripts/check_alignment.py` and
+  `scripts/audit_alignment.py --remaining` before recording a closure.
