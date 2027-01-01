@@ -390,6 +390,22 @@ class BatchedGuardTests(unittest.TestCase):
         indexed = cases["covered-element packaging checks evidence before indexed conversion"]
         self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
 
+    def test_expedition_requires_the_owner_even_with_one_shared_nominal_index(self):
+        source = guards.EXPEDITION_PUBLIC_SOURCE
+        cases = guards.EXPEDITION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 16)
+        self.assertIn("atlasWitnessOwnersEqual w (atlasMapAtlas (expeditionAtlasMap e))", baseline.source)
+        self.assertNotIn("import Expedition.", baseline.source)
+        owner = cases["expedition requires the actual representing owner"]
+        self.assertIn("AtlasMap a -> Navigation a v -> Expedition a v", owner)
+        self.assertIn("proofGuard = expeditionFromNavigation", owner)
+        self.assertNotIn("atlasWitnessOwner", owner)
+        for law in ("a Yoneda path", "the component inverse"):
+            self.assertIn("proofGuard = expedition\n", cases["expedition requires " + law])
+        decoder = cases["expedition preserves unrestricted lookup"]
+        self.assertIn("out /= navigationPreimage (expeditionNavigation e) y", decoder)
+
     def test_navigation_checks_the_source_and_decoder_independently(self):
         source = guards.NAVIGATION_PUBLIC_SOURCE
         cases = guards.NAVIGATION_PUBLIC_GUARDS

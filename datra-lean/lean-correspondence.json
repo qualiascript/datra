@@ -13951,6 +13951,104 @@
       "haskell_declaration": "navigationAtlas",
       "lean_namespace": "Datra.Executable.Navigation.Presentation",
       "lean_declaration": "interpret_owner"
+    },
+    {
+      "id": "EXPEDITION-REFINE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionFromNavigation",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expeditionFromNavigation"
+    },
+    {
+      "id": "EXPEDITION-CONSTRUCT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expedition",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expedition"
+    },
+    {
+      "id": "EXPEDITION-ATLAS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionAtlas",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expeditionAtlas"
+    },
+    {
+      "id": "EXPEDITION-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionHom",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expeditionHom"
+    },
+    {
+      "id": "EXPEDITION-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "mapExpedition",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "mapExpedition"
+    },
+    {
+      "id": "EXPEDITION-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionPreimage",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expeditionPreimage"
+    },
+    {
+      "id": "EXPEDITION-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionLeftInverse",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expeditionLeftInverse"
+    },
+    {
+      "id": "EXPEDITION-REFINE-RETAINS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionAtlasMap",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expeditionFromNavigation_retains"
+    },
+    {
+      "id": "EXPEDITION-CONSTRUCT-RETAINS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expedition",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "expedition_retains"
+    },
+    {
+      "id": "EXPEDITION-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionAtlas",
+      "lean_namespace": "Datra.Executable.Expedition",
+      "lean_declaration": "witness"
+    },
+    {
+      "id": "EXPEDITION-RECONSTRUCT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionNavigation",
+      "lean_namespace": "Datra.Executable.Expedition",
+      "lean_declaration": "reconstruct"
+    },
+    {
+      "id": "EXPEDITION-REPRESENTS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionAtlasMap",
+      "lean_namespace": "Datra.Executable.Expedition",
+      "lean_declaration": "represents"
+    },
+    {
+      "id": "EXPEDITION-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionFromNavigation",
+      "lean_namespace": "Datra.Executable.Expedition",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "EXPEDITION-INTERPRET-NAVIGATION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs",
+      "haskell_declaration": "expeditionNavigation",
+      "lean_namespace": "Datra.Executable.Expedition",
+      "lean_declaration": "interpret_navigation"
     }
   ],
   "modules": [
@@ -16567,15 +16665,33 @@
       "types": [
         "Expedition"
       ],
-      "reflected": [],
+      "reflected": [
+        "expedition",
+        "expeditionFromNavigation",
+        "expeditionAtlasMap",
+        "expeditionNavigation",
+        "expeditionAtlas",
+        "expeditionHom",
+        "mapExpedition",
+        "expeditionPreimage"
+      ],
       "refinements": [
-        "expedition"
+        "expedition",
+        "expeditionFromNavigation",
+        "expeditionNavigation",
+        "expeditionAtlas",
+        "expeditionHom",
+        "mapExpedition",
+        "expeditionPreimage",
+        "expeditionLeftInverse"
       ],
       "lean_target": "Datra.Executable.Expedition",
-      "coverage": "pending",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "ExpeditionOwner"
+      ],
       "refinement_aliases": []
     },
     {
@@ -23102,6 +23218,7 @@
       "DatraOrdinal.Interval",
       "DatraOrdinal.Laws",
       "Dominion",
+      "Expedition",
       "Folio.Internal",
       "Folio.Presentation",
       "NaturalEncoding",
@@ -23219,6 +23336,7 @@
       "Datra.Executable.DomanialInclusion.Native.PublicInsertion.ofOrigin",
       "Datra.Executable.DomanialInclusion.Native.PublicInsertion.storedLeftInverse",
       "Datra.Executable.Dominion.lookupRank_semantics",
+      "Datra.Executable.ExpeditionOwner",
       "Datra.Executable.MembershipDominion.unrank_accepted",
       "Datra.Executable.Navigation.denote",
       "Datra.Executable.Navigation.identity",

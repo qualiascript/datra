@@ -3812,6 +3812,11 @@ testNavigationAndExpedition =
                 withPageElement (mapAtlasHomElement (navigationAtlas permissive) path origin) $ \mapped ->
                   assert "the off-image decoder retains the supplied path" (pageElementPage mapped == 0)
             _ -> fail "navigation replaced the supplied off-image decoder"
+          let strictExpedition = expeditionFromNavigation valueMap strict
+              permissiveExpedition = expeditionFromNavigation valueMap permissive
+          assert "refining a navigation preserves its off-image decoder"
+            (isNothing (expeditionPreimage strictExpedition other)
+              && isJust (expeditionPreimage permissiveExpedition other))
           case expeditionPreimage refinedExpedition
             (mapExpedition refinedExpedition source) of
               Nothing -> fail "expedition left inverse rejected its image"

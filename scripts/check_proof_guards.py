@@ -1890,6 +1890,93 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+EXPEDITION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module ExpeditionPublicGuard where
+import Atlas (AtlasWitness, atlasWitnessOwner)
+import Atlas.Witness (atlasWitnessOwnersEqual)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import DataTransformation
+import Expedition
+import Navigation
+
+{-@ observedExpedition :: m:AtlasMap a
+      -> n:{Navigation a v | atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m)}
+      -> {e:Expedition a v | expeditionAtlasMap e == m && expeditionNavigation e == n} @-}
+observedExpedition :: AtlasMap a -> Navigation a v -> Expedition a v
+observedExpedition = expeditionFromNavigation
+
+{-@ observedExpeditionDirect :: m:AtlasMap a
+      -> h:{DataTransformationHom (YonedaPresheaf a) v | NavigationPath h}
+      -> back:(forall x. v x -> Maybe (Yoneda a x))
+      -> law:(forall x. u:Yoneda a x -> {back (mapNavigationHom h u) == Just u})
+      -> {e:Expedition a v | expeditionAtlasMap e == m && expeditionHom e == h
+            && expeditionNavigation e == navigation (atlasMapAtlas m) h back law} @-}
+observedExpeditionDirect :: AtlasMap a -> DataTransformationHom (YonedaPresheaf a) v
+  -> (forall x. v x -> Maybe (Yoneda a x)) -> (forall x. Yoneda a x -> ()) -> Expedition a v
+observedExpeditionDirect = expedition
+
+{-@ observedExpeditionOwner :: e:Expedition a v
+      -> {w:AtlasWitness a | w == navigationAtlas (expeditionNavigation e)
+           && w == atlasMapAtlas (expeditionAtlasMap e)} @-}
+observedExpeditionOwner :: Expedition a v -> AtlasWitness a
+observedExpeditionOwner e =
+  let w = expeditionAtlas e
+  in atlasWitnessOwnersEqual w (atlasMapAtlas (expeditionAtlasMap e)) `seq` w
+
+{-@ observedExpeditionHom :: e:Expedition a v
+      -> {h:DataTransformationHom (YonedaPresheaf a) v |
+           NavigationPath h && h == navigationHom (expeditionNavigation e)} @-}
+observedExpeditionHom :: Expedition a v -> DataTransformationHom (YonedaPresheaf a) v
+observedExpeditionHom = expeditionHom
+
+{-@ observedExpeditionMap :: e:Expedition a v -> x:Yoneda a t
+      -> {y:v t | y == mapNavigation (expeditionNavigation e) x
+                && y == mapNavigationHom (expeditionHom e) x} @-}
+observedExpeditionMap :: Expedition a v -> Yoneda a t -> v t
+observedExpeditionMap = mapExpedition
+
+{-@ observedExpeditionDecoder :: e:Expedition a v -> y:v t
+      -> {out:Maybe (Yoneda a t) | out == navigationPreimage (expeditionNavigation e) y} @-}
+observedExpeditionDecoder :: Expedition a v -> v t -> Maybe (Yoneda a t)
+observedExpeditionDecoder = expeditionPreimage
+
+{-@ observedExpeditionRecovery :: e:Expedition a v -> x:Yoneda a t
+      -> {expeditionPreimage e (mapExpedition e x) == Just x} @-}
+observedExpeditionRecovery :: Expedition a v -> Yoneda a t -> ()
+observedExpeditionRecovery = expeditionLeftInverse
+"""
+
+EXPEDITION_PUBLIC_GUARDS = {
+    "expedition " + description: public_observation_guard(
+        EXPEDITION_PUBLIC_SOURCE, "observedExpedition" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires the actual representing owner", "",
+         "atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m)", "True"),
+        ("retains the given Atlas map", "", "expeditionAtlasMap e == m", "expeditionAtlasMap e /= m"),
+        ("retains the given navigation", "", "expeditionNavigation e == n", "expeditionNavigation e /= n"),
+        ("requires a Yoneda path", "Direct", "NavigationPath h", "True"),
+        ("requires the component inverse", "Direct", "{back (mapNavigationHom h u) == Just u}", "()"),
+        ("constructs the exact navigation", "Direct", "== navigation (atlasMapAtlas m)", "/= navigation (atlasMapAtlas m)"),
+        ("constructs at the supplied map", "Direct", "expeditionAtlasMap e == m", "expeditionAtlasMap e /= m"),
+        ("constructs with the supplied hom", "Direct", "expeditionHom e == h", "expeditionHom e /= h"),
+        ("projects the navigation witness", "Owner", "w == navigationAtlas", "w /= navigationAtlas"),
+        ("projects the Atlas map witness", "Owner", "w == atlasMapAtlas", "w /= atlasMapAtlas"),
+        ("projects the underlying hom", "Hom", "h == navigationHom", "h /= navigationHom"),
+        ("projects a Yoneda path", "Hom", "NavigationPath h", "not (NavigationPath h)"),
+        ("uses the navigation action", "Map", "y == mapNavigation ", "y /= mapNavigation "),
+        ("uses the stored hom", "Map", "y == mapNavigationHom", "y /= mapNavigationHom"),
+        ("preserves unrestricted lookup", "Decoder", "out == navigationPreimage", "out /= navigationPreimage"),
+        ("recovers each input", "Recovery", "== Just x", "/= Just x"),
+    ]
+}
+
+
 NAVIGATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -31865,6 +31952,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
         check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
+        check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)

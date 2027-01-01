@@ -62,7 +62,7 @@ before choosing the next batch.
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
 `AtlasSequence` modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has ten pending models and no partial modules.
+`DataTransformations` has nine pending models and no partial modules.
 Each contributing worker still needs its public evidence before closure.
 
 The owning coalition factory and Domanial producer have full proof and
@@ -521,29 +521,29 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,993 registered correspondences and zero
+The inventory check passes with 2,007 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 264 are marked aligned,
-11 partial and 12 pending. Of the partial modules, one needs proof or observation
-coverage and ten need construction or contract work. All 12 pending modules
-need executable models. Four also need representation changes, six need
+Of 287 inventoried modules, 265 are marked aligned,
+11 partial and 11 pending. Of the partial modules, one needs proof or observation
+coverage and ten need construction or contract work. All 11 pending modules
+need executable models. Four also need representation changes, five need
 construction or contract work and two need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,971 distinct qualified Lean names in the
-manifest and checks the axioms of 1,438 declarations. Its selection covers
+The native audit resolves all 1,985 distinct qualified Lean names in the
+manifest and checks the axioms of 1,453 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
-operations, Charter, data transformations, navigations, covered page elements, ordinal
+operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
 interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 128 require no axioms. The other 1,310 use only
+Of these declarations, 128 require no axioms. The other 1,325 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -551,9 +551,9 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,438 roots and 685 other name checks. The
-shared run with 18 individual navigation checks took 7.3 seconds,
-including 2.4 seconds for cooling. With `--module`, either mode selects just those families and still
+Both modes select the same 1,453 roots and 685 other name checks. The
+shared run with 15 individual expedition checks took 7.2 seconds,
+including 2.2 seconds for cooling. With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
 The native Lean build passes, including the shared inverse
@@ -1017,6 +1017,29 @@ of the representable. Both decoders recover every forward input. On the
 second copy, one returns `Nothing` and the other returns the original
 path, which the test applies at the retained Atlas origin.
 
+[`Expedition.Internal`](../src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs)
+requires `expeditionFromNavigation` to use the same owner for the
+navigation and the supplied Atlas map. A common nominal index alone
+does not identify the two witnesses. The direct constructor takes its
+witness from the Atlas map. Both preserve the complete navigation,
+including the original decoder on values outside its image.
+
+[The executable model](../../datra-lean/Executable/Expedition.lean)
+uses `AtlasWitness.owner_injective` to recover equality of witnesses
+from the owner equation. `Expedition.represents` identifies the
+representing object of the interpreted navigation with the retained
+map's Atlas. `Expedition.interpret` then transports the coverage proof
+`AtlasMap.isAtlasMap` to this object. Forgetting coverage returns exactly
+the same semantic navigation.
+
+The full implementation passes 26 constraints. The public client
+proves both constructor contracts and uses `atlasWitnessOwnersEqual`
+to compare the recovered witnesses. It rejects all 16 mutations,
+including omission of the owner premise, in two compiler calls with
+the baseline. The two clients together reuse four checks for 28 cases.
+The core regression checks the two distinct off-image results again
+after calling `expeditionFromNavigation`.
+
 The 66 selected core tests include ordinals, chain sums, Folios, public page
 elements, pagination, owning-folio lookup, owning transposal elements, Charter, binary merge, sequence, confederations, federations, Atlas
 maps, navigations, expeditions, stable confederal restriction and the two survey lookups. The merge
@@ -1050,7 +1073,7 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 66 selected tests take 0.80 seconds in the built test executable.
+The 66 selected tests take 0.80 to 1.90 seconds in the built test executable.
 The pagination and Atlas evaluation clients reuse all 11 checks for
 57 guards in 0.5 seconds.
 Measure build and cooling time separately.
@@ -1685,7 +1708,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 | `DomInc ⊣ Coa` and the Cartography adjunction | Lean supplies both semantic adjunctions. Both the native Domanial worker and indexed `coaToDomInc` adapter pass their full checks. The raw assembly and its production semantic bridge build; the abstract forward carrier is modeled by `Produced` and the indexed public client passes. The public hom client verifies both inverses and naturalities on the assembled maps. | Check the corresponding Charter bundle through its public maps. Semantic arrow equality does not identify all native choices of partial inverse. |
 | Confederations and the Atlas tensor | `StableAtlasFamily` requires a tag-to-leaf equivalence and exact component equality. The indexed tree selects the components. The component Hom constructor and composition still admit unrelated owners. | Repair the representation before proving tensor coherence. The existing semantic result covers finite presentations; arbitrary countable merging is not established. |
 | Federations | [`Certifies.interpret`](../../datra-lean/Executable/Atlas/Federation.lean) derives the federation predicate for a checked family when every returned hint is valid at the selected owners. | Check each Haskell hint against those owners, including the page and ordinal of the corresponding cell. Federation evidence is independent of the confederation tensor. |
-| Presheaves, navigations and expeditions | `DataTransversal`, `StableDataTransversal` and `StableConfederalData` store unrefined law callbacks. Navigation gives a semantic mono under its observation and decoder laws. Expeditions must retain the same representing owner. | Attach equations to the retained actions and exact owners. Navigation and ordinary presheaf work can follow the Atlas boundary without waiting for Day. |
+| Presheaves, navigations and expeditions | `DataTransversal`, `StableDataTransversal` and `StableConfederalData` store unrefined law callbacks. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps still have to supply that same owner for each navigation into their stored presheaf. | Attach equations to the retained actions and exact owners. Navigation and ordinary presheaf work can follow the Atlas boundary without waiting for Day. |
 | Stable Kan extension | `StaDaTrav.extendToDaTra` is a genuine left Kan extension. `withLeftKanExtensionValue` accepts any representative handler, with no invariant under stable reindexing. | Provide respectful public elimination and the universal property. Keeping representatives internally is compatible with the mathematics only when their observable use descends to the relation. |
 | Day convolution and its unit | [`interpretationIso` and `interpret_map`](../../datra-lean/Executable/HorizontalSum.lean) identify the quotient of generators and its map on lawful reports with the semantic Day tensor. Haskell publicly exports `HorizontalSumValue(..)`. | Connect the stored actions to the lawful presheaves, enforce both lookup laws on public consumers, then prove coherence and the natural identification of `emptyMap` with the represented empty-family unit. |
 | Commutative monads and Kleisli execution | `CommutativeStableConfederalDataMonad` accepts bare `()` law callbacks; naturality and Fubini coherence are not checked. Bind already evaluates join after fmap. | Strengthen this law package after Day, then prove Kleisli equations. Do not rewrite the evaluation order to compensate for missing laws. |
@@ -2519,8 +2542,8 @@ need to be in place to begin a particular proof.
 
 -  **Prove presheaf laws and the two quotient constructions.** Attach
    identity, composition and Hom naturality to each stored action. The
-   expedition and data transformation map constructions must match the
-   navigation's actual representing owner and target action. The stable
+   data transformation map callback must provide the navigation's actual
+   representing owner and require its stored target action. The stable
    extension branch needs a public eliminator invariant under stable
    reindexing and the Kan universal property. On the Day branch, instantiate
    [the generator quotient](../../datra-lean/Executable/HorizontalSum.lean) with checked
@@ -4065,8 +4088,7 @@ alone cannot establish ownership of an arbitrary payload.
   mutations and intentional GHC type errors. It leaves proof certificates
   untouched. Run `verify-proof-guards` with current interfaces to establish
   the actual refinement rejections. GHC checked both Charter clients and
-  their 53 cases in 3.0 seconds. The full set of 3,376 public cases took
-  13.4 seconds in GHC. These timings exclude Cabal setup.
+  their 53 cases in 3.0 seconds, excluding Cabal setup.
 - Report the limits of targeted Lean builds and GHC typechecks explicitly.
   Binder checks and source typechecks cannot close proof work.
   Use `--binder` for selected definitions or `--diagnose-module` for every
@@ -4364,9 +4386,9 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(covered observation |covered owner domain |covered payload identity |certified covered payload |public coverage transport |certified covered elimination |covered decoding |coverage elimination |coverage decoding |covered-element packaging |covered result )' GUARD_BATCH_SIZE=50 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES=Navigation
-make -C datra-haskell verify-liquid-focused MODULES=Navigation MAX_CHECKS=4
-make verify-proof-guards GUARD_CLIENTS=NavigationPublicGuard \
+make -C datra-haskell verify-liquid-plan MODULES=Expedition
+make -C datra-haskell verify-liquid-focused MODULES=Expedition MAX_CHECKS=4
+make verify-proof-guards GUARD_CLIENTS='NavigationPublicGuard ExpeditionPublicGuard' \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=DataTransformation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
@@ -4476,7 +4498,6 @@ The work code describes the obligation independently of its effort.
 | [Atlas](../src/DatraCore/Atlases/Core/Atlas/Atlas.hs) | P | Large | Close the complete public-observation inventory; core payload and derived assembly obligations remain in their owning modules. |
 | [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R + M | Large | Implement the premise of `Certifies.interpret` for the two actual component owners. Check page-order inequality or provide the corresponding cell, its ordinal and the singleton-map exclusion. Preserve that evidence through construction and observation. |
 | [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C + M | Large | Certify each selected component's actual endpoints through the repaired confederation API, then prove inverse, naturality and coherence laws. |
-| [Expedition.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs) | C + M | Large | Establish actual representing-owner agreement and retained-observer contracts. |
 | [DataTransformationMap.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs) | C + M | Large | Require the actual navigation owner and underlying presheaf action to agree, then prove the full-subcategory/expedition observations. |
 | [DataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs) | C + M | Large | Add checked law packages tied to the stored actions, and model the presheaf/Hom syntax. An indexed value-family refactor may help but is not established as mandatory by this audit. |
 | [StableDataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs) | R + M | Large | Supply quotient-respecting equality/elimination and the extension universal property. |
