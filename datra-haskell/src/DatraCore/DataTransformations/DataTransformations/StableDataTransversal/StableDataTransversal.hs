@@ -16,11 +16,15 @@ module StableDataTransversal
   , stableDataTransversalHom
   , mapStableDataTransversalHom
   , stableDataTransversalHomNaturality
+  , identityStableDataTransversalHom, composeStableDataTransversalHoms
+  , stableDataTransversalHomLeftIdentity, stableDataTransversalHomRightIdentity
+  , stableDataTransversalHomComposition
   , ExtendedStableDataTransversal
   , LeftKanExtensionValue
   , leftKanExtensionValue
   , KanObserver, kanObserver, kanObserverAction, kanObserverLookup
   , withLeftKanExtensionValue
+  , kanReindex, kanMapReport
   , extendStableDataTransversalToDataTransformation
   , extendStableDataTransversalHomToDataTransformation
   , StableDataTransversalExtensionFunctor (..)
@@ -43,8 +47,12 @@ import StableDataTransversal.Internal
   , stableDataTransversalComposition
   , stableDataTransversalHom
   , stableDataTransversalHomNaturality
+  , identityStableDataTransversalHom, composeStableDataTransversalHoms
+  , stableDataTransversalHomLeftIdentity, stableDataTransversalHomRightIdentity
+  , stableDataTransversalHomComposition
   , stableDataTransversalIdentity
   , stableDataTransversalExtensionFunctor
   , KanObserver, kanObserver, kanObserverAction, kanObserverLookup
   , withLeftKanExtensionValue
+  , kanReindex, kanMapReport
   )

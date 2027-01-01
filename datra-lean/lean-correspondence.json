@@ -15024,6 +15024,104 @@
       "lean_declaration": "present_balanced"
     },
     {
+      "id": "STADATRAV-HOM-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "hom_between"
+    },
+    {
+      "id": "STADATRAV-HOM-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "mapStableDataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "hom_component"
+    },
+    {
+      "id": "STADATRAV-HOM-MIDDLE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "composeStableDataTransversalHoms",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "middle"
+    },
+    {
+      "id": "STADATRAV-HOM-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHomNaturality",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "square"
+    },
+    {
+      "id": "STADATRAV-HOM-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "identityStableDataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "unit"
+    },
+    {
+      "id": "STADATRAV-HOM-JOIN",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "composeStableDataTransversalHoms",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "join"
+    },
+    {
+      "id": "STADATRAV-HOM-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHomComposition",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "apply_compose"
+    },
+    {
+      "id": "STADATRAV-HOM-LEFT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHomLeftIdentity",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "left_identity"
+    },
+    {
+      "id": "STADATRAV-HOM-RIGHT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalHomRightIdentity",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "right_identity"
+    },
+    {
+      "id": "STADATRAV-LIFT-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalHomToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "liftHom_between"
+    },
+    {
+      "id": "STADATRAV-LIFT-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalHomToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "liftHom_lookup"
+    },
+    {
+      "id": "STADATRAV-LIFT-OBSERVER",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "extendStableDataTransversalHomToDataTransformation",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "observer_natural"
+    },
+    {
+      "id": "STADATRAV-LIFT-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "kanMapReport",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "liftHom_component"
+    },
+    {
+      "id": "STADATRAV-LIFT-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "kanReindex",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "reindex"
+    },
+    {
       "id": "STACONFDA-OBJECT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
       "haskell_declaration": "stableConfederalData",
@@ -18612,7 +18710,12 @@
       "types": [
         "StableDataTransversalAction",
         "StableDataTransversal",
+        "StableDataTransversalComponent",
+        "StableDataTransversalNatural",
+        "SameFamily",
         "StableDataTransversalHom",
+        "StablePath",
+        "UnitAction",
         "KanObserver",
         "StableDataTransversalExtensionFunctor"
       ],
@@ -18620,17 +18723,40 @@
         "applyStableAction",
         "stableDataTransversal",
         "mapStableDataTransversal",
+        "applyStableComponent",
+        "reindexValue",
+        "reflexiveUnit",
+        "unitAction",
+        "stableDataTransversalHom",
+        "mapStableDataTransversalHom",
+        "identityStableDataTransversalHom",
+        "composeStableDataTransversalHoms",
         "leftKanExtensionValue",
         "kanObserver",
         "withLeftKanExtensionValue",
-        "kanObserverAction"
+        "kanObserverAction",
+        "extendStableDataTransversalToDataTransformation",
+        "extendStableDataTransversalHomToDataTransformation"
       ],
       "refinements": [
         "stableDataTransversal",
         "stableDataTransversalIdentity",
         "stableDataTransversalComposition",
+        "reflexiveUnit",
+        "unitAction",
+        "stableDataTransversalHom",
+        "stableDataTransversalHomNaturality",
+        "identityStableDataTransversalHom",
+        "composeStableDataTransversalHoms",
+        "stableDataTransversalHomLeftIdentity",
+        "stableDataTransversalHomRightIdentity",
+        "unitsAgree",
+        "stableDataTransversalHomComposition",
         "kanObserver",
-        "kanObserverLookup"
+        "kanObserverLookup",
+        "extendStableDataTransversalHomToDataTransformation",
+        "kanReindex",
+        "kanMapReport"
       ],
       "lean_target": "Datra.Executable.StableDataTransversal",
       "coverage": "partial",
@@ -18639,11 +18765,18 @@
       ],
       "embeddings": [],
       "predicates": [
+        "RetainsStablePath",
         "KanLookup"
       ],
       "refinement_aliases": [],
       "opaque_reflected": [
         "identityStableAtlasTransversal"
+      ],
+      "measures": [
+        "stableDataTransversalSource",
+        "stableDataTransversalTarget",
+        "stableDataTransversalUnit",
+        "stableDataTransversalCompatible"
       ]
     },
     {

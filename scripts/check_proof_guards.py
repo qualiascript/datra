@@ -2268,11 +2268,12 @@ KAN_OBSERVER_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
-module KanObserverPublicGuard where
+module StableDataTransversalPublicGuard where
 import Atlas (AtlasHom, composeAtlasHoms)
 import Atlas.Presheaf (presheafCompose)
 import Atlas.Witness (AtlasOwner, AtlasWitness, atlasWitnessOwner)
-import StableAtlasTransversal (StableAtlasTransversal, stableAtlasTransversalHom)
+import StableAtlasTransversal (StableAtlasTransversal, stableAtlasTransversalHom, identityStableAtlasTransversal, composeStableAtlasTransversals)
+import DataTransformation (DataTransformation, DataTransformationHom, mapDataTransformation, mapDataTransformationHom)
 import StableDataTransversal
 
 {-@ observedBuild :: s:StableDataTransversal v
@@ -2320,6 +2321,43 @@ observedMove = kanObserverLookup
 observedConstant :: StableDataTransversal v -> AtlasOwner -> LeftKanExtensionValue v a -> AtlasOwner
 observedConstant s k value =
   withLeftKanExtensionValue value (kanObserver s (\_ _ _ -> k) (\_ _ _ _ _ -> ()))
+
+{-@ observedKanReindex :: s:StableDataTransversal v -> f:AtlasHom a b -> w:AtlasWitness c
+      -> u:AtlasHom b c -> x:StableDataTransversalValue v c
+      -> {mapDataTransformation (extendStableDataTransversalToDataTransformation s) f (leftKanExtensionValue w u x)
+           == leftKanExtensionValue w (presheafCompose u f) x} @-}
+observedKanReindex :: StableDataTransversal v -> AtlasHom a b -> AtlasWitness c
+  -> AtlasHom b c -> StableDataTransversalValue v c -> ()
+observedKanReindex = kanReindex
+
+{-@ observedKanReport :: h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> w:AtlasWitness b -> u:AtlasHom a b -> x:StableDataTransversalValue s b
+      -> {mapDataTransformationHom (extendStableDataTransversalHomToDataTransformation h) (leftKanExtensionValue w u x)
+           == leftKanExtensionValue w u (mapStableDataTransversalHom h x)} @-}
+observedKanReport :: StableDataTransversalHom s t -> AtlasWitness b -> AtlasHom a b
+  -> StableDataTransversalValue s b -> ()
+observedKanReport = kanMapReport
+
+{-@ observedKanExtension :: h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> {out:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+           presheafCompatible out && (transformationIdentity out <=> stableDataTransversalUnit h)} @-}
+observedKanExtension :: StableDataTransversalHom s t
+  -> DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t)
+observedKanExtension = extendStableDataTransversalHomToDataTransformation
+
+{-@ observedKanObject :: extension:StableDataTransversalExtensionFunctor -> s:StableDataTransversal v
+      -> {out:DataTransformation (LeftKanExtensionValue v) | out == extendStableDataTransversalToDataTransformation s} @-}
+observedKanObject :: StableDataTransversalExtensionFunctor -> StableDataTransversal v
+  -> DataTransformation (LeftKanExtensionValue v)
+observedKanObject extension s = stableDataTransversalExtensionObject extension s
+
+{-@ observedKanHom :: extension:StableDataTransversalExtensionFunctor
+      -> h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> {out:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+           out == extendStableDataTransversalHomToDataTransformation h} @-}
+observedKanHom :: StableDataTransversalExtensionFunctor -> StableDataTransversalHom s t
+  -> DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t)
+observedKanHom extension h = stableDataTransversalExtensionHom extension h
 """
 
 
@@ -2562,6 +2600,36 @@ DATA_TRANSVERSAL_PUBLIC_GUARDS = {
         ("retains the path after right identity", "Right", "== g", "/= g"),
         ("evaluates in order", "ComposeValue", "== mapDataTransversalHom g", "/= mapDataTransversalHom g"),
     ]
+}
+
+
+def stable_transversal_fixture(text):
+    """Specialize the same action and transformation checks to stable arrows."""
+    return (text.replace("AtlasTransversal", "StableAtlasTransversal")
+                .replace("DataTransversal", "StableDataTransversal")
+                .replace("dataTransversal", "stableDataTransversal"))
+
+
+# The observer and the presheaf depend on the same StableDataTransversal
+# interface. Share one positive client and one batch of rejection cases.
+STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE = KAN_OBSERVER_PUBLIC_SOURCE + stable_transversal_fixture(
+    DATA_TRANSVERSAL_PUBLIC_SOURCE.split("import DataTransversal\n", 1)[1])
+STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS = {
+    **KAN_OBSERVER_PUBLIC_GUARDS,
+    **{"stable extension " + label: public_observation_guard(
+        STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, "observedKan" + name, old, new)
+       for label, name, old, new in [
+           ("reindexes only the represented path", "Reindex", "== leftKanExtensionValue", "/= leftKanExtensionValue"),
+           ("moves only the stored report", "Report", "== leftKanExtensionValue", "/= leftKanExtensionValue"),
+           ("requires the actual stable endpoints", "Extension", "stableDataTransversalCompatible h", "True"),
+           ("retains compatible endpoints", "Extension", "presheafCompatible out", "not (presheafCompatible out)"),
+           ("retains symbolic identities", "Extension", "transformationIdentity out", "not (transformationIdentity out)"),
+           ("applies the object action", "Object", "out ==", "out /="),
+           ("applies the arrow action", "Hom", "out ==", "out /="),
+           ("rejects mismatched intermediate actions", "Hom", "stableDataTransversalCompatible h", "True"),
+       ]},
+    **{"stable " + label: stable_transversal_fixture(case)
+       for label, case in DATA_TRANSVERSAL_PUBLIC_GUARDS.items()},
 }
 
 
@@ -33322,7 +33390,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(ATLAS_FACADE_PUBLIC_SOURCE, ATLAS_FACADE_PUBLIC_GUARDS)
         check_group(DATA_TRANSVERSAL_PUBLIC_SOURCE, DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(KAN_REPRESENTATIVE_PUBLIC_SOURCE, KAN_REPRESENTATIVE_PUBLIC_GUARDS)
-        check_group(KAN_OBSERVER_PUBLIC_SOURCE, KAN_OBSERVER_PUBLIC_GUARDS)
+        check_group(STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

@@ -21,11 +21,15 @@ module StableDataTransversal.Internal
   , stableDataTransversalHom
   , mapStableDataTransversalHom
   , stableDataTransversalHomNaturality
+  , identityStableDataTransversalHom, composeStableDataTransversalHoms
+  , stableDataTransversalHomLeftIdentity, stableDataTransversalHomRightIdentity
+  , stableDataTransversalHomComposition
   , ExtendedStableDataTransversal
   , LeftKanExtensionValue
   , leftKanExtensionValue
   , KanObserver, kanObserver, kanObserverAction, kanObserverLookup
   , withLeftKanExtensionValue
+  , kanReindex, kanMapReport
   , extendStableDataTransversalToDataTransformation
   , extendStableDataTransversalHomToDataTransformation
   , StableDataTransversalExtensionFunctor (..)
@@ -34,6 +38,8 @@ module StableDataTransversal.Internal
 
 import Atlas (AtlasHom, AtlasWitness)
 #ifdef DATRA_LIQUID
+import Data.Maybe (fromJust)
+import DataTransformation (mapDataTransformation, mapDataTransformationHom)
 import Atlas (composeAtlasHoms)
 import Atlas.Presheaf (presheafCompose)
 import StableAtlasTransversal
@@ -41,7 +47,9 @@ import StableAtlasTransversal
 #endif
 import Control.Category (Category (..))
 import Data.Kind (Type)
-import DataTransformation (DataTransformation, DataTransformationHom)
+import DataTransformation
+  ( DataTransformation, DataTransformationHom, identityDataTransformationHom
+  , composeDataTransformationHoms, dataTransformationHomIdentity, dataTransformationHomComposition )
 import Prelude hiding ((.), id)
 import StableAtlasTransversal (StableAtlasTransversal)
 import StableDataTransversal.Representative
@@ -111,73 +119,221 @@ stableDataTransversalComposition :: StableDataTransversal v -> StableAtlasTransv
   -> StableDataTransversalValue v z -> ()
 stableDataTransversalComposition (StableDataTransversal _ _ composition) = composition
 
+type role StableDataTransversalComponent nominal nominal
+data StableDataTransversalComponent s t = StableDataTransversalComponent
+  (forall x. StableDataTransversalValue s x -> StableDataTransversalValue t x)
+
+{-@ reflect applyStableComponent @-}
+applyStableComponent :: StableDataTransversalComponent s t
+  -> StableDataTransversalValue s x -> StableDataTransversalValue t x
+applyStableComponent (StableDataTransversalComponent component) value = component value
+
+-- Retain both actions. The family indices do not determine them.
+type role StableDataTransversalNatural nominal nominal
+{-@ data StableDataTransversalNatural s t = StableDataTransversalNatural
+      { stableNaturalSource :: StableDataTransversal s
+      , stableNaturalTarget :: StableDataTransversal t
+      , stableComponent :: StableDataTransversalComponent s t
+      , stableNaturality :: forall x y. arrow:StableAtlasTransversal x y -> value:StableDataTransversalValue s y
+          -> {applyStableComponent stableComponent (mapStableDataTransversal stableNaturalSource arrow value)
+               == mapStableDataTransversal stableNaturalTarget arrow (applyStableComponent stableComponent value)}
+      } @-}
+data StableDataTransversalNatural s t = StableDataTransversalNatural
+  (StableDataTransversal s)
+  (StableDataTransversal t)
+  (StableDataTransversalComponent s t)
+  (forall x y. StableAtlasTransversal x y -> StableDataTransversalValue s y -> ())
+
+data SameFamily s t where
+  Refl :: SameFamily v v
+
 type role StableDataTransversalHom nominal nominal
-data StableDataTransversalHom (source :: Type) (target :: Type) where
-  PrimitiveStableDataTransversalHom
-    :: StableDataTransversal source
-    -> StableDataTransversal target
-    -> (forall atlas.
-         StableDataTransversalValue source atlas
-         -> StableDataTransversalValue target atlas)
-    -> (forall sourceAtlas targetAtlas.
-         StableAtlasTransversal sourceAtlas targetAtlas
-         -> StableDataTransversalValue source targetAtlas
-         -> ())
-    -> StableDataTransversalHom source target
-  IdentityStableDataTransversalHom
-    :: StableDataTransversalHom values values
-  CompositeStableDataTransversalHom
-    :: StableDataTransversalHom middle target
-    -> StableDataTransversalHom source middle
-    -> StableDataTransversalHom source target
+data StableDataTransversalHom source target where
+  PrimitiveStableDataTransversalHom :: StableDataTransversalNatural s t -> StableDataTransversalHom s t
+  IdentityStableDataTransversalHom :: SameFamily s t -> StableDataTransversalHom s t
+  CompositeStableDataTransversalHom :: StableDataTransversalHom m t -> StableDataTransversalHom s m -> StableDataTransversalHom s t
+
+#ifdef DATRA_LIQUID
+-- Hide both family indices to compare a retained path across reindexing.
+data StablePath where
+  StablePath :: StableDataTransversalHom s t -> StablePath
+#endif
+
+{-@ measure stableDataTransversalSource :: StableDataTransversalHom s t -> Maybe (StableDataTransversal s)
+      stableDataTransversalSource (PrimitiveStableDataTransversalHom n) = Just (stableNaturalSource n)
+      stableDataTransversalSource (IdentityStableDataTransversalHom eq) = Nothing
+      stableDataTransversalSource (CompositeStableDataTransversalHom g f) = stableDataTransversalSource f @-}
+{-@ measure stableDataTransversalTarget :: StableDataTransversalHom s t -> Maybe (StableDataTransversal t)
+      stableDataTransversalTarget (PrimitiveStableDataTransversalHom n) = Just (stableNaturalTarget n)
+      stableDataTransversalTarget (IdentityStableDataTransversalHom eq) = Nothing
+      stableDataTransversalTarget (CompositeStableDataTransversalHom g f) = stableDataTransversalTarget g @-}
+{-@ measure stableDataTransversalUnit :: StableDataTransversalHom s t -> Bool
+      stableDataTransversalUnit (IdentityStableDataTransversalHom eq) = true
+      stableDataTransversalUnit (PrimitiveStableDataTransversalHom n) = false
+      stableDataTransversalUnit (CompositeStableDataTransversalHom g f) = false @-}
+{-@ measure stableDataTransversalCompatible :: StableDataTransversalHom s t -> Bool
+      stableDataTransversalCompatible (IdentityStableDataTransversalHom eq) = true
+      stableDataTransversalCompatible (PrimitiveStableDataTransversalHom n) = true
+      stableDataTransversalCompatible (CompositeStableDataTransversalHom g f) =
+        stableDataTransversalCompatible f && stableDataTransversalCompatible g &&
+        not (stableDataTransversalUnit f) && not (stableDataTransversalUnit g) &&
+        stableDataTransversalTarget f == stableDataTransversalSource g @-}
+{-@ invariant {h:StableDataTransversalHom s t | stableDataTransversalUnit h => stableDataTransversalCompatible h} @-}
+{-@ invariant {h:StableDataTransversalHom s t | stableDataTransversalCompatible h =>
+      ((stableDataTransversalUnit h <=> stableDataTransversalSource h == Nothing) &&
+       (stableDataTransversalUnit h <=> stableDataTransversalTarget h == Nothing))} @-}
+
+-- GHC's equality alone disappears from the refinement at an abstract
+-- index. Carry both reindexings with the pointwise laws that justify
+-- erasing a symbolic unit on either side of a concrete arrow.
+{-@ reflect reindexValue @-}
+reindexValue :: SameFamily s t -> StableDataTransversalValue s x -> StableDataTransversalValue t x
+reindexValue Refl x = x
+
+{-@ predicate RetainsStablePath A B =
+      StablePath A == StablePath B &&
+      (stableDataTransversalUnit A <=> stableDataTransversalUnit B) &&
+      (stableDataTransversalCompatible A <=> stableDataTransversalCompatible B) @-}
+
+{-@ data UnitAction a s t = UnitAction
+      { _family :: SameFamily s t
+      , retainFirst :: f:StableDataTransversalHom a s
+          -> {h:StableDataTransversalHom a t | RetainsStablePath h f && stableDataTransversalSource h == stableDataTransversalSource f}
+      , retainSecond :: g:StableDataTransversalHom t a
+          -> {h:StableDataTransversalHom s a | RetainsStablePath h g && stableDataTransversalTarget h == stableDataTransversalTarget g}
+      , firstComponent :: forall x. f:StableDataTransversalHom a s -> v:StableDataTransversalValue a x
+          -> {mapStableDataTransversalHom (retainFirst f) v == reindexValue _family (mapStableDataTransversalHom f v)}
+      , secondComponent :: forall x. g:StableDataTransversalHom t a -> v:StableDataTransversalValue s x
+          -> {mapStableDataTransversalHom (retainSecond g) v == mapStableDataTransversalHom g (reindexValue _family v)}
+      } @-}
+data UnitAction a s t = UnitAction
+  { _family :: SameFamily s t
+  , retainFirst :: StableDataTransversalHom a s -> StableDataTransversalHom a t
+  , retainSecond :: StableDataTransversalHom t a -> StableDataTransversalHom s a
+  , firstComponent :: forall x. StableDataTransversalHom a s -> StableDataTransversalValue a x -> ()
+  , secondComponent :: forall x. StableDataTransversalHom t a -> StableDataTransversalValue s x -> ()
+  }
+
+{-@ reflect reflexiveUnit @-}
+{-@ reflexiveUnit ::
+      before:(f:StableDataTransversalHom a s -> {h:StableDataTransversalHom a s | h == f})
+      -> after:(g:StableDataTransversalHom s a -> {h:StableDataTransversalHom s a | h == g})
+      -> UnitAction a s s @-}
+reflexiveUnit :: (StableDataTransversalHom a s -> StableDataTransversalHom a s)
+  -> (StableDataTransversalHom s a -> StableDataTransversalHom s a) -> UnitAction a s s
+reflexiveUnit before after =
+  UnitAction Refl before after
+    (\f _ -> before f `seq` ())
+    (\g _ -> after g `seq` ())
+
+{-@ reflect unitAction @-}
+{-@ unitAction :: eq:SameFamily s t -> {action:UnitAction a s t | _family action == eq} @-}
+unitAction :: SameFamily s t -> UnitAction a s t
+unitAction Refl = reflexiveUnit (\f -> f) (\g -> g)
 
 -- ALIGN: STADATRAV-HOM.
-stableDataTransversalHom
-  :: StableDataTransversal source
-  -> StableDataTransversal target
-  -> (forall atlas.
-       StableDataTransversalValue source atlas
-       -> StableDataTransversalValue target atlas)
-  -> (forall sourceAtlas targetAtlas.
-       StableAtlasTransversal sourceAtlas targetAtlas
-       -> StableDataTransversalValue source targetAtlas
-       -> ())
-  -> StableDataTransversalHom source target
-stableDataTransversalHom = PrimitiveStableDataTransversalHom
+{-@ reflect stableDataTransversalHom @-}
+{-@ stableDataTransversalHom :: s:StableDataTransversal a -> t:StableDataTransversal b
+      -> component:(forall x. StableDataTransversalValue a x -> StableDataTransversalValue b x)
+      -> (forall x y. arrow:StableAtlasTransversal x y -> value:StableDataTransversalValue a y
+           -> {component (mapStableDataTransversal s arrow value) == mapStableDataTransversal t arrow (component value)})
+      -> {h:StableDataTransversalHom a b | stableDataTransversalCompatible h && not (stableDataTransversalUnit h)
+            && stableDataTransversalSource h == Just s && stableDataTransversalTarget h == Just t} @-}
+-- ALIGN: STADATRAV-HOM-ENDPOINTS.
+stableDataTransversalHom :: StableDataTransversal s -> StableDataTransversal t
+  -> (forall x. StableDataTransversalValue s x -> StableDataTransversalValue t x)
+  -> (forall x y. StableAtlasTransversal x y -> StableDataTransversalValue s y -> ())
+  -> StableDataTransversalHom s t
+stableDataTransversalHom s t component naturality =
+  PrimitiveStableDataTransversalHom (StableDataTransversalNatural s t (StableDataTransversalComponent component) naturality)
 
 -- ALIGN: STADATRAV-REPORT-COMPOSE.
-mapStableDataTransversalHom
-  :: StableDataTransversalHom source target
-  -> StableDataTransversalValue source atlas
-  -> StableDataTransversalValue target atlas
-mapStableDataTransversalHom
-  (PrimitiveStableDataTransversalHom _ _ component _) = component
-mapStableDataTransversalHom IdentityStableDataTransversalHom = id
-mapStableDataTransversalHom
-  (CompositeStableDataTransversalHom second first) =
-    mapStableDataTransversalHom second . mapStableDataTransversalHom first
+{-@ reflect mapStableDataTransversalHom @-}
+-- ALIGN: STADATRAV-HOM-VALUE.
+mapStableDataTransversalHom :: StableDataTransversalHom s t -> StableDataTransversalValue s x -> StableDataTransversalValue t x
+mapStableDataTransversalHom (PrimitiveStableDataTransversalHom (StableDataTransversalNatural _ _ component _)) value =
+  applyStableComponent component value
+mapStableDataTransversalHom (IdentityStableDataTransversalHom eq) value = reindexValue eq value
+mapStableDataTransversalHom (CompositeStableDataTransversalHom second first) value =
+  mapStableDataTransversalHom second (mapStableDataTransversalHom first value)
 
 -- ALIGN: STADATRAV-HOM-NATURALITY.
-stableDataTransversalHomNaturality
-  :: StableDataTransversalHom source target
-  -> StableAtlasTransversal sourceAtlas targetAtlas
-  -> StableDataTransversalValue source targetAtlas
-  -> ()
-stableDataTransversalHomNaturality
-  (PrimitiveStableDataTransversalHom _ _ _ naturality) arrow value =
-    naturality arrow value
-stableDataTransversalHomNaturality IdentityStableDataTransversalHom _ _ = ()
-stableDataTransversalHomNaturality
-  (CompositeStableDataTransversalHom second first) arrow value =
-    stableDataTransversalHomNaturality first arrow value `seq`
-      stableDataTransversalHomNaturality
-        second arrow (mapStableDataTransversalHom first value)
+{-@ stableDataTransversalHomNaturality :: h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> arrow:StableAtlasTransversal x y -> value:StableDataTransversalValue s y
+      -> {not (stableDataTransversalUnit h) =>
+           mapStableDataTransversalHom h (mapStableDataTransversal (fromJust (stableDataTransversalSource h)) arrow value)
+           == mapStableDataTransversal (fromJust (stableDataTransversalTarget h)) arrow (mapStableDataTransversalHom h value)} @-}
+-- ALIGN: STADATRAV-HOM-SQUARE.
+stableDataTransversalHomNaturality :: StableDataTransversalHom s t
+  -> StableAtlasTransversal x y -> StableDataTransversalValue s y -> ()
+stableDataTransversalHomNaturality (PrimitiveStableDataTransversalHom (StableDataTransversalNatural _ _ _ law)) arrow value =
+  law arrow value
+stableDataTransversalHomNaturality (IdentityStableDataTransversalHom _) _ _ = ()
+stableDataTransversalHomNaturality (CompositeStableDataTransversalHom second first) arrow value =
+  stableDataTransversalHomNaturality first arrow value `seq`
+    stableDataTransversalHomNaturality second arrow (mapStableDataTransversalHom first value)
+
+{-@ inline identityStableDataTransversalHom @-}
+{-@ identityStableDataTransversalHom :: {h:StableDataTransversalHom v v |
+      stableDataTransversalUnit h && stableDataTransversalCompatible h
+      && stableDataTransversalSource h == Nothing && stableDataTransversalTarget h == Nothing} @-}
+-- ALIGN: STADATRAV-HOM-UNIT.
+identityStableDataTransversalHom :: StableDataTransversalHom v v
+identityStableDataTransversalHom = IdentityStableDataTransversalHom Refl
+
+-- Symbolic units have no stored action. Every concrete middle must agree.
+{-@ reflect composeStableDataTransversalHoms @-}
+{-@ composeStableDataTransversalHoms :: g:StableDataTransversalHom m t -> f:StableDataTransversalHom s m
+      -> {h:StableDataTransversalHom s t |
+           (stableDataTransversalUnit h <=> (stableDataTransversalUnit f && stableDataTransversalUnit g))
+           && (stableDataTransversalUnit g => StablePath h == StablePath f)
+           && (not (stableDataTransversalUnit g) && stableDataTransversalUnit f => StablePath h == StablePath g)
+           && (not (stableDataTransversalUnit f) => stableDataTransversalSource h == stableDataTransversalSource f)
+           && (not (stableDataTransversalUnit g) => stableDataTransversalTarget h == stableDataTransversalTarget g)
+           && (stableDataTransversalCompatible h <=> (stableDataTransversalCompatible f && stableDataTransversalCompatible g &&
+                (stableDataTransversalUnit f || stableDataTransversalUnit g || stableDataTransversalTarget f == stableDataTransversalSource g)))} @-}
+-- ALIGN: STADATRAV-HOM-MIDDLE.
+-- ALIGN: STADATRAV-HOM-JOIN.
+composeStableDataTransversalHoms :: StableDataTransversalHom m t -> StableDataTransversalHom s m -> StableDataTransversalHom s t
+composeStableDataTransversalHoms (IdentityStableDataTransversalHom eq) first = retainFirst (unitAction eq) first
+composeStableDataTransversalHoms second (IdentityStableDataTransversalHom eq) = retainSecond (unitAction eq) second
+composeStableDataTransversalHoms second first = CompositeStableDataTransversalHom second first
 
 instance Category StableDataTransversalHom where
-  id = IdentityStableDataTransversalHom
-  IdentityStableDataTransversalHom . first = first
-  second . IdentityStableDataTransversalHom = second
-  second . first = CompositeStableDataTransversalHom second first
+  id = identityStableDataTransversalHom
+  (.) = composeStableDataTransversalHoms
+
+-- At unchanged family indices erasing either unit preserves the entire arrow.
+{-@ stableDataTransversalHomLeftIdentity :: f:StableDataTransversalHom s t
+      -> {composeStableDataTransversalHoms identityStableDataTransversalHom f == f} @-}
+-- ALIGN: STADATRAV-HOM-LEFT-IDENTITY.
+stableDataTransversalHomLeftIdentity :: StableDataTransversalHom s t -> ()
+stableDataTransversalHomLeftIdentity f =
+  composeStableDataTransversalHoms identityStableDataTransversalHom f `seq` ()
+
+{-@ stableDataTransversalHomRightIdentity :: g:StableDataTransversalHom s t
+      -> {composeStableDataTransversalHoms g identityStableDataTransversalHom == g} @-}
+-- ALIGN: STADATRAV-HOM-RIGHT-IDENTITY.
+stableDataTransversalHomRightIdentity :: StableDataTransversalHom s t -> ()
+stableDataTransversalHomRightIdentity g =
+  unitsAgree (composeStableDataTransversalHoms g identityStableDataTransversalHom) g
+
+{-@ unitsAgree :: f:StableDataTransversalHom s t -> g:StableDataTransversalHom s t
+      -> {stableDataTransversalUnit f && stableDataTransversalUnit g => f == g} @-}
+unitsAgree :: StableDataTransversalHom s t -> StableDataTransversalHom s t -> ()
+unitsAgree (IdentityStableDataTransversalHom Refl) (IdentityStableDataTransversalHom Refl) = ()
+unitsAgree _ _ = ()
+
+{-@ stableDataTransversalHomComposition :: g:StableDataTransversalHom m t -> f:StableDataTransversalHom s m
+      -> value:StableDataTransversalValue s x
+      -> {mapStableDataTransversalHom (composeStableDataTransversalHoms g f) value
+           == mapStableDataTransversalHom g (mapStableDataTransversalHom f value)} @-}
+-- ALIGN: STADATRAV-HOM-COMPOSE.
+stableDataTransversalHomComposition :: StableDataTransversalHom m t -> StableDataTransversalHom s m
+  -> StableDataTransversalValue s x -> ()
+stableDataTransversalHomComposition (IdentityStableDataTransversalHom eq) f x = firstComponent (unitAction eq) f x
+stableDataTransversalHomComposition g (IdentityStableDataTransversalHom eq) x = secondComponent (unitAction eq) g x
+stableDataTransversalHomComposition _ _ _ = ()
 
 -- | Defunctionalized carrier of the left Kan extension from stable Atlas
 -- transversals to all Atlas morphisms.
@@ -265,6 +421,7 @@ kanObserverLookup (KanObserver _ _ law) before after path f x = law before after
 -- ALIGN: STADATRAV-EXTEND.
 -- ALIGN: STADATRAV-REINDEX.
 -- ALIGN: STADATRAV-KAN.
+{-@ reflect extendStableDataTransversalToDataTransformation @-}
 extendStableDataTransversalToDataTransformation
   :: StableDataTransversal stableValues
   -> DataTransformation (ExtendedStableDataTransversal stableValues)
@@ -274,22 +431,74 @@ extendStableDataTransversalToDataTransformation _ = representativePresheaf
 -- presheaf value and retains the representing Atlas arrow.
 -- ALIGN: STADATRAV-EXTEND-HOM.
 -- ALIGN: STADATRAV-REPORT.
+-- ALIGN: STADATRAV-LIFT-ENDPOINTS.
+-- ALIGN: STADATRAV-LIFT-LOOKUP.
+-- ALIGN: STADATRAV-LIFT-OBSERVER.
+{-@ reflect extendStableDataTransversalHomToDataTransformation @-}
+{-@ extendStableDataTransversalHomToDataTransformation ::
+      h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> {out:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+           presheafCompatible out && (transformationIdentity out <=> stableDataTransversalUnit h)
+           && (not (stableDataTransversalUnit h) =>
+                 presheafSource out == Just representativePresheaf &&
+                 presheafTarget out == Just representativePresheaf)} @-}
 extendStableDataTransversalHomToDataTransformation
   :: StableDataTransversalHom source target
   -> DataTransformationHom
        (ExtendedStableDataTransversal source)
        (ExtendedStableDataTransversal target)
 extendStableDataTransversalHomToDataTransformation
-    (PrimitiveStableDataTransversalHom _ _ component _) = representativeHom component
+    (PrimitiveStableDataTransversalHom (StableDataTransversalNatural _ _ component _)) =
+  representativeHom (applyStableComponent component)
 extendStableDataTransversalHomToDataTransformation
-    IdentityStableDataTransversalHom = id
+    (IdentityStableDataTransversalHom Refl) = identityDataTransformationHom
 extendStableDataTransversalHomToDataTransformation
     (CompositeStableDataTransversalHom second first) =
-  extendStableDataTransversalHomToDataTransformation second
-    . extendStableDataTransversalHomToDataTransformation first
+  composeDataTransformationHoms (extendStableDataTransversalHomToDataTransformation second)
+    (extendStableDataTransversalHomToDataTransformation first)
+
+-- | Reindexing keeps the report at its original witness. Only the
+-- presheaf path changes, including its possible leading identity.
+-- ALIGN: STADATRAV-LIFT-REINDEX.
+{-@ kanReindex :: s:StableDataTransversal v -> before:AtlasHom a b -> witness:AtlasWitness c
+      -> path:AtlasHom b c -> report:StableDataTransversalValue v c
+      -> {mapDataTransformation (extendStableDataTransversalToDataTransformation s) before
+              (leftKanExtensionValue witness path report)
+           == leftKanExtensionValue witness (presheafCompose path before) report} @-}
+kanReindex :: StableDataTransversal v -> AtlasHom a b -> AtlasWitness c
+  -> AtlasHom b c -> StableDataTransversalValue v c -> ()
+kanReindex _ _ _ _ _ = ()
+
+-- | Follow the transformation tree at the very same witness and path.
+-- ALIGN: STADATRAV-LIFT-COMPONENT.
+{-@ kanMapReport :: h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> witness:AtlasWitness b -> path:AtlasHom a b -> report:StableDataTransversalValue s b
+      -> {mapDataTransformationHom (extendStableDataTransversalHomToDataTransformation h)
+             (leftKanExtensionValue witness path report)
+           == leftKanExtensionValue witness path (mapStableDataTransversalHom h report)} @-}
+kanMapReport :: StableDataTransversalHom s t -> AtlasWitness b -> AtlasHom a b
+  -> StableDataTransversalValue s b -> ()
+kanMapReport (PrimitiveStableDataTransversalHom (StableDataTransversalNatural _ _ _ _)) _ _ _ = ()
+kanMapReport (IdentityStableDataTransversalHom Refl) witness path report =
+  dataTransformationHomIdentity (leftKanExtensionValue witness path report)
+kanMapReport (CompositeStableDataTransversalHom g f) witness path report =
+  dataTransformationHomComposition (extendStableDataTransversalHomToDataTransformation g)
+    (extendStableDataTransversalHomToDataTransformation f)
+    (leftKanExtensionValue witness path report) `seq`
+  kanMapReport f witness path report `seq`
+  kanMapReport g witness path (mapStableDataTransversalHom f report)
 
 -- | Executable object and arrow action of
 -- @StaDaTrav.extendToDaTra = Lan_(StaAtlTravInc^op)@.
+{-@ data StableDataTransversalExtensionFunctor = StableDataTransversalExtensionFunctor
+      { stableDataTransversalExtensionObject :: forall v. s:StableDataTransversal v
+          -> {out:DataTransformation (LeftKanExtensionValue v) |
+               out == extendStableDataTransversalToDataTransformation s}
+      , stableDataTransversalExtensionHom :: forall s t.
+          h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+          -> {out:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+               out == extendStableDataTransversalHomToDataTransformation h}
+      } @-}
 data StableDataTransversalExtensionFunctor =
   StableDataTransversalExtensionFunctor
     { stableDataTransversalExtensionObject

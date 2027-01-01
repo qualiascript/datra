@@ -4202,19 +4202,31 @@ checkKanLookups witness doubleArrow incrementArrow runPath = do
       early = leftKanExtensionValue witness (stableAtlasTransversalHom doubleArrow)
         (mapStableDataTransversal reports incrementArrow identityStableAtlasTransversal)
       staged = incrementArrow Category.. doubleArrow
-      follow = postLookup witness incrementArrow Category.. postLookup witness doubleArrow
+      second = postLookup witness incrementArrow
+      first = postLookup witness doubleArrow
+      follow = second Category.. first
+      liftReport arrow = mapDataTransformationHom (extendArrow arrow)
       observer = kanObserver reports
         (\_ represented report -> runPath (composeAtlasHoms (stableAtlasTransversalHom report) represented))
         (\_ _ _ _ _ -> ())
       observe value = withLeftKanExtensionValue value observer
+  kanReindex reports (stableAtlasTransversalHom doubleArrow) witness
+    (stableAtlasTransversalHom incrementArrow) identityStableAtlasTransversal `seq`
+    kanMapReport follow witness (stableAtlasTransversalHom doubleArrow) incrementArrow `seq`
+    stableDataTransversalHomComposition second first incrementArrow `seq`
+    stableDataTransversalHomLeftIdentity follow `seq`
+    stableDataTransversalHomRightIdentity follow `seq` pure ()
   kanObserverLookup observer witness witness (stableAtlasTransversalHom doubleArrow)
     incrementArrow identityStableAtlasTransversal `seq` pure ()
   assert "moving the stable lookup across a Kan representative preserves 2*4+1"
     (map observe [late, early, along staged start] == [9, 9, 9]
       && observe (along incrementArrow (along doubleArrow start)) == 10)
   assert "Kan extension maps identity and composite reports in order"
-    (observe (mapDataTransformationHom (extendArrow Category.id) early) == 9
-      && all ((== 19) . observe . mapDataTransformationHom (extendArrow follow)) [late, early])
+    (observe (liftReport identityStableDataTransversalHom early) == 9
+      && all ((== 19) . observe . liftReport follow) [late, early]
+      && observe (liftReport (composeStableDataTransversalHoms second first) early) == 19
+      && observe (liftReport second (liftReport first late)) == 19
+      && observe (liftReport (composeStableDataTransversalHoms first second) early) == 20)
 
 testRestrictedDataTransformations :: IO ()
 testRestrictedDataTransformations = do

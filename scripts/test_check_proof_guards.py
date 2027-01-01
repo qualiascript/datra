@@ -493,6 +493,20 @@ class BatchedGuardTests(unittest.TestCase):
         for endpoint in ("Source", "Target"):
             self.assertIn(f"presheaf{endpoint} h /= Just representativePresheaf", batch.source)
 
+    def test_stable_transversal_shares_the_action_suite_and_the_observer_client(self):
+        source = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE
+        cases = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS
+        self.assertIn("import StableDataTransversal\n", source)
+        self.assertNotIn(".Internal", source)
+        self.assertIn("kanObserverLookup", source)
+        for label in guards.DATA_TRANSVERSAL_PUBLIC_GUARDS:
+            self.assertIn("stable " + label, cases)
+        self.assertIn("composeStableAtlasTransversals g f", cases["stable data transversal maps composition contravariantly"])
+        middle = cases["stable data transversal requires the same middle action"]
+        self.assertNotIn("stableDataTransversalTarget f == stableDataTransversalSource g", middle)
+        self.assertIn("composeStableDataTransversalHoms", middle)
+        self.assertTrue(all(guards.independent_guard(case) for case in cases.values()))
+
     def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
         source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
         cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS

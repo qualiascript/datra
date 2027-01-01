@@ -295,6 +295,7 @@ namespace Raw
 variable {V W U : Atlas → Type t}
 
 -- ALIGN: STADATRAV-RAW-ACTION.
+-- ALIGN: STADATRAV-LIFT-REINDEX.
 def reindex (f : Atlas.Hom A D) (p : Raw V D) : Raw V A :=
   ⟨p.target, AtlasHom.presheafCompose p.arrow f, p.value⟩
 
@@ -402,7 +403,7 @@ theorem finite_presheafCompose (g : Atlas.Hom D E) (f : Atlas.Hom A D) :
     Atlas.Hom.composition, Atlas.Hom.categoricalComposition]
 
 namespace Raw
-variable {V : Atlas → Type t}
+variable {V W : Atlas → Type t}
 
 /-- The two paths formed by symbolic execution and by reindexing may
 have distinct syntax. Each presents the same lookup of a stable report. -/
@@ -439,6 +440,56 @@ theorem cannot_read_owner (s : Action ops V) (a : Atlas.StableTransversal D E)
     ¬ Balanced s (fun p : Raw V D => p.target.owner) := by
   intro law
   exact different (law (.symbolic .identity a x)).symm
+
+/-- Extend the actual transformation syntax, eliminating a symbolic identity
+when the public composition operation does. -/
+def liftHom {V W : Atlas → Type t} : Hom Atlas.StableTransversal V W →
+    DataTransformationHom Atlas.Morphism (Raw V) (Raw W)
+  | .primitive n => reportHom (fun {_} => n.component)
+  | .identity => DataTransformationHom.identityHom _
+  | .composite g f => DataTransformationHom.compose (liftHom g) (liftHom f)
+
+-- ALIGN: STADATRAV-LIFT-ENDPOINTS.
+theorem liftHom_between (h : Hom Atlas.StableTransversal V W) :
+    DataTransformationHom.Between (liftHom h) (presheaf V) (presheaf W) := by
+  induction h with
+  | primitive => exact reportHom_between _
+  | identity => exact .unit _
+  | composite _ _ ig if' => exact ig.compose if'
+
+-- ALIGN: STADATRAV-LIFT-COMPONENT.
+theorem liftHom_component (h : Hom Atlas.StableTransversal V W) (p : Raw V A) :
+    component (liftHom h) p = p.map h := by
+  induction h with
+  | primitive | identity => rfl
+  | composite g f ig ih =>
+      rw [liftHom, DataTransformationHom.component_compose, ih, ig]
+      rfl
+
+/-- Passing to lookup classes needs agreement of the selected actions.
+A map on presentations by itself cannot provide this condition. -/
+-- ALIGN: STADATRAV-LIFT-LOOKUP.
+theorem liftHom_lookup {s : Action ops V} {t : Action ops W}
+    {h : Hom Atlas.StableTransversal V W}
+    (actual : DataTransformationHom.Between h s.extend t.extend)
+    {p q : Raw V A} (step : Lookup s A p q) :
+    Lookup t A (component (liftHom h) p) (component (liftHom h) q) := by
+  rw [liftHom_component, liftHom_component]
+  cases step with
+  | symbolic u a x =>
+      simp only [map, mapReport, TransversalPresheaf.square actual a x]
+      exact .symbolic u a _
+  | reindexed u a x =>
+      simp only [map, mapReport, TransversalPresheaf.square actual a x]
+      exact .reindexed u a _
+
+-- ALIGN: STADATRAV-LIFT-OBSERVER.
+theorem observer_natural {s : Action ops V} {t : Action ops W}
+    {h : Hom Atlas.StableTransversal V W}
+    (actual : DataTransformationHom.Between h s.extend t.extend)
+    {read : Raw W A → R} (law : Balanced t read) :
+    Balanced s (fun p => read (component (liftHom h) p)) :=
+  fun _ _ step => law (liftHom_lookup actual step)
 
 end Raw
 

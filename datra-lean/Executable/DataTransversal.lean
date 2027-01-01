@@ -96,17 +96,20 @@ def hom (s : Action ops A) (t : Action ops B) (c : ∀ {X}, A X → B X)
     | composite g f ihg ihf => rw [Action.along, Action.along, ihf, ihg]))
 
 -- ALIGN: DATRAV-HOM-ENDPOINTS.
+-- ALIGN: STADATRAV-HOM-ENDPOINTS.
 theorem hom_between (s : Action ops A) (t : Action ops B) (c : ∀ {X}, A X → B X)
     (law : ∀ {X Y} (f : Arrow X Y) (x : A Y), c (s.map f x) = t.map f (c x)) :
     Between (hom s t c law) s.extend t.extend :=
   .concrete trivial rfl rfl
 
 -- ALIGN: DATRAV-HOM-VALUE.
+-- ALIGN: STADATRAV-HOM-VALUE.
 theorem hom_component (s : Action ops A) (t : Action ops B) (c : ∀ {X}, A X → B X)
     (law : ∀ {X Y} (f : Arrow X Y) (x : A Y), c (s.map f x) = t.map f (c x))
     {X} (x : A X) : component (hom s t c law) x = c x := rfl
 
 -- ALIGN: DATRAV-HOM-MIDDLE.
+-- ALIGN: STADATRAV-HOM-MIDDLE.
 theorem middle {g : Hom Arrow B C} {f : Hom Arrow A B} {m n : Action ops B}
     (hg : Compatible g) (hf : Compatible f) (tg : source g = some n.extend)
     (tf : target f = some m.extend) :
@@ -116,30 +119,36 @@ theorem middle {g : Hom Arrow B C} {f : Hom Arrow A B} {m n : Action ops B}
   simp [compatible_compose, hg, hf, ng, nf, tg, tf, Action.extend_injective.eq_iff]
 
 -- ALIGN: DATRAV-HOM-SQUARE.
+-- ALIGN: STADATRAV-HOM-SQUARE.
 theorem square {p : Hom Arrow A B} {s : Action ops A} {t : Action ops B}
     (hp : Between p s.extend t.extend) {X Y : O} (f : Arrow X Y) (x : A Y) :
     component p (s.map f x) = t.map f (component p x) :=
   hp.square (.primitive f) x
 
 -- ALIGN: DATRAV-HOM-UNIT.
+-- ALIGN: STADATRAV-HOM-UNIT.
 theorem unit (s : Action ops A) :
     Between (identityHom A) s.extend s.extend := .unit _
 
 -- ALIGN: DATRAV-HOM-LEFT-IDENTITY.
+-- ALIGN: STADATRAV-HOM-LEFT-IDENTITY.
 theorem left_identity (f : Hom Arrow A B) :
     compose (identityHom B) f = f := DataTransformationHom.left_identity f
 
 -- ALIGN: DATRAV-HOM-RIGHT-IDENTITY.
+-- ALIGN: STADATRAV-HOM-RIGHT-IDENTITY.
 theorem right_identity (g : Hom Arrow A B) :
     compose g (identityHom A) = g := DataTransformationHom.right_identity g
 
 -- ALIGN: DATRAV-HOM-JOIN.
+-- ALIGN: STADATRAV-HOM-JOIN.
 theorem join {g : Hom Arrow B C} {f : Hom Arrow A B}
     {s : Action ops A} {m : Action ops B} {t : Action ops C}
     (hg : Between g m.extend t.extend) (hf : Between f s.extend m.extend) :
     Between (compose g f) s.extend t.extend := hg.compose hf
 
 -- ALIGN: DATRAV-HOM-COMPOSE.
+-- ALIGN: STADATRAV-HOM-COMPOSE.
 theorem apply_compose (g : Hom Arrow B C) (f : Hom Arrow A B) {X : O} (x : A X) :
     component (compose g f) x = component g (component f x) :=
   component_compose g f x
