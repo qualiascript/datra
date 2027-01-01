@@ -46,8 +46,17 @@ class BatchedGuardTests(unittest.TestCase):
     def test_atlas_reindexing_checks_the_payload_independently_of_its_lookup_key(self):
         source = guards.ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE
         cases = guards.ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
-        self.assertEqual(len(batch.spans), 14)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 24))
+        self.assertEqual(len(batch.spans), 24)
+        weakened = cases["Atlas owned-element native index requires its actual lookup"]
+        self.assertIn("atlasPageCell owner index", weakened)
+        self.assertNotIn("== Just index", weakened)
+        self.assertIn("pageElementIndexOrigin index == originPageElement", weakened)
+        self.assertIn("== Just (pageElementIndexTrace index)", weakened)
+        for field in ("occurrence", "page", "position", "trace"):
+            wrong = cases["Atlas owned-element trace retains the " + field]
+            self.assertEqual(wrong.count("/="), 1)
+            self.assertIn("withAtlasCellTrace owner page positions", wrong)
         self.assertIn("== Just (SomePageElement result)", baseline.source)
         changed = cases["Atlas owned-element lookup excludes a replacement with the same trace"]
         self.assertIn("== Just (SomePageElement candidate)", changed)
@@ -423,8 +432,16 @@ class BatchedGuardTests(unittest.TestCase):
 
         source = guards.ATLAS_FACADE_PUBLIC_SOURCE
         cases = guards.ATLAS_FACADE_PUBLIC_GUARDS
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 37))
-        self.assertEqual(len(batch.spans), 37)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 47))
+        self.assertEqual(len(batch.spans), 47)
+        for method, constructor in (("All", "atlasDataAction"), ("Restricted", "atlasRestrictedDataAction")):
+            self.assertIn(constructor, guards.public_observation(source, "observed" + method))
+            for field in ("domain", "membership", "dominion", "insertion"):
+                case = cases[f"Atlas facade {method} retains {field}"]
+                self.assertIn(f"proofGuard = observed{method}", case)
+        for endpoint in ("source", "target"):
+            case = cases[f"Atlas facade Restricted requires {endpoint} membership"]
+            self.assertIn("proofGuard = atlasRestrictedDataAction", case)
         self.assertIn("import Atlas\n", source)
         self.assertNotIn("import Atlas.", source)
         for fixture in (baseline.source, "\n".join(cases.values())):
@@ -818,7 +835,14 @@ class BatchedGuardTests(unittest.TestCase):
         baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
         self.assertIn("import PageElements\n", baseline.source)
         self.assertNotIn(".Internal", baseline.source)
-        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 7])
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 9])
+        for label, changed, kept in (
+            ("singleton last cell retains the origin value", "originChain", "lastChain"),
+            ("last cell retains the final chain and value", "lastChain", "originChain"),
+        ):
+            guard = cases["page public " + label]
+            self.assertIn("result /= Trace.PageElementCell (" + changed, guard)
+            self.assertIn("result == Trace.PageElementCell (" + kept, guard)
         self.assertIn("result /= see (Trace.pageElementCell x)", cases["page public arbitrary value observer"])
         self.assertIn("normalizePageElement category x) /=", cases["page public idempotence"])
         no_page = cases["final region indexing requires a final-page occurrence"]

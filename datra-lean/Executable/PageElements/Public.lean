@@ -1,5 +1,6 @@
 import Executable.PageElementLookup
 import Executable.PageElements.Structure
+import Executable.PageElements.OwnedLookup
 
 namespace Datra.Executable
 universe u v
@@ -47,6 +48,40 @@ theorem lastElement_spec (pages : FolioData origin final) (valid : pages.Valid)
   refine ⟨ValidElement.traceValid valid _, ?_, ValidElement.lastElement_position pages index⟩
   rw [pages.length_eq_depth valid]
   rfl
+
+private theorem cell_cast {X Y : Page} (same : X = Y) (x : Y.Carrier) (n : Nat) :
+    (⟨X.Carrier, X.chain, cast (congrArg Page.Carrier same.symm) x, n⟩ : PageElementCell) =
+      ⟨Y.Carrier, Y.chain, x, n⟩ := by
+  subst X
+  rfl
+
+/-- The finite index and the padded occurrence select exactly the value
+from the final chain, even when that page is the origin. -/
+-- ALIGN: PE-PUBLIC-LAST-PAYLOAD.
+theorem lastElement_payload (pages : FolioData origin final) (index : ChainIndex final.chain) :
+    (ValidElement.lastElement pages index).val.cell =
+      ⟨final.Carrier, final.chain, index.object, pages.depth - 1⟩ := by
+  let i := ValidElement.finalIndex pages
+  change (⟨(pages.pageAt i.val).Carrier, (pages.pageAt i.val).chain,
+    cast (congrArg Page.Carrier (pages.pageAt_fin i).symm)
+    (ValidElement.finalFiniteValue pages index.object), min i.val (pages.depth - 1)⟩ : PageElementCell) = _
+  rw [cell_cast (pages.pageAt_fin i)]
+  unfold ValidElement.finalFiniteValue
+  rw [cell_cast (ValidElement.finalIndex_page pages)]
+  simp only [i, ValidElement.finalIndex, min_self]
+
+-- ALIGN: PE-LAST-NATIVE-CELL.
+theorem lastElement_lookup (pages : FolioData origin final) (valid : pages.Valid)
+    (index : ChainIndex final.chain) :
+    pages.cellAt (pages.length - 1) index.position =
+      some (ValidElement.lastElement pages index).val.cell := by
+  let x := ValidElement.lastElement pages index
+  obtain ⟨_, page, position⟩ := lastElement_spec pages valid index
+  have hit := pages.indexInFolio_elementAt valid x.val.page x.val.position
+  rw [pages.elementAt_roundtrip x] at hit
+  rw [← page, ← position, ← pages.indexInFolio_cell valid]
+  simpa only [Option.map_map, Option.map_some, Function.comp_def, x] using
+    congrArg (Option.map (fun y : PageElement pages => y.cell)) hit
 
 /-- The public final decoder accepts any raw object with the correct trace.
 Its success follows from lookup, without an ownership assumption on the cell. -/

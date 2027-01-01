@@ -357,6 +357,7 @@ atlasForPredicate paginationValue accepts action identityLaw compositionLaw cohe
     useAtlas
 
 -- | Certify predicate membership and all normalized laws before allocation.
+-- ALIGN: ATLAS-TRACE-LAWS.
 -- ALIGN: ATLAS-PREDICATE-PRESENTATION.
 {-@
 atlasPresentationForPredicate

@@ -4069,6 +4069,13 @@
       "lean_declaration": "AtlasMembership.accepts"
     },
     {
+      "id": "ATLAS-ALL-DATA-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs",
+      "haskell_declaration": "atlasAction",
+      "lean_namespace": "Datra.Executable.AtlasMembershipAction",
+      "lean_declaration": "packageAll_retains"
+    },
+    {
       "id": "ATLAS-MEMBERSHIP-ACTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs",
       "haskell_declaration": "atlasRestrictedAction",
@@ -5644,6 +5651,48 @@
       "lean_declaration": "nativeCell_memberAt"
     },
     {
+      "id": "ATLAS-PAGE-CELL-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasPageCell",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "pageCell_lookup"
+    },
+    {
+      "id": "ATLAS-PAGE-CELL-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasPageCell",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "pageCell_payload"
+    },
+    {
+      "id": "ATLAS-PAGE-CELL-OWNED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasPageCell",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "pageCell_owned"
+    },
+    {
+      "id": "ATLAS-ORIGIN-CELL-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasOriginCell",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "originCell_payload"
+    },
+    {
+      "id": "ATLAS-CELL-AT-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "withAtlasCellAt",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "withCellAt_lookup"
+    },
+    {
+      "id": "ATLAS-CELL-TRACE-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "withAtlasCellTrace",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "withCellTrace_lookup"
+    },
+    {
       "id": "ATLAS-CELL-LOOKUP-VALUE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
       "haskell_declaration": "atlasCellAt",
@@ -6358,6 +6407,13 @@
       "lean_declaration": "lastElement_position"
     },
     {
+      "id": "PE-LAST-NATIVE-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "lastPageElement",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "lastElement_lookup"
+    },
+    {
       "id": "ATLAS-TERRITORY-POSITION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasTerritory/AtlasTerritory.hs",
       "haskell_declaration": "withAtlasTerritory",
@@ -6622,6 +6678,13 @@
       "haskell_declaration": "chartedNormalizedDisjointLaw",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedNormalizedDisjoint"
+    },
+    {
+      "id": "ATLAS-TRACE-LAWS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Atlas.hs",
+      "haskell_declaration": "atlasPresentationForPredicate",
+      "lean_namespace": "Datra.Executable.AtlasMembershipAction",
+      "lean_declaration": "TraceLaws.owned"
     },
     {
       "id": "ATLAS-PREDICATE-PRESENTATION",
@@ -7112,6 +7175,13 @@
       "haskell_declaration": "lastPageElement",
       "lean_namespace": "Datra.Executable.FolioData",
       "lean_declaration": "lastElement_spec"
+    },
+    {
+      "id": "PE-PUBLIC-LAST-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "lastPageElement",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "lastElement_payload"
     },
     {
       "id": "PE-PUBLIC-FINAL-INDEX",
@@ -15471,7 +15541,9 @@
       "refinement_aliases": [],
       "opaque_reflected": [
         "atlasMembership",
-        "atlasDataAt"
+        "atlasDataAt",
+        "pageElementIndex",
+        "pageElement"
       ],
       "variances": [],
       "measures": []
@@ -15497,10 +15569,11 @@
         "atlasData"
       ],
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
+        "PacksAtlasAction",
         "AtlasIdentityAt",
         "AtlasCompositionAt",
         "AtlasCoherenceConditions",
@@ -16312,6 +16385,7 @@
         "originPageElement",
         "folioOriginTraceLookup",
         "folioOriginElement",
+        "finalValueCell",
         "lastPageElement",
         "finalPageElementIndex",
         "folioFinalPageOrder",
@@ -16334,12 +16408,14 @@
         "normalizePageElementIdempotent"
       ],
       "lean_target": "Datra.Executable.PageElement",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
       ],
-      "predicates": [],
+      "predicates": [
+        "FinalValueCell"
+      ],
       "refinement_aliases": [],
       "opaque_reflected": [
         "finiteOrdinal",
@@ -17020,10 +17096,13 @@
         "AtlasCellDominionHandler"
       ],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "AtlasNativeOccurrence"
+      ],
       "refinement_aliases": [],
       "opaque_reflected": [
-        "rank"
+        "rank",
+        "pageElementIndex"
       ]
     },
     {

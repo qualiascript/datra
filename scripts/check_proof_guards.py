@@ -1896,9 +1896,10 @@ ATLAS_FACADE_PUBLIC_SOURCE = r"""
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
 module AtlasFacadePublicGuard where
 import Atlas
-import DomanialInsertion.Core (applyInsertion)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion)
 import Dominion (Dominion)
 import Folio (folioLength)
 import qualified PageElements as E
@@ -1906,6 +1907,36 @@ import PageElements.Structure
   ( PageElement, SomePageElement (..), PageElementArrow, arrowSource, arrowTarget
   , pageElementPage, pageElementPosition, identityPageElementArrow, composePageElementArrows )
 import Pagination (Pagination, paginationPageElements)
+
+{-@ ple observedAll @-}
+{-@ observedAll :: e:E.PageElements s o f
+      -> at:(forall x. v:{PageElement s x | E.pageElementTraceValid e v} -> Dominion (d x))
+      -> along:(forall x y. h:{PageElementArrow s x y | E.pageElementTraceValid e (arrowSource h)
+            && E.pageElementTraceValid e (arrowTarget h)} -> DomanialInsertion (d x) (d y))
+      -> x:PageElement s t -> value:d t
+      -> {a:AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain e
+          && atlasMembershipAccepts (atlasActionMembership a) x value
+          && atlasActionDataAt a == at && atlasActionMap a == along} @-}
+observedAll :: E.PageElements s o f
+  -> (forall x. PageElement s x -> Dominion (d x))
+  -> (forall x y. PageElementArrow s x y -> DomanialInsertion (d x) (d y))
+  -> PageElement s t -> d t -> AtlasDataAction s d
+observedAll e at along _ _ = atlasDataAction e at along
+
+{-@ observedRestricted :: e:E.PageElements s o f -> m:AtlasMembership s d
+      -> at:(forall x. v:{PageElement s x | E.pageElementTraceValid e v}
+            -> Dominion ({u:d x | atlasMembershipAccepts m v u}))
+      -> along:(forall x y. h:{PageElementArrow s x y | E.pageElementTraceValid e (arrowSource h)
+            && E.pageElementTraceValid e (arrowTarget h)}
+            -> DomanialInsertion ({u:d x | atlasMembershipAccepts m (arrowSource h) u})
+                 ({u:d y | atlasMembershipAccepts m (arrowTarget h) u}))
+      -> {a:AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain e
+          && atlasActionMembership a == m && atlasActionDataAt a == at && atlasActionMap a == along} @-}
+observedRestricted :: E.PageElements s o f -> AtlasMembership s d
+  -> (forall x. PageElement s x -> Dominion (d x))
+  -> (forall x y. PageElementArrow s x y -> DomanialInsertion (d x) (d y))
+  -> AtlasDataAction s d
+observedRestricted = atlasRestrictedDataAction
 
 {-@ predicate ClientPage P X = E.pageElementTraceValid (paginationPageElements P) X @-}
 {-@ predicate ClientArrow P F = ClientPage P (arrowSource F) && ClientPage P (arrowTarget F) @-}
@@ -2068,6 +2099,23 @@ ATLAS_FACADE_PUBLIC_GUARDS = {
         ("retains the hidden element", "Hidden", "== SomePageElement", "/= SomePageElement"),
     ]
 }
+for method, membership in (
+    ("All", "atlasMembershipAccepts (atlasActionMembership a) x value"),
+    ("Restricted", "atlasActionMembership a == m"),
+):
+    for field, claim in (
+        ("domain", "atlasActionDomain a == E.pageElementDomain e"),
+        ("membership", membership),
+        ("dominion", "atlasActionDataAt a == at"),
+        ("insertion", "atlasActionMap a == along"),
+    ):
+        ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} retains {field}"] = public_observation_guard(
+            ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, claim, f"not ({claim})",
+            delegate_postcondition=True)
+for endpoint in ("Source", "Target"):
+    ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade Restricted requires {endpoint.lower()} membership"] = public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observedRestricted",
+        f"atlasMembershipAccepts m (arrow{endpoint} h) u", "True")
 for method in ("Presentation", "Build"):
     for name, required, omitted in (
         ("domain", "atlasActionDomain a == E.pageElementDomain (paginationPageElements p)", "True"),
@@ -26107,7 +26155,13 @@ observedPageElementSamePagePosition = pageElementSamePagePosition
            == chainIndexPosition index}
       -> {result:SomePageElement scope | somePageElementTraceValid category result
            && Trace.somePageElementPage result == folioLength (pageElementsFolio category) - 1
-           && Trace.somePageElementPosition result == chainIndexPosition index} @-}
+           && Trace.somePageElementPosition result == chainIndexPosition index
+           && (folioLength (pageElementsFolio category) == 1 =>
+                Trace.somePageElementCell result == Trace.PageElementCell (originChain (pageElementsFolio category))
+                  (originValue (pageElementsFolio category)))
+           && (folioLength (pageElementsFolio category) /= 1 =>
+                Trace.somePageElementCell result == Trace.PageElementCell (lastChain (pageElementsFolio category))
+                  (chainObjectAt index))} @-}
 observedLastPageElement :: PageElements scope origin final -> ChainIndex final -> SomePageElement scope
 observedLastPageElement = lastPageElement
 
@@ -26317,6 +26371,12 @@ PAGE_PUBLIC_GUARDS.update({
     "final region indexing requires a final-page occurrence": public_observation_guard(
         PAGE_PUBLIC_SOURCE, "observedFinalPageElementIndex",
         " && Trace.pageElementPage occurrence == folioLength (pageElementsFolio category) - 1", ""),
+    "page public singleton last cell retains the origin value": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedLastPageElement",
+        "== Trace.PageElementCell (originChain", "/= Trace.PageElementCell (originChain"),
+    "page public last cell retains the final chain and value": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedLastPageElement",
+        "== Trace.PageElementCell (lastChain", "/= Trace.PageElementCell (lastChain"),
     "public final page lookup retains the requested chain position": public_observation_guard(
         PAGE_PUBLIC_SOURCE, "observedLastPageElement",
         "Trace.somePageElementPosition result ==", "Trace.somePageElementPosition result /="),
@@ -32334,13 +32394,22 @@ ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple-local" @-}
 {-@ LIQUID "--higherorder" @-}
 module AtlasOwnedElementPublicGuard where
-import Atlas (Atlas, atlasOriginCell, atlasPageElements, normalizeAtlasElement)
+import Atlas (Atlas, atlasOriginCell, atlasPageCell, atlasPageElements, normalizeAtlasElement)
 import Atlas.Ownership
-import PageElements (PageElementDomain, pageElementDomain, pageElementTraceValid, pageElementIndex, originPageElement)
+import AtlasExtent (withAtlasCellTrace)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements
+  ( PageElementIndex, pageElementIndexPage, pageElementIndexPosition, pageElementIndexOrigin
+  , pageElementIndexTrace, pageElement, pageElementsFolio, folioTraceLookup, traceLookupPresent
+  , PageElementDomain, pageElementDomain, pageElementTraceValid, pageElementIndex, originPageElement )
 import PageElements.Ownership
   ( OwnedPageElement, ownedPageElementDomain, ownedPageElement, withOriginPageElement
   , pageElementLookupResult, ownedPageElementLookup )
-import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell)
+import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell,
+                               somePageElementCell, somePageElementTrace)
+import PageElements.TraceChain (pageTraceContains, traceHead)
+{-@ opaque-reflect pageElement @-}
 {-@ opaque-reflect pageElementIndex @-}
 
 {-@ observedRaw :: owner:Atlas a s d o f
@@ -32415,6 +32484,42 @@ observedOrigin owner = withOriginPageElement (atlasPageElements owner) $ \source
       -> {result:SomePageElement s | result == originPageElement (atlasPageElements owner)} @-}
 observedAtlasOrigin :: Atlas a s d o f -> SomePageElement s
 observedAtlasOrigin = atlasOriginCell
+
+{-@ observedIndex :: owner:Atlas a s d o f
+      -> index:{PageElementIndex s |
+            pageElementIndex (atlasPageElements owner)
+              (pageElementIndexPage index) (pageElementIndexPosition index) == Just index
+         && pageElementIndexOrigin index == originPageElement (atlasPageElements owner)
+         && folioTraceLookup (pageElementsFolio (atlasPageElements owner))
+              (pageElementIndexPage index) (pageElementIndexPosition index) == Just (pageElementIndexTrace index)}
+      -> {v:SomePageElement s |
+            v == pageElement index
+         && somePageElementCell v == somePageElementCell (pageElement index)
+         && somePageElementTrace v == pageElementIndexTrace index
+         && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+              (pageElementIndexPage index) (pageElementIndexPosition index)) == Just v} @-}
+observedIndex :: Atlas a s d o f -> PageElementIndex s -> SomePageElement s
+observedIndex owner index = atlasPageCell owner index
+
+{-@ ple observedNative @-}
+{-@ observedNative :: owner:Atlas a s d o f -> page:Natural -> position:Ordinal
+      -> {v:Maybe (SomePageElement s) |
+           v == pageElementLookupResult (pageElementIndex (atlasPageElements owner) page position)} @-}
+observedNative :: Atlas a s d o f -> Natural -> Ordinal -> Maybe (SomePageElement s)
+observedNative owner page position = case pageElementIndex (atlasPageElements owner) page position of
+  Nothing -> Nothing
+  Just index -> Just (atlasPageCell owner index)
+
+{-@ observedTrace :: owner:Atlas a s d o f -> page:Natural
+      -> positions:{[Ordinal] | pageTraceContains (pageElementsFolio (atlasPageElements owner)) page positions}
+      -> (forall x. source:{PageElement s x |
+            pageElementLookupResult (pageElementIndex (atlasPageElements owner) page (traceHead positions))
+              == Just (SomePageElement source)
+         && pageElementPage source == page && pageElementPosition source == traceHead positions
+         && pageElementTrace source == positions} -> result)
+      -> {v:Maybe result | traceLookupPresent v} @-}
+observedTrace :: Atlas a s d o f -> Natural -> [Ordinal] -> (forall x. PageElement s x -> result) -> Maybe result
+observedTrace owner page positions use = withAtlasCellTrace owner page positions (\source -> use source)
 """
 
 ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS = {
@@ -32433,6 +32538,11 @@ ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS = {
          "Just (SomePageElement result)", "Just (SomePageElement candidate)"),
         ("lookup recovers the normalized occurrence", "NormalizedLookup", "== Just", "/= Just"),
         ("lookup recovers the owning origin", "Origin", "== originPageElement", "/= originPageElement"),
+        ("native index retains the whole record", "Index", "v == pageElement index", "v /= pageElement index"),
+        ("native index retains the payload", "Index", "somePageElementCell v ==", "somePageElementCell v /="),
+        ("native index retains the trace", "Index", "somePageElementTrace v ==", "somePageElementTrace v /="),
+        ("native index matches the actual lookup", "Index", "== Just v", "/= Just v"),
+        ("native lookup handles both outcomes", "Native", "v == pageElementLookupResult", "v /= pageElementLookupResult"),
         ("lookup agrees with the Atlas origin", "AtlasOrigin", "== originPageElement", "/= originPageElement"),
     )
 }
@@ -32446,6 +32556,18 @@ for claim, method in (
     ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element " + claim] = public_observation_guard(
         ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observed" + method,
         "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)", "True")
+
+# A matching origin and trace leave the actual native hit unconstrained.
+ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element native index requires its actual lookup"] = public_observation_guard(
+    ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observedIndex",
+    "pageElementIndex (atlasPageElements owner)\n"
+    "              (pageElementIndexPage index) (pageElementIndexPosition index) == Just index", "True")
+for field, fact in (("occurrence", "== Just (SomePageElement source)"),
+                    ("page", "pageElementPage source == page"),
+                    ("position", "pageElementPosition source == traceHead positions"),
+                    ("trace", "pageElementTrace source == positions")):
+    ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element trace retains the " + field] = public_observation_guard(
+        ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observedTrace", fact, fact.replace("==", "/="))
 
 OWNING_TRANSPOSAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}

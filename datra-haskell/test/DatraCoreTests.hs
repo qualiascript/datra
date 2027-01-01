@@ -1011,6 +1011,9 @@ testPageElements =
                     ( pageElementPage five == 2
                       && pageElementPosition five == finiteOrdinal 5
                     )
+                  assert "the final ChainIndex and native lookup select the same occurrence"
+                    (withPageElement (lastPageElement elements (chainIndexOf (lastChain threePageFolio) 5))
+                      (sameOccurrenceObservations five))
                   assert "cell occurrence eliminates its hidden carrier safely"
                     (withPageElementValue trueCell
                       chainPosition
@@ -1090,6 +1093,11 @@ testStoredFolioConvention = do
             in (pageElementPage source, pageElementPosition source,
                 cellObservation source)
       cellAt page = Just (page, finiteOrdinal 0, (finiteOrdinal 1, finiteOrdinal 0))
+  pageElements onePage $ \elements ->
+    withPageElement (originPageElement elements) $ \origin ->
+      assert "the final singleton value is the original cell"
+        (withPageElement (lastPageElement elements (chainIndexOf unitChain ()))
+          (sameOccurrenceObservations origin))
   assert "a singleton folio stores one page"
     (folioLength onePage == 1)
   assert "an identity transition adds a stored page"
@@ -1217,7 +1225,10 @@ testAtlasOwnedElements =
                 (pageElementTraceValid elements replacement
                   && withPageElement (atlasPageCell owner high) (\selected ->
                        sameOccurrenceObservations selected padded
-                         && not (sameOccurrenceObservations selected replacement)))
+                         && not (sameOccurrenceObservations selected replacement))
+                  && withAtlasCellTrace owner 100 (RawPageElement.pageElementTrace replacement)
+                       (\selected -> sameOccurrenceObservations selected padded
+                         && not (sameOccurrenceObservations selected replacement)) == Just True)
               assert "Atlas identity evaluates a padded arrow on the full spine"
                 ( agrees (mapAtlasMorphismArrow morphism edge)
                   && agrees (mapPaginationArrow (atlasMorphismPagination morphism) edge)
@@ -2086,6 +2097,17 @@ testAtlas =
                         applyInsertion
                           (mapAtlasData valueAtlas paddedToOrigin)
                           (TestCellData 11)
+                  let suppliedData = atlasActionDataAt dataAction padded
+                      suppliedMap = atlasActionMap dataAction paddedToOrigin
+                  assert "unrestricted Atlas callbacks retain the padded occurrence and both misses"
+                    ( atlasMembershipAccepts (atlasActionMembership dataAction) padded (TestCellData 3)
+                      && rank suppliedData (TestCellData 3) == 103
+                      && applyInsertion suppliedMap (TestCellData 3) == TestCellData 103
+                      && unrank suppliedData 103 == Just (TestCellData 3)
+                      && preimage suppliedMap (TestCellData 103) == Just (TestCellData 3)
+                      && isNothing (unrank suppliedData 99)
+                      && isNothing (preimage suppliedMap (TestCellData 99))
+                    )
                   assert "atlas arrow action uses canonical endpoints"
                     ( pageElementPage (arrowSource normalizedArrow) == 0
                       && pageElementPage (arrowTarget normalizedArrow) == 0

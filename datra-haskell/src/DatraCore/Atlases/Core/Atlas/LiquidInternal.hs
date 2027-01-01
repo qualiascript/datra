@@ -124,14 +124,20 @@ atlasActionAccepts
 atlasActionAccepts action occurrence datum =
   atlasMembershipAccepts (atlasActionMembership action) occurrence datum
 
+{-@ predicate PacksAtlasAction A D M F G =
+      atlasActionDomain A == D && atlasActionMembership A == M
+      && atlasActionDataAt A == F && atlasActionMap A == G @-}
+
 -- | Package a carrier whose Haskell type already enforces membership.
+-- ALIGN: ATLAS-ALL-DATA-ACTION.
 {-@ atlasAction :: domain:PageElementDomain scope
       -> dataAt:(forall object. occurrence:{PageElement scope object | pageElementDomainContains domain occurrence}
            -> Dominion (cellData object))
       -> mapData:(forall source target. arrow:{PageElementArrow scope source target |
            pageElementDomainContains domain (arrowSource arrow) && pageElementDomainContains domain (arrowTarget arrow)}
            -> DomanialInsertion (cellData source) (cellData target))
-      -> {action:AtlasAction scope cellData | atlasActionDomain action == domain} @-}
+      -> {action:AtlasAction scope cellData |
+           PacksAtlasAction action domain AllAtlasData dataAt mapData} @-}
 atlasAction
   :: PageElementDomain scope
   -> (forall object.
@@ -140,7 +146,7 @@ atlasAction
         PageElementArrow scope source target
         -> DomanialInsertion (cellData source) (cellData target))
   -> AtlasAction scope cellData
-atlasAction domain dataAt mapData = AtlasAction domain AllAtlasData dataAt mapData
+atlasAction domain = atlasRestrictedAction domain AllAtlasData
 
 -- | Package a value-dependent carrier without discarding its predicate.
 {-@ atlasRestrictedAction
@@ -153,9 +159,8 @@ atlasAction domain dataAt mapData = AtlasAction domain AllAtlasData dataAt mapDa
            -> DomanialInsertion
                 ({datum:cellData source | atlasMembershipAccepts membership (arrowSource arrow) datum})
                 ({datum:cellData target | atlasMembershipAccepts membership (arrowTarget arrow) datum}))
-      -> {action:AtlasAction scope cellData | atlasActionMembership action == membership
-           && atlasActionDomain action == domain
-           && atlasActionDataAt action == dataAt && atlasActionMap action == mapData} @-}
+      -> {action:AtlasAction scope cellData |
+           PacksAtlasAction action domain membership dataAt mapData} @-}
 -- ALIGN: ATLAS-MEMBERSHIP-ACTION.
 atlasRestrictedAction
   :: PageElementDomain scope

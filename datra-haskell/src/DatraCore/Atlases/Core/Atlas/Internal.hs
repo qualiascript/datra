@@ -106,6 +106,10 @@ import Folio (Folio, withPageAt)
 import Numeric.Natural (Natural)
 import PageElements (PageElementIndex, PageElements)
 import qualified PageElements as Elements
+#ifdef DATRA_LIQUID
+import PageElements (pageElement, pageElementIndex)
+import PageElements.Ownership (pageElementLookupResult)
+#endif
 import PageElements.Structure
   ( PageElementCell (..)
   , PageElement (..)
@@ -233,7 +237,7 @@ type AtlasDataAction = AtlasAction
            && Elements.pageElementTraceValid category (arrowTarget arrow)}
            -> DomanialInsertion (cellData source) (cellData target))
       -> {action:AtlasDataAction scope cellData |
-           Action.atlasActionDomain action == Elements.pageElementDomain category} @-}
+           PacksAtlasAction action (Elements.pageElementDomain category) Action.AllAtlasData dataAt mapData} @-}
 atlasDataAction
   :: PageElements scope origin final
   -> (forall object.
@@ -256,9 +260,8 @@ atlasDataAction category = atlasAction (Elements.pageElementDomain category)
            -> DomanialInsertion
                 ({datum:cellData source | atlasMembershipAccepts membership (arrowSource arrow) datum})
                 ({datum:cellData target | atlasMembershipAccepts membership (arrowTarget arrow) datum}))
-      -> {action:AtlasDataAction scope cellData | Action.atlasActionMembership action == membership
-           && Action.atlasActionDomain action == Elements.pageElementDomain category
-           && atlasActionDataAt action == dataAt && atlasActionMap action == mapData} @-}
+      -> {action:AtlasDataAction scope cellData |
+           PacksAtlasAction action (Elements.pageElementDomain category) membership dataAt mapData} @-}
 atlasRestrictedDataAction
   :: PageElements scope origin final
   -> AtlasMembership scope cellData
@@ -285,9 +288,7 @@ atlasRestrictedDataAction category = Action.atlasRestrictedAction (Elements.page
                 ({datum:cellData source | accepts (arrowSource arrow) datum})
                 ({datum:cellData target | accepts (arrowTarget arrow) datum}))
       -> {action:AtlasDataAction scope cellData |
-           atlasActionDomain action == Elements.pageElementDomain category
-           && atlasActionMembership action == atlasMembership accepts
-           && atlasActionDataAt action == dataAt && atlasActionMap action == mapData} @-}
+           PacksAtlasAction action (Elements.pageElementDomain category) (atlasMembership accepts) dataAt mapData} @-}
 atlasPredicateDataAction
   :: PageElements scope origin final
   -> (forall object. PageElement scope object -> cellData object -> Bool)
@@ -1139,18 +1140,30 @@ withAtlasPageChain
   -> result
 withAtlasPageChain valueAtlas = withPageAt (atlasFolio valueAtlas)
 
--- | Construct a page cell from an index already certified against this
--- pagination's page-element spine.
+{-@ opaque-reflect pageElementIndex @-}
+{-@ opaque-reflect pageElement @-}
+
+-- | Project the exact dependent cell selected by the owner's native
+-- lookup. A scalar trace alone leaves the original payload undetermined.
+-- ALIGN: ATLAS-PAGE-CELL-LOOKUP.
+-- ALIGN: ATLAS-PAGE-CELL-PAYLOAD.
+-- ALIGN: ATLAS-PAGE-CELL-OWNED.
 {-@ atlasPageCell
       :: valueAtlas:Atlas atlasScope scope cellData origin final
       -> index:{PageElementIndex scope |
-           Elements.pageElementIndexOrigin index
+           pageElementIndex (atlasPageElements valueAtlas)
+               (Elements.pageElementIndexPage index) (Elements.pageElementIndexPosition index) == Just index
+           && Elements.pageElementIndexOrigin index
              == Elements.originPageElement (atlasPageElements valueAtlas)
            && Elements.folioTraceLookup (Elements.pageElementsFolio (atlasPageElements valueAtlas))
                 (Elements.pageElementIndexPage index) (Elements.pageElementIndexPosition index)
                 == Just (Elements.pageElementIndexTrace index)}
       -> {element:SomePageElement scope |
-           somePageElementPrecedes element
+           element == pageElement index
+           && pageElementLookupResult (pageElementIndex (atlasPageElements valueAtlas)
+                (Elements.pageElementIndexPage index) (Elements.pageElementIndexPosition index)) == Just element
+           && somePageElementTrace element == Elements.pageElementIndexTrace index
+           && somePageElementPrecedes element
              (Elements.originPageElement (atlasPageElements valueAtlas))
            && somePageElementTransported element
              (Elements.originPageElement (atlasPageElements valueAtlas))
@@ -1163,9 +1176,10 @@ atlasPageCell
   :: Atlas atlasScope scope cellData origin final
   -> PageElementIndex scope
   -> SomePageElement scope
-atlasPageCell _ = Elements.pageElement
+atlasPageCell _ index = Elements.pageElement index
 
 -- | The unique origin cell of an Atlas.
+-- ALIGN: ATLAS-ORIGIN-CELL-PAYLOAD.
 {-@ atlasOriginCell
       :: valueAtlas:Atlas atlasScope scope cellData origin final
       -> {element:SomePageElement scope |
