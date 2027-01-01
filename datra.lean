@@ -24,6 +24,7 @@ import Executable.StableConfederalData
 import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation
+import Executable.DataTransversal
 import Executable.Navigation
 import Executable.Expedition
 import Executable.DataTransformationMap

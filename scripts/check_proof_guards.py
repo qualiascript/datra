@@ -1890,6 +1890,144 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+DATA_TRANSVERSAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module DataTransversalPublicGuard where
+import AtlasTransversal (AtlasTransversal, identityAtlasTransversal, composeAtlasTransversals)
+import DataTransversal
+
+{-@ observedAction :: act:(forall x y. AtlasTransversal x y -> DataTransversalValue v y -> DataTransversalValue v x)
+      -> unit:(forall x. value:DataTransversalValue v x -> {act identityAtlasTransversal value == value})
+      -> compose:(forall x y z. g:AtlasTransversal y z -> f:AtlasTransversal x y -> value:DataTransversalValue v z
+            -> {act (composeAtlasTransversals g f) value == act f (act g value)})
+      -> a:AtlasTransversal i j -> x:DataTransversalValue v j
+      -> {mapDataTransversal (dataTransversal act unit compose) a x == act a x} @-}
+observedAction :: (forall x y. AtlasTransversal x y -> DataTransversalValue v y -> DataTransversalValue v x)
+  -> (forall x. DataTransversalValue v x -> ())
+  -> (forall x y z. AtlasTransversal y z -> AtlasTransversal x y -> DataTransversalValue v z -> ())
+  -> AtlasTransversal i j -> DataTransversalValue v j -> ()
+observedAction act unit compose a x =
+  mapDataTransversal (dataTransversal act unit compose) a x `seq` ()
+
+{-@ observedUnit :: d:DataTransversal v -> x:DataTransversalValue v a
+      -> {mapDataTransversal d identityAtlasTransversal x == x} @-}
+observedUnit :: DataTransversal v -> DataTransversalValue v a -> ()
+observedUnit = dataTransversalIdentity
+
+{-@ observedOrder :: d:DataTransversal v -> g:AtlasTransversal y z -> f:AtlasTransversal x y
+      -> v0:DataTransversalValue v z
+      -> {mapDataTransversal d (composeAtlasTransversals g f) v0
+            == mapDataTransversal d f (mapDataTransversal d g v0)} @-}
+observedOrder :: DataTransversal v -> AtlasTransversal y z -> AtlasTransversal x y
+  -> DataTransversalValue v z -> ()
+observedOrder = dataTransversalComposition
+
+{-@ observedPrimitive :: s:DataTransversal a -> t:DataTransversal b
+      -> c:(forall x. DataTransversalValue a x -> DataTransversalValue b x)
+      -> (forall x y. arrow:AtlasTransversal x y -> v:DataTransversalValue a y
+          -> {c (mapDataTransversal s arrow v) == mapDataTransversal t arrow (c v)})
+      -> {h:DataTransversalHom a b | dataTransversalCompatible h && not (dataTransversalUnit h)
+           && dataTransversalSource h == Just s && dataTransversalTarget h == Just t} @-}
+observedPrimitive :: DataTransversal a -> DataTransversal b -> (forall x. DataTransversalValue a x -> DataTransversalValue b x)
+  -> (forall x y. AtlasTransversal x y -> DataTransversalValue a y -> ()) -> DataTransversalHom a b
+observedPrimitive = dataTransversalHom
+
+{-@ observedPrimitiveValue :: s:DataTransversal a -> t:DataTransversal b
+      -> c:(forall x. DataTransversalValue a x -> DataTransversalValue b x)
+      -> law:(forall x y. arrow:AtlasTransversal x y -> v:DataTransversalValue a y
+          -> {c (mapDataTransversal s arrow v) == mapDataTransversal t arrow (c v)})
+      -> v:DataTransversalValue a z -> {mapDataTransversalHom (dataTransversalHom s t c law) v == c v} @-}
+observedPrimitiveValue :: DataTransversal a -> DataTransversal b -> (forall x. DataTransversalValue a x -> DataTransversalValue b x)
+  -> (forall x y. AtlasTransversal x y -> DataTransversalValue a y -> ()) -> DataTransversalValue a z -> ()
+observedPrimitiveValue s t c law v =
+  mapDataTransversalHom (dataTransversalHom s t c law) v `seq` ()
+
+{-@ observedSquare :: s:DataTransversal a -> t:DataTransversal b
+      -> h:{DataTransversalHom a b | dataTransversalCompatible h &&
+            dataTransversalSource h == Just s && dataTransversalTarget h == Just t}
+      -> arrow:AtlasTransversal x y -> v:DataTransversalValue a y
+      -> {mapDataTransversalHom h (mapDataTransversal s arrow v)
+           == mapDataTransversal t arrow (mapDataTransversalHom h v)} @-}
+observedSquare :: DataTransversal a -> DataTransversal b -> DataTransversalHom a b
+  -> AtlasTransversal x y -> DataTransversalValue a y -> ()
+observedSquare _ _ = dataTransversalHomNaturality
+
+{-@ observedIdentity :: {h:DataTransversalHom a a |
+      dataTransversalUnit h && dataTransversalCompatible h
+      && dataTransversalSource h == Nothing && dataTransversalTarget h == Nothing} @-}
+observedIdentity :: DataTransversalHom a a
+observedIdentity = identityDataTransversalHom
+
+{-@ observedCompose :: g:{DataTransversalHom m b | dataTransversalCompatible g}
+      -> f:{DataTransversalHom a m | dataTransversalCompatible f &&
+          (dataTransversalUnit f || dataTransversalUnit g || dataTransversalTarget f == dataTransversalSource g)}
+      -> {h:DataTransversalHom a b | dataTransversalCompatible h &&
+           (dataTransversalUnit h <=> (dataTransversalUnit f && dataTransversalUnit g)) &&
+           (not (dataTransversalUnit f) => dataTransversalSource h == dataTransversalSource f) &&
+           (not (dataTransversalUnit g) => dataTransversalTarget h == dataTransversalTarget g)} @-}
+observedCompose :: DataTransversalHom m b -> DataTransversalHom a m -> DataTransversalHom a b
+observedCompose = composeDataTransversalHoms
+
+{-@ observedIdentityValue :: x:DataTransversalValue v a
+      -> {mapDataTransversalHom identityDataTransversalHom x == x} @-}
+observedIdentityValue :: DataTransversalValue v a -> ()
+observedIdentityValue x = mapDataTransversalHom identityDataTransversalHom x `seq` ()
+
+{-@ observedLeft :: f:DataTransversalHom a b
+      -> {composeDataTransversalHoms identityDataTransversalHom f == f} @-}
+observedLeft :: DataTransversalHom a b -> ()
+observedLeft = dataTransversalHomLeftIdentity
+
+{-@ observedRight :: g:DataTransversalHom a b
+      -> {composeDataTransversalHoms g identityDataTransversalHom == g} @-}
+observedRight :: DataTransversalHom a b -> ()
+observedRight = dataTransversalHomRightIdentity
+
+{-@ observedComposeValue :: g:DataTransversalHom m b -> f:DataTransversalHom a m
+      -> x:DataTransversalValue a z
+      -> {mapDataTransversalHom (composeDataTransversalHoms g f) x
+            == mapDataTransversalHom g (mapDataTransversalHom f x)} @-}
+observedComposeValue :: DataTransversalHom m b -> DataTransversalHom a m -> DataTransversalValue a z -> ()
+observedComposeValue = dataTransversalHomComposition
+"""
+
+DATA_TRANSVERSAL_PUBLIC_GUARDS = {
+    "data transversal " + description: public_observation_guard(
+        DATA_TRANSVERSAL_PUBLIC_SOURCE, "observed" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires the identity law", "Action", "act identityAtlasTransversal value == value", "True"),
+        ("requires the composition law", "Action",
+         "act (composeAtlasTransversals g f) value == act f (act g value)", "True"),
+        ("retains the supplied action", "Action", "== act a x", "/= act a x"),
+        ("maps the actual identity", "Unit", "== x", "/= x"),
+        ("maps composition contravariantly", "Order", "== mapDataTransversal d f", "/= mapDataTransversal d f"),
+        ("requires naturality", "Primitive",
+         "c (mapDataTransversal s arrow v) == mapDataTransversal t arrow (c v)", "True"),
+        ("retains the source", "Primitive", "== Just s", "/= Just s"),
+        ("retains the target", "Primitive", "== Just t", "/= Just t"),
+        ("applies the supplied component", "PrimitiveValue", "== c v", "/= c v"),
+        ("requires compatibility", "Square", "dataTransversalCompatible h &&", ""),
+        ("requires the source action", "Square", "dataTransversalSource h == Just s", "True"),
+        ("requires the target action", "Square", "dataTransversalTarget h == Just t", "True"),
+        ("proves the square", "Square", "== mapDataTransversal t", "/= mapDataTransversal t"),
+        ("keeps the identity symbolic", "Identity", "dataTransversalUnit h &&", "not (dataTransversalUnit h) &&"),
+        ("requires the same middle action", "Compose", "dataTransversalTarget f == dataTransversalSource g", "True"),
+        ("preserves the outer source", "Compose", "== dataTransversalSource f", "/= dataTransversalSource f"),
+        ("preserves the outer target", "Compose", "== dataTransversalTarget g", "/= dataTransversalTarget g"),
+        ("evaluates the identity", "IdentityValue", "== x", "/= x"),
+        ("retains the path after left identity", "Left", "== f", "/= f"),
+        ("retains the path after right identity", "Right", "== g", "/= g"),
+        ("evaluates in order", "ComposeValue", "== mapDataTransversalHom g", "/= mapDataTransversalHom g"),
+    ]
+}
+
+
 DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -32073,6 +32211,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
         check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
+        check_group(DATA_TRANSVERSAL_PUBLIC_SOURCE, DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

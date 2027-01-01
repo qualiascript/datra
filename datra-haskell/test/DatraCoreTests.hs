@@ -1501,14 +1501,15 @@ testDataTransversal =
     (const ())
     (\_ _ _ -> ())
 
-incrementDataTransversal
-  :: DataTransversalHom TestRestrictedDataValues TestRestrictedDataValues
-incrementDataTransversal =
+testTransversalEndomorphism
+  :: (Natural -> Natural)
+  -> DataTransversalHom TestRestrictedDataValues TestRestrictedDataValues
+testTransversalEndomorphism change =
   dataTransversalHom
     testDataTransversal
     testDataTransversal
     (\(TestRestrictedDataValue value) ->
-      TestRestrictedDataValue (value + 1))
+      TestRestrictedDataValue (change value))
     (\_ _ -> ())
 
 testStableDataTransversal
@@ -3946,6 +3947,10 @@ testSurveyLookups =
 testRestrictedDataTransformations :: IO ()
 testRestrictedDataTransformations = do
   let input = TestRestrictedDataValue 29 :: TestRestrictedDataValue ()
+      increment = testTransversalEndomorphism (+ 1)
+      double = testTransversalEndomorphism (* 2)
+      afterIncrement = composeDataTransversalHoms double increment
+      afterDouble = increment Category.. double
       emptyConfederationIdentity =
         identityAtlasConfederationHom
           :: AtlasConfederationHom
@@ -4022,8 +4027,9 @@ testRestrictedDataTransformations = do
       identityAtlasTransversal
       input `seq`
         dataTransversalHomNaturality
-          incrementDataTransversal identityAtlasTransversal input `seq`
-            pure ()
+          afterIncrement identityAtlasTransversal input `seq`
+            dataTransversalHomComposition double increment input `seq`
+              pure ()
   stableDataTransversalIdentity testStableDataTransversal input `seq`
     stableDataTransversalComposition
       testStableDataTransversal
@@ -4108,9 +4114,13 @@ testRestrictedDataTransformations = do
     )
 
   assert "restricted natural transformations compose pointwise"
-    ( mapDataTransversalHom
-        (incrementDataTransversal Category.. incrementDataTransversal)
-        input == TestRestrictedDataValue 31
+    ( mapDataTransversalHom identityDataTransversalHom input == input
+      && mapDataTransversalHom afterIncrement input == TestRestrictedDataValue 60
+      && mapDataTransversalHom afterDouble input == TestRestrictedDataValue 59
+      && mapDataTransversalHom (identityDataTransversalHom Category.. increment)
+        input == TestRestrictedDataValue 30
+      && mapDataTransversalHom (increment Category.. identityDataTransversalHom)
+        input == TestRestrictedDataValue 30
       && mapStableDataTransversalHom
         (incrementStableDataTransversal
           Category.. incrementStableDataTransversal)

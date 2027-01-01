@@ -14210,6 +14210,139 @@
       "haskell_declaration": "composeDataTransformationMapHoms",
       "lean_namespace": "Datra.Executable.DataTransformationMap.Presentation",
       "lean_declaration": "Descends.interpret_compose"
+    },
+    {
+      "id": "DATRAV-PACKAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversal",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend"
+    },
+    {
+      "id": "DATRAV-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "mapDataTransversal",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend_map"
+    },
+    {
+      "id": "DATRAV-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalIdentity",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend_identity"
+    },
+    {
+      "id": "DATRAV-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalComposition",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend_composition"
+    },
+    {
+      "id": "DATRAV-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "hom"
+    },
+    {
+      "id": "DATRAV-HOM-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "hom_between"
+    },
+    {
+      "id": "DATRAV-HOM-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "mapDataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "hom_component"
+    },
+    {
+      "id": "DATRAV-HOM-MIDDLE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "composeDataTransversalHoms",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "middle"
+    },
+    {
+      "id": "DATRAV-HOM-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHomNaturality",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "square"
+    },
+    {
+      "id": "DATRAV-HOM-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "identityDataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "unit"
+    },
+    {
+      "id": "DATRAV-HOM-JOIN",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "composeDataTransversalHoms",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "join"
+    },
+    {
+      "id": "DATRAV-HOM-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHomComposition",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "apply_compose"
+    },
+    {
+      "id": "DATRAV-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHomNaturality",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "DATRAV-INTERPRET-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "identityDataTransversalHom",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "interpret_identity"
+    },
+    {
+      "id": "DATRAV-INTERPRET-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "composeDataTransversalHoms",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "interpret_compose"
+    },
+    {
+      "id": "DATRAV-NATIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversal",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransversal"
+    },
+    {
+      "id": "DATRAV-NATIVE-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHomNaturality",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "dataTransversalNaturality"
+    },
+    {
+      "id": "DATRAV-HOM-LEFT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHomLeftIdentity",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "left_identity"
+    },
+    {
+      "id": "DATRAV-HOM-RIGHT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
+      "haskell_declaration": "dataTransversalHomRightIdentity",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf",
+      "lean_declaration": "right_identity"
     }
   ],
   "modules": [
@@ -16985,17 +17118,60 @@
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs",
       "module": "DataTransversal.Internal",
       "types": [
+        "DataTransversalAction",
         "DataTransversal",
-        "DataTransversalHom"
+        "DataTransversalComponent",
+        "DataTransversalNatural",
+        "SameFamily",
+        "DataTransversalHom",
+        "TransversalPath",
+        "UnitAction"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "applyTransversalAction",
+        "dataTransversal",
+        "mapDataTransversal",
+        "applyTransversalComponent",
+        "reindexValue",
+        "reflexiveUnit",
+        "unitAction",
+        "dataTransversalHom",
+        "mapDataTransversalHom",
+        "identityDataTransversalHom",
+        "composeDataTransversalHoms"
+      ],
+      "refinements": [
+        "dataTransversal",
+        "dataTransversalIdentity",
+        "dataTransversalComposition",
+        "reflexiveUnit",
+        "unitAction",
+        "dataTransversalHom",
+        "dataTransversalHomNaturality",
+        "identityDataTransversalHom",
+        "composeDataTransversalHoms",
+        "dataTransversalHomLeftIdentity",
+        "dataTransversalHomRightIdentity",
+        "unitsAgree",
+        "dataTransversalHomComposition"
+      ],
       "lean_target": "Datra.Executable.DataTransversal",
-      "coverage": "pending",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "RetainsTransversalPath"
+      ],
+      "refinement_aliases": [],
+      "opaque_reflected": [
+        "identityAtlasTransversal"
+      ],
+      "measures": [
+        "dataTransversalSource",
+        "dataTransversalTarget",
+        "dataTransversalUnit",
+        "dataTransversalCompatible"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
@@ -23399,6 +23575,7 @@
       "Consolidation.Core",
       "DataTransformation",
       "DataTransformationMap",
+      "DataTransversal",
       "DatraOrdinal.Addition",
       "DatraOrdinal.Internal",
       "DatraOrdinal.Interval",
@@ -23575,6 +23752,14 @@
       "Datra.Executable.RankedDominionAtlas.rawCoalitionInsertion",
       "Datra.Executable.RankedDominionAtlas.rawCoalitionInsertion_canonical",
       "Datra.Executable.RankedDominionAtlas.traversalInput",
+      "Datra.Executable.TransversalPresheaf.Action.along_compose",
+      "Datra.Executable.TransversalPresheaf.Action.extend_injective",
+      "Datra.Executable.TransversalPresheaf.native",
+      "Datra.Executable.TransversalPresheaf.restrict",
+      "Datra.Executable.TransversalPresheaf.semantic",
+      "Datra.Executable.dataTransversalHom",
+      "Datra.Executable.dataTransversalHom_between",
+      "Datra.Executable.dataTransversalHom_interpret",
       "Datra.Semantics.coalization_idempotent",
       "Datra.Semantics.coalization_obj",
       "Datra.Semantics.coalization_oneSlot",

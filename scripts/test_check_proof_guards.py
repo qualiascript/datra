@@ -390,6 +390,27 @@ class BatchedGuardTests(unittest.TestCase):
         indexed = cases["covered-element packaging checks evidence before indexed conversion"]
         self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
 
+    def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
+        source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
+        cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 21))
+        self.assertEqual(len(batch.spans), 21)
+        self.assertIn("import DataTransversal\n", source)
+        self.assertNotIn("import DataTransversal.", source)
+        self.assertIn("composeAtlasTransversals g f", baseline.source)
+        for requirement, omitted, retained in (
+            ("identity law", "identityAtlasTransversal", "composeAtlasTransversals"),
+            ("composition law", "composeAtlasTransversals", "identityAtlasTransversal"),
+        ):
+            guard = cases["data transversal requires the " + requirement]
+            self.assertNotIn(omitted, guard)
+            self.assertIn(retained, guard)
+            self.assertIn("dataTransversal act unit compose", guard)
+        middle = cases["data transversal requires the same middle action"]
+        self.assertNotIn("dataTransversalTarget f == dataTransversalSource g", middle)
+        self.assertIn("dataTransversalCompatible f", middle)
+        self.assertIn("proofGuard = composeDataTransversalHoms", middle)
+
     def test_restricted_presheaf_checks_both_targets_and_the_returned_owner(self):
         source = guards.DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE
         cases = guards.DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS

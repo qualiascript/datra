@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | Presheaves on the category of Atlas transversals.
 module DataTransversal
   ( DataTransversalValue
@@ -10,6 +15,11 @@ module DataTransversal
   , dataTransversalHom
   , mapDataTransversalHom
   , dataTransversalHomNaturality
+  , identityDataTransversalHom
+  , composeDataTransversalHoms
+  , dataTransversalHomLeftIdentity
+  , dataTransversalHomRightIdentity
+  , dataTransversalHomComposition
   ) where
 
 import DataTransversal.Internal
@@ -20,6 +30,11 @@ import DataTransversal.Internal
   , dataTransversalComposition
   , dataTransversalHom
   , dataTransversalHomNaturality
+  , identityDataTransversalHom
+  , composeDataTransversalHoms
+  , dataTransversalHomLeftIdentity
+  , dataTransversalHomRightIdentity
+  , dataTransversalHomComposition
   , dataTransversalIdentity
   , mapDataTransversal
   , mapDataTransversalHom
