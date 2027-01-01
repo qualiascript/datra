@@ -21836,14 +21836,19 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Internal.hs",
       "module": "Consolidation.Internal",
       "lean_target": "Datra.Executable.Consolidation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
       "refinements": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "refined_instances": [
+        "Category (Type) (Consolidation)",
+        "Category (Type) (Coconsolidation)",
+        "Category (Type) (ConsolidationTransport)"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Coverage.hs",

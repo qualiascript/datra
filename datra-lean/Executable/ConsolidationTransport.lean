@@ -4,7 +4,7 @@ import Executable.Chain.Singleton
 namespace Datra.Executable
 open CategoryTheory
 
-variable {A B C : Type} {X : Chain A} {Y : Chain B} {Z : Chain C}
+variable {A B C D : Type} {X : Chain A} {Y : Chain B} {Z : Chain C} {W : Chain D}
 
 /-- The transport wrapper exposes only the forward function. -/
 structure ConsolidationTransport (A B : Type) where
@@ -16,6 +16,13 @@ def identity (A : Type) : ConsolidationTransport A A := ⟨id⟩
 
 def comp (f : ConsolidationTransport A B) (g : ConsolidationTransport B C) :
     ConsolidationTransport A C := ⟨g.run ∘ f.run⟩
+
+theorem identity_comp (f : ConsolidationTransport A B) : (identity A).comp f = f := rfl
+
+theorem comp_identity (f : ConsolidationTransport A B) : f.comp (identity B) = f := rfl
+
+theorem comp_assoc (f : ConsolidationTransport A B) (g : ConsolidationTransport B C)
+    (h : ConsolidationTransport C D) : (f.comp g).comp h = f.comp (g.comp h) := rfl
 
 end ConsolidationTransport
 
@@ -77,8 +84,20 @@ def Consolidation.op (f : Consolidation X Y) : Coconsolidation Y X := ⟨f⟩
 
 namespace Coconsolidation
 
+def identity (X : Chain A) : Coconsolidation X X := (Consolidation.identity X).op
+
 def comp (f : Coconsolidation X Y) (g : Coconsolidation Y Z) : Coconsolidation X Z :=
   (g.unop.comp f.unop).op
+
+theorem identity_comp (f : Coconsolidation X Y) : (identity X).comp f = f :=
+  congrArg Consolidation.op (Consolidation.comp_identity f.unop)
+
+theorem comp_identity (f : Coconsolidation X Y) : f.comp (identity Y) = f :=
+  congrArg Consolidation.op (Consolidation.identity_comp f.unop)
+
+theorem comp_assoc (f : Coconsolidation X Y) (g : Coconsolidation Y Z)
+    (h : Coconsolidation Z W) : (f.comp g).comp h = f.comp (g.comp h) :=
+  congrArg Consolidation.op (Consolidation.comp_assoc h.unop g.unop f.unop).symm
 
 def transport (f : Coconsolidation X Y) : ConsolidationTransport B A :=
   f.unop.transport
@@ -93,7 +112,7 @@ theorem op_unop (f : Coconsolidation X Y) : f.unop.op = f := rfl
 theorem unop_op (f : Consolidation X Y) : f.op.unop = f := rfl
 
 theorem identity_interpretation (X : Chain A) :
-    (Consolidation.identity X).op.toSemantics = 𝟙 (Opposite.op X.toSemantics) := rfl
+    (identity X).toSemantics = 𝟙 (Opposite.op X.toSemantics) := rfl
 
 -- ALIGN: COCONSOLIDATION-COMP-FUNCTIONS.
 theorem comp_functions (f : Coconsolidation X Y) (g : Coconsolidation Y Z) :

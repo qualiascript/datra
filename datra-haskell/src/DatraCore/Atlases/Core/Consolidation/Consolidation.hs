@@ -1,3 +1,7 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+
 -- | Public consolidation and carrier-transport API backed by the hidden
 -- implementation.
 module Consolidation

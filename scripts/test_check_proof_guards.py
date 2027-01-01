@@ -534,6 +534,25 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_consolidation_category_guards_use_the_public_instances(self):
+        source = guards.CONSOLIDATION_CATEGORY_PUBLIC_SOURCE
+        cases = guards.CONSOLIDATION_CATEGORY_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 6)
+        self.assertIn("import Consolidation\n", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        for kind in ("ordinary", "opposite", "carrier"):
+            identity = cases[f"consolidation category {kind} identity"]
+            compose = cases[f"consolidation category {kind} compose"]
+            self.assertIn("proofGuard = Category.id", identity)
+            self.assertIn("proofGuard = (Category..)", compose)
+            self.assertIn("/=", identity)
+            self.assertIn("/=", compose)
+
+        modules = {"Consolidation": (None, "", []), "Consolidation.Core": (None, "", [])}
+        with patch.object(liquid, "checked_interfaces", return_value={"Consolidation": "checked"}):
+            self.assertIsNotNone(guards.guard_context(source, None, [], {}, modules))
+
     def test_consolidation_public_guards_retain_both_functions_and_opposite_order(self):
         source = guards.CONSOLIDATION_PUBLIC_SOURCE
         cases = guards.CONSOLIDATION_GUARDS

@@ -144,7 +144,9 @@ def guard_context(source, directory, command, configuration, modules):
     """Only cache clients whose imports have current focused certificates."""
     imports = liquid.source_imports(source)
     if (configuration is None
-            or set(imports) - modules.keys() - {"Data.Coerce", "Data.List.NonEmpty", "Data.Proxy", "Data.Void", "Numeric.Natural"}
+            or set(imports) - modules.keys() - {
+                "Control.Category", "Data.Coerce", "Data.List.NonEmpty", "Data.Proxy", "Data.Void", "Numeric.Natural",
+            }
             or len(imports) != len(re.findall(r"^\s*import\b", source, re.M))
             or re.search(r'^\s*#(?!include "[^"]*LiquidPlugin.h")', source, re.M)):
         return None
@@ -776,6 +778,52 @@ proofGuard = unique
 }
 
 CHAIN_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Chain/Internal.hs"
+CONSOLIDATION_CATEGORY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+module ConsolidationCategoryPublicGuard where
+import Consolidation
+import Consolidation.Core (composeFunctions, identityMap)
+import qualified Control.Category as Category
+
+{-@ ordinaryIdentity :: {result:Consolidation a a | result == identityConsolidation} @-}
+ordinaryIdentity :: Consolidation a a
+ordinaryIdentity = Category.id
+
+{-@ ordinaryCompose :: g:Consolidation b c -> f:Consolidation a b
+      -> {result:Consolidation a c | result == composeConsolidations g f} @-}
+ordinaryCompose :: Consolidation b c -> Consolidation a b -> Consolidation a c
+ordinaryCompose = (Category..)
+
+{-@ oppositeIdentity :: {result:Coconsolidation a a | result == op identityConsolidation} @-}
+oppositeIdentity :: Coconsolidation a a
+oppositeIdentity = Category.id
+
+{-@ oppositeCompose :: g:Coconsolidation b c -> f:Coconsolidation a b
+      -> {result:Coconsolidation a c | result == composeCoconsolidations g f} @-}
+oppositeCompose :: Coconsolidation b c -> Coconsolidation a b -> Coconsolidation a c
+oppositeCompose = (Category..)
+
+{-@ carrierIdentity :: {result:ConsolidationTransport a a | runConsolidationTransport result == identityMap} @-}
+carrierIdentity :: ConsolidationTransport a a
+carrierIdentity = Category.id
+
+{-@ carrierCompose :: g:ConsolidationTransport b c -> f:ConsolidationTransport a b
+      -> {result:ConsolidationTransport a c | runConsolidationTransport result ==
+            composeFunctions (runConsolidationTransport g) (runConsolidationTransport f)} @-}
+carrierCompose :: ConsolidationTransport b c -> ConsolidationTransport a b -> ConsolidationTransport a c
+carrierCompose = (Category..)
+"""
+
+CONSOLIDATION_CATEGORY_PUBLIC_GUARDS = {
+    f"consolidation category {kind} {method}": public_observation_guard(
+        CONSOLIDATION_CATEGORY_PUBLIC_SOURCE, kind + method.title(), "==", "/=")
+    for kind in ("ordinary", "opposite", "carrier")
+    for method in ("identity", "compose")
+}
+
+
 CONSOLIDATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -30258,6 +30306,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
         check_group(ORDINAL_LAWS_PUBLIC_SOURCE, ORDINAL_LAWS_PUBLIC_GUARDS)
         check_group(CONSOLIDATION_PUBLIC_SOURCE, CONSOLIDATION_GUARDS)
+        check_group(CONSOLIDATION_CATEGORY_PUBLIC_SOURCE, CONSOLIDATION_CATEGORY_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
