@@ -535,7 +535,7 @@ for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 1,958 distinct qualified Lean names in the
-manifest and checks the axioms of 1,415 declarations. Its selection covers
+manifest and checks the axioms of 1,418 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -543,7 +543,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 125 require no axioms. The other 1,290 use only
+Of these declarations, 126 require no axioms. The other 1,292 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -551,10 +551,10 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes used the same 1,415 roots and 685 other name checks. The shared
-run took 6.0 seconds. Individual reports took 131 seconds including
-22 seconds of cooling. With `--module`, either mode selects just those
-families and still resolves all other names in the correspondence list.
+Both modes select the same 1,418 roots and 685 other name checks. The
+shared run with 16 additional individual checks for the two traversal
+constructors took 6.6 seconds. With `--module`, either mode selects just
+those families and still resolves all other names in the correspondence list.
 
 The native Lean build passes, including the shared inverse
 interpreter, full raw composition, owning coalition factory, actual Domanial
@@ -2948,9 +2948,16 @@ tested, then observes the corresponding fields of the actual insertion.
 
 [The native constructions](../../datra-lean/Executable/Atlas/DominionTraversal.lean)
 use the target retained by each constructor. `PublicInsertion.ofOrigin`
-applies `witnessOrigin_view` to the produced record. Transport to the
-owning origin preserves the complete occurrence and datum, so the supplied
-component inverse recovers the source on forward outputs.
+uses `witnessDatumAt` to transfer the component law at the retained Atlas
+to its public witness. The ranked constructor supplies
+`rankedComponentLeftInverse` at the origin. For the chained constructor,
+`chainedComponentLeftInverse` uses `chainedOriginImage` to recover the
+extent value after transport and then applies the insertion's inverse.
+
+For any public insertion, `PublicInsertion.storedLeftInverse` recovers
+the source directly from the stored occurrence and datum of a forward
+output. The proof uses `witnessOrigin_view` to identify the complete
+dependent pair. The inverse remains unrestricted on other inputs.
 
 `domIncToCoa_ranked` and `domIncToCoa_chained` recover the full insertion,
 including its inverse on every raw target. Ranked lookup decodes the

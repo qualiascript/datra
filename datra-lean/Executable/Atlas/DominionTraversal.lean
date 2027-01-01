@@ -5,25 +5,39 @@ open CategoryTheory
 open Atlas.RawCoalitionData DomanialInclusion DomanialInclusion.Native
 variable {A Owner Source : Type}
 
-/-- If the decoder recovers the input from the stored dependent pair,
-it also recovers it after opening the owner's witness at the origin.
-No validity premise is imposed on the insertion's inverse domain. -/
+/-- The component law is stated at the actual retained Atlas. Opening the
+public witness transports the very same forward datum to the decoder. -/
 def DomanialInclusion.Native.PublicInsertion.ofOrigin (target : AtlasAllocation Owner)
     (insertion : DomanialInsertion Source (Atlas.RawCoalitionData target))
     (produced : insertion.HasRange (Produced target))
     (backward : ∀ occurrence : PageElement target.atlasDescription.pagination.pages,
       target.atlasDescription.cellData occurrence.cell → Option Source)
-    (inverse : ∀ x, backward (insertion.map x).source (insertion.map x).datum = some x) :
+    (inverse : ∀ (occurrence : target.toAtlas.Element)
+      (same : occurrence = FolioData.ValidElement.originElement target.toAtlas.pages) x,
+      backward occurrence.val
+        ((insertion.map x).datumAt (produced x).sourceInvariant.carrier occurrence
+          (((insertion.map x).toElement (produced x).sourceInvariant.carrier).source.toOrigin ≫
+            eqToHom same.symm)) = some x) :
     PublicInsertion Source target (atlasWitness target.toAtlas) rfl where
   insertion := insertion
   produced := produced
   backward := backward
   leftInverse occurrence same x := by
-    have origin := witnessOriginAt (owner := target) (atlasWitness target.toAtlas) rfl
-    obtain rfl := origin.trans same.symm
-    have view := witnessOrigin_view (atlasWitness target.toAtlas) rfl (insertion.map x)
-      (produced x).sourceInvariant
-    exact (congrArg (fun pair => backward pair.1 pair.2) view).trans (inverse x)
+    rw [witnessDatumAt]
+    exact inverse occurrence same x
+
+/-- Every public component law recovers its source from the dependent pair
+as stored, even before the owner's transport is applied. No such claim is
+made for arbitrary inputs to the partial inverse. -/
+theorem DomanialInclusion.Native.PublicInsertion.storedLeftInverse
+    {target : AtlasAllocation Owner} {witness : AtlasWitness}
+    {sameOwner : atlasWitnessOwner witness = atlasOwner target.toAtlas}
+    (input : PublicInsertion Source target witness sameOwner) (x : Source) :
+    input.backward (input.insertion.map x).source (input.insertion.map x).datum = some x := by
+  have view := witnessOrigin_view witness sameOwner (input.insertion.map x)
+    (input.produced x).sourceInvariant
+  exact (congrArg (fun pair => input.backward pair.1 pair.2) view).symm.trans
+    (input.leftInverse _ (witnessOriginAt witness sameOwner) x)
 
 namespace RankedDominionAtlas
 
@@ -42,10 +56,10 @@ def traversalInput (owner : RetainedAtlas Owner A) (i : DomanialInsertion Source
     (fun x => ranked_produced owner (i.map x))
     (fun occurrence datum => rankedRawComponentBackward i
       (cast (congrFun (rankedDominionAtlas_cellData owner) occurrence.cell) datum))
-    (fun x => by
-      change i.preimage (rankedCoalitionValue owner
-        (rankedDominionCoalitionElement owner (i.map x)).val) = some x
-      rw [rankedDominionCoalitionElement_value, i.leftInverse])
+    (fun occurrence same x => by
+      subst occurrence
+      rw [eqToHom_refl, Category.comp_id]
+      exact rankedComponentLeftInverse owner i x)
 
 -- ALIGN: RANKED-INSERTION-TRAVERSAL.
 def rankedDominionInsertionTraversal (source : DominionAtlas Source)
@@ -105,14 +119,31 @@ end RankedDominionAtlas
 
 namespace ChainedDominionAtlas
 
+def chainedComponentBackward {Object : Type} (insertion : DomanialInsertion Source A)
+    (datum : ChainedDominionCellData A Object) : Option Source :=
+  insertion.preimage (cellValue datum)
+
+theorem chainedComponentLeftInverse (owner : RetainedAtlas Owner A)
+    (insertion : DomanialInsertion Source A)
+    (target : (chainedDominionAtlas owner).toAtlas.Element)
+    (same : target = FolioData.ValidElement.originElement (chainedDominionAtlas owner).toAtlas.pages)
+    (value : Source) :
+    let element := (chainedCoalitionForward owner insertion value).val
+    chainedComponentBackward insertion (rawDatum owner (Atlas.coalitionElementAt element target
+      (element.source.toOrigin ≫ eqToHom same.symm))) = some value := by
+  have atOrigin : target.val.page = 0 := by rw [same]; rfl
+  dsimp only [chainedComponentBackward, Atlas.coalitionElementAt]
+  rw [chainedOriginImage owner _ atOrigin]
+  exact chainedCoalitionRoundTrip owner insertion value
+
 def traversalInput (owner : RetainedAtlas Owner A) (i : DomanialInsertion Source A) :
     PublicInsertion Source (chainedDominionAtlas owner)
       (atlasWitness (chainedDominionAtlas owner).toAtlas) rfl :=
   PublicInsertion.ofOrigin _ (rawCoalitionInsertion owner i)
     (fun x => chained_produced owner (i.map x))
-    (fun occurrence datum => i.preimage
-      (cellValue (cast (congrFun (chainedDominionAtlas_cellData owner) occurrence.cell) datum)))
-    (chainedCoalitionRoundTrip owner i)
+    (fun occurrence datum => chainedComponentBackward i
+      (cast (congrFun (chainedDominionAtlas_cellData owner) occurrence.cell) datum))
+    (chainedComponentLeftInverse owner i)
 
 -- ALIGN: CHAINED-INSERTION-TRAVERSAL.
 def chainedDominionInsertionTraversal (owner : RetainedAtlas Owner A)
