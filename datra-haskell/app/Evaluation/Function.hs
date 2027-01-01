@@ -40,6 +40,7 @@ import DatraTypes.FunctionType
   )
 import DatraTypes.Scope
   ( DeclarationOccurrence
+  , DependentDeclarationBinding
   , Scope
   , ScopedDependentDeclaration
   , scopeActivation
@@ -409,7 +410,7 @@ attachBodyToSignature callable input = do
   attach <- functionSignatureAttach sig
   case interpretedExpressionBlock input of
     Just block -> Just ((, Just callable) <$> signatureAttachBlock attach block)
-    Nothing -> case interpretedFunctionBody input of
+    Nothing -> case interpretedFunctionBodyValue input of
       Just _ -> Just ((, Just callable) <$> signatureAttachPrimitive attach input)
       Nothing -> Nothing
 

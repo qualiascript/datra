@@ -168,6 +168,7 @@ semanticAccessSource semantics =
     ExpressionBlockTypeSemantics -> ordinarySource []
     DeclarationExpressionSemantics {} -> ordinarySource []
     DeclarationExpressionTypeSemantics -> ordinarySource []
+    SyntaxExpressionSemantics {} -> ordinarySource []
     NativeDependentDeclarationBranchSemantics {} -> ordinarySource []
     ExplicitSemantics level value ->
       ordinarySource [singletonDescribedRange level value]

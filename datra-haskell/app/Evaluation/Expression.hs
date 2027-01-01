@@ -433,7 +433,7 @@ evalExpressionM expressionValue = do
           case interpretedExpressionBlock argumentValue of
             Just block -> constructFunction (domain, codomain) prepared block
             Nothing
-              | Just _ <- interpretedFunctionBody argumentValue ->
+              | Just _ <- interpretedFunctionBodyValue argumentValue ->
                   createPrimitiveFunctionWithEvaluatedTypes codomain prepared argumentValue
               | otherwise -> do
                   callable <- liftEitherEval (evaluateFunctionType protection function prepared Nothing)

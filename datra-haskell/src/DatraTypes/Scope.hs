@@ -59,9 +59,6 @@ import Evaluation.Value
   , scopedDependentDeclarationBranchValue
   , Scope
   , scopeActivation
-  , DeclarationEvidencePolicy
-  , noDeclarationEvidence
-  , makeDeclarationEvidencePolicy
   , ContextualTarget (..)
   , ContextualChain
   , DependentDeclarationBinding
