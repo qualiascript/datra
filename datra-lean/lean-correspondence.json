@@ -19000,7 +19000,7 @@
         "kanMapReport"
       ],
       "lean_target": "Datra.Executable.StableDataTransversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "ExtendedStableDataTransversal"
       ],

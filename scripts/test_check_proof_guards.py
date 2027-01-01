@@ -469,7 +469,14 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertNotIn(".Internal", source)
         self.assertIn("withLeftKanExtensionValue (leftKanExtensionValue", source)
         self.assertIn("kanObserver s", source)
-        self.assertIn("atlasWitnessOwner w", cases["Kan observer cannot recover the intermediate owner"])
+        self.assertIn("observedFixed s k", source)
+        self.assertIn("h after (composeAtlasHoms", source)
+        self.assertIn("h after (presheafCompose", source)
+        self.assertIn("h before path (mapStableDataTransversal s f x)", source)
+        owner = cases["Kan observer cannot recover the intermediate owner"]
+        self.assertIn("o == atlasWitnessOwner w", owner)
+        self.assertNotIn("o == k", owner)
+        self.assertIn("kanObserver s h", owner)
         for dropped, retained in (("composeAtlasHoms", "presheafCompose"), ("presheafCompose", "composeAtlasHoms")):
             guard = cases[f"Kan observer requires {dropped}"]
             self.assertNotIn(dropped, guard)

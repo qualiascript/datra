@@ -2316,11 +2316,23 @@ observedMove :: KanObserver v a r -> AtlasWitness b -> AtlasWitness c
   -> AtlasHom a b -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ()
 observedMove = kanObserverLookup
 
+{-@ observedFixed :: s:StableDataTransversal v -> k:AtlasOwner
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> {o:AtlasOwner | o == k})
+      -> value:LeftKanExtensionValue v a -> {o:AtlasOwner | o == k} @-}
+observedFixed :: StableDataTransversal v -> AtlasOwner
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> AtlasOwner)
+  -> LeftKanExtensionValue v a -> AtlasOwner
+observedFixed s _ h value =
+  withLeftKanExtensionValue value (kanObserver s h (\before after path f x ->
+      h after (composeAtlasHoms (stableAtlasTransversalHom f) path) x `seq`
+      h after (presheafCompose (stableAtlasTransversalHom f) path) x `seq`
+      h before path (mapStableDataTransversal s f x) `seq` ()))
+
 {-@ observedConstant :: s:StableDataTransversal v -> k:AtlasOwner -> value:LeftKanExtensionValue v a
       -> {result:AtlasOwner | result == k} @-}
 observedConstant :: StableDataTransversal v -> AtlasOwner -> LeftKanExtensionValue v a -> AtlasOwner
 observedConstant s k value =
-  withLeftKanExtensionValue value (kanObserver s (\_ _ _ -> k) (\_ _ _ _ _ -> ()))
+  observedFixed s k (\_ _ _ -> k) value
 
 {-@ observedKanReindex :: s:StableDataTransversal v -> f:AtlasHom a b -> w:AtlasWitness c
       -> u:AtlasHom b c -> x:StableDataTransversalValue v c
@@ -2367,9 +2379,14 @@ KAN_OBSERVER_PUBLIC_GUARDS = {
     "Kan observer retains the applied handler": public_observation_guard(
         KAN_OBSERVER_PUBLIC_SOURCE, "observedRead", "out == h witness represented report", "out /= h witness represented report"),
     "Kan observer cannot recover the intermediate owner": r"""
-{-@ proofGuard :: StableDataTransversal v -> KanObserver v a AtlasOwner @-}
-proofGuard :: StableDataTransversal v -> KanObserver v a AtlasOwner
-proofGuard s = kanObserver s (\w _ _ -> atlasWitnessOwner w) (\_ _ _ _ _ -> ())
+{-@ proofGuard :: s:StableDataTransversal v
+      -> h:(forall b. w:AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> {o:AtlasOwner | o == atlasWitnessOwner w})
+      -> value:LeftKanExtensionValue v a -> AtlasOwner @-}
+proofGuard :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> AtlasOwner)
+  -> LeftKanExtensionValue v a -> AtlasOwner
+proofGuard s h value =
+  withLeftKanExtensionValue value (kanObserver s h (\_ _ _ _ _ -> ()))
 """,
 }
 for operation in ("composeAtlasHoms", "presheafCompose"):
