@@ -541,6 +541,16 @@ and coalization.
 Of these declarations, 125 require no axioms. The other 1,290 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
+The [manifest](../../datra-lean/lean-correspondence.json) holds the module
+families and extra declarations in `axiom_audit`. For a routine check,
+`--lean shared` resolves each name and runs Lean's axiom collector with
+one visited set. It reports the union across all selected declarations.
+Use `--lean individual` for attribution and counts per declaration.
+Both modes used the same 1,415 roots and 685 other name checks. The shared
+run took 6.0 seconds. Individual reports took 131 seconds including
+22 seconds of cooling. With `--module`, either mode selects just those
+families and still resolves all other names in the correspondence list.
+
 The native Lean build passes, including the shared inverse
 interpreter, full raw composition, owning coalition factory, actual Domanial
 producer and witness-indexed public adapter. `RawCoalitionData.rechart_view` retains the original dependent pair;
@@ -4040,117 +4050,11 @@ CABAL_PROJECT="$PWD/.tools/liquid-toolchain/cabal.project" \
   python3 scripts/check_liquid_modules.py MODULE --compact --stack-limit 1G \
   --max-checks 4 --build-dir "$PWD/.tools/liquid-toolchain/dist-newstyle"
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake build TARGET
-# After building datra, resolve all qualified names and audit selected axioms.
-python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module AtlasMerge.Order --module AtlasMerge.Preimage \
-  --module AtlasMerge.Naturality --module AtlasInclusionTrace --module AtlasMerge.Morphism \
-  --module AtlasOrderedInclusion --module AtlasMerge.InclusionAction --module AtlasMerge.Primitive \
-  --module AtlasMerge.Internal \
-  --module AtlasMerge.Inclusion --module AtlasMerge.Page --module AtlasMerge.Source \
-  --module AtlasMerge.Resolution --module AtlasMerge.Action --module AtlasMerge.Data \
-  --module Charter.Map.Preimage --module Charter.Map.Ordered --module Charter.Map.Witness \
-  --module AtlasConfederation --module Charter.Unit.Ordered --module DataTransformation \
-  --module AtlasExtent --module AtlasCoveredPageElement --module AtlasSequence.Data \
-  --module AtlasSequence.Member --module AtlasSequence.Resolution --module AtlasSequence.Page \
-  --module AtlasSequence.Transport --module AtlasSequence.Action --module DatraOrdinal.Addition --module DatraOrdinal.Interval \
-  --module AtlasSequence.Inclusion --module AtlasSequence.Morphism \
-  --module AtlasSequence.MemberAction --module AtlasSequence.Order \
-  --module AtlasSequence --module PageElements --module Atlas.Construction --module ChainedDominionAtlas --module RankedDominionAtlas \
-  --module Atlas.Internal --module Atlas.Morphism --module Atlas.Materialization --module AtlasMap --module Pagination \
-  --module AtlasTransposal --module OrderedAtlasTransposal \
-  --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal \
-  --module Consolidation.Core --module Folio.Presentation --module Folio.Internal > /tmp/DatraAuditNames.lean
-for name in Atlas.RawObject.pagination_restricts \
-    Atlas.RawObject.pagination_arrow Atlas.RawObject.evaluated_identity \
-    Atlas.RawObject.evaluated_primitive Atlas.RawObject.spine_composite \
-    Atlas.RawObject.evaluated_tall Atlas.RawObject.evaluated_finite; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in Pagination.unpack_arrow Pagination.traceLimit_eq \
-    Pagination.Restricts.arrow Pagination.restricts_identity Pagination.Restricts.comp \
-    Pagination.coherence_restricts Pagination.Restricts.finite_obj Pagination.tall_identity \
-    Pagination.tall_comp Pagination.tall_coherence Pagination.finite_identity \
-    Pagination.finite_coherence Pagination.descends_iff Pagination.descends_identity \
-    Pagination.descends_coherence Pagination.Descends.comp Pagination.finite_comp; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in AtlasMap.homEquiv AtlasMap.Hom.pagination_comp; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in Atlas.RawObject.primitive_fields Atlas.RawObject.materialize_symbolic \
-    Atlas.RawObject.symbolic_owning Atlas.RawObject.symbolic_compose \
-    Atlas.RawObject.materializeAt_retains Atlas.applyRawInsertion Atlas.rawPreimage_iff \
-    PrimitiveAtlasMorphism.applyOwnedInsertion_accepted \
-    PrimitiveAtlasMorphism.OwnedAtlasInsertion.accepted_preimage; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in PageElement.withArrow_repack Consolidation.identity_interpretation Coconsolidation.identity_interpretation \
-    Consolidation.transport_does_not_determine_preimage \
-    ConsolidationTransport.identity_comp ConsolidationTransport.comp_identity ConsolidationTransport.comp_assoc \
-    Coconsolidation.identity_comp Coconsolidation.comp_identity Coconsolidation.comp_assoc; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in Dominion.lookupRank_semantics MembershipDominion.unrank_accepted \
-    Ordinal.coefficientTuple_encode Ordinal.encode_coefficientTuple Ordinal.unpairNaturalGo_bounds \
-    Ordinal.pairNatural_injective Ordinal.unpairNatural_second_le Ordinal.ordinal_add_lift; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in OwnsChainedAllocation.of_action chainedDominionAtlasMap_retains rawCoalition_reconstruct \
-    rawCoalitionInsertion_valid rawCoalitionInsertion_canonical chainedCoalitionInsertion_reindex; do
-  echo "#print axioms Datra.Executable.ChainedDominionAtlas.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in AtlasConstruction.constructAtlas_eq AtlasDataConstruction.ofPresentations_construct \
-    Pagination.fromPageElements_folio Atlas.Morphism.transport_retains Atlas.Hom.materialize_forIndices \
-    Atlas.Morphism.owners_do_not_determine_syntax Atlas.NativeTransposal.pagination_order; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in interpret forgetIso pageCount tags selected lookup_selected binary; do
-  echo "#print axioms Datra.Executable.AtlasConfederation.Realization.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in indexed_raw indexed_present indexed_elementAt; do
-  echo "#print axioms Datra.Executable.Atlas.OwnedTransposalElement.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in intervalPreimage_iff intervalPreimage_eq; do
-  echo "#print axioms Datra.Executable.Ordinal.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in traceRepresentative indexOrderedInclusion_retains; do
-  echo "#print axioms Datra.Executable.AtlasOrderedInclusion.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in allocatedDepth orderedInclusion nativeLeftOrdered_preimage nativeRightOrdered_preimage \
-    allocatedComponent_retains leftElement_resolves rightElement_resolves rawObject_valid rawObject_indexed \
-    leftMergeObject_valid rightMergeObject_valid leftMergeObject_indexed rightMergeObject_indexed; do
-  echo "#print axioms Datra.Executable.AtlasMerge.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in memberTrace_eq memberObjectInverse_valid memberImage_source ownedMemberForward_raw rawMemberOrder \
-    memberObjectInverse_agrees nativeOrderedMember_preimage; do
-  echo "#print axioms Datra.Executable.AtlasSequence.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in rawAcceptedCell_iff rawIndexedEquiv rawIndexed_rank rawIndexed_map rawIndexed_unrank rawIndexed_preimage \
-    memberPositionPreimage_iff memberPositionPreimage_eq memberObjectPreimage_interval \
-    rawMemberObject_valid rawMemberObject_indexed allocatedComponent allocatedComponent_retains; do
-  echo "#print axioms Datra.Executable.AtlasSequence.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in dominionUnit_isIso coalization_obj coalization_idempotent coalization_oneSlot; do
-  echo "#print axioms Datra.Semantics.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in family_empty family_singleton family_unrank; do
-  echo "#print axioms Datra.Executable.AtlasConfederation.Tagged.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in ComponentPath.between_compose NativeHom.interpret_comp NativeHom.endpoints_empty \
-    NativeHom.path_endpoints NativeHom.interpret_path_compose NativeHom.project_compose \
-    primitiveCount_compose evaluate_compose; do
-  echo "#print axioms Datra.Executable.AtlasConfederation.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in materialized path restrict; do
-  echo "#print axioms Datra.Executable.DataTransformationHom.$name" >> /tmp/DatraAuditNames.lean
-done
-for name in DomanialInclusion.Native.PublicInsertion.ofOrigin RankedDominionAtlas.traversalInput RankedDominionAtlas.rawCoalitionInsertion \
-    RankedDominionAtlas.rawCoalitionInsertion_canonical RankedDominionAtlas.domIncToCoa_ranked \
-    RankedDominionAtlas.rankedTraversal_interpretation RankedDominionAtlas.rankedTraversal_component \
-    ChainedDominionAtlas.traversalInput ChainedDominionAtlas.domIncToCoa_chained \
-    ChainedDominionAtlas.chainedTraversal_interpretation ChainedDominionAtlas.chainedTraversal_component; do
-  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
-done
+# After building datra, resolve all names and check the shared axiom set.
+python3 scripts/audit_alignment.py --lean shared > /tmp/DatraAuditNames.lean
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake env lean /tmp/DatraAuditNames.lean
+# To inspect individual proofs, replace shared with individual.
+# Append --module RankedDominionAtlas --module ChainedDominionAtlas to focus on the two constructors.
 # Check the finite family and native syntax models
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake build \
   Executable.StableConfederalData Executable.Atlas.ConfederationResult \

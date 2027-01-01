@@ -215,16 +215,40 @@ def select_families(entries, roots):
     return [entry for entry in entries if entry["module"] in selected]
 
 
-def lean_checks(manifest, roots):
-    """Resolve every qualified name once and print axioms for the selected implementations."""
+SHARED_AXIOM_CHECK = """import Lean
+
+open Lean Elab Command in
+elab "#audit_axioms " ids:ident+ : command => do
+  let names ← ids.mapM fun id => liftCoreM <| realizeGlobalConstWithInfos id
+  let roots := names.flatMap List.toArray
+  let (_, result) := ((roots.forM CollectAxioms.collect).run (← getEnv)).run {}
+  logInfo m!"Axioms used across {roots.size} declarations {result.axioms.qsort Name.lt |>.toList}"
+"""
+
+
+def lean_checks(manifest, roots, *, shared=False):
+    """Resolve each name once. A focused selection replaces the plan's audit list."""
+    audit = set()
+    if roots is None:
+        selection = manifest["axiom_audit"]
+        roots = selection["modules"]
+        audit.update(selection["declarations"])
     chosen = {entry["haskell_file"] for entry in select_families(manifest["modules"], roots)}
-    names = {}
+    names = set()
     for theorem in manifest["theorems"]:
         name = theorem["lean_namespace"] + "." + theorem["lean_declaration"]
-        names[name] = names.get(name, False) or theorem["haskell_file"] in chosen
+        names.add(name)
+        if theorem["haskell_file"] in chosen:
+            audit.add(name)
     yield "import datra"
-    for name, audit in sorted(names.items()):
-        yield ("#print axioms " if audit else "#check ") + name
+    if shared and audit:
+        yield SHARED_AXIOM_CHECK
+        yield "#audit_axioms"
+        yield from ("  " + name for name in sorted(audit))
+        yield from ("#check " + name for name in sorted(names - audit))
+    else:
+        for name in sorted(names | audit):
+            yield ("#print axioms " if name in audit else "#check ") + name
 
 
 def remaining_for_module(modules, unfinished, root):
@@ -302,8 +326,9 @@ def main():
     report.add_argument("--remaining", nargs="?", const="summary", choices=("summary", "markdown"),
                         help="compare plan rows and source links with unfinished modules, "
                              "or use markdown for the effort-ordered module list and coverage totals")
-    report.add_argument("--lean", action="store_true",
-                        help="emit Lean source checking all names and printing axioms for each --module")
+    report.add_argument("--lean", nargs="?", const="selected", choices=("selected", "shared", "individual"),
+                        help="resolve all names and audit the selected --module families. "
+                             "Shared and individual modes use the plan's audit when no --module is given")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
                         help="refresh declaration lists for the named unfinished modules")
     parser.add_argument("--contracts", action="store_true",
@@ -316,7 +341,8 @@ def main():
         if args.names or args.refresh_inventory or args.contracts or args.affected:
             parser.error("use --remaining or --lean alone or with --module")
         if args.lean:
-            print("\n".join(lean_checks(manifest, args.module or [])))
+            roots = (args.module or []) if args.lean == "selected" else args.module
+            print("\n".join(lean_checks(manifest, roots, shared=args.lean == "shared")))
             return
         raise SystemExit(report_remaining(manifest["modules"], args.module, args.remaining == "markdown"))
     if args.refresh_inventory:

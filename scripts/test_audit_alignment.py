@@ -145,6 +145,32 @@ class LeanCheckTests(unittest.TestCase):
         self.assertEqual(list(lean_checks(manifest, [])),
                          ["import datra", "#check Other.step", "#check Shared.step"])
 
+    def test_shared_walk_has_the_same_roots_as_the_individual_reports(self):
+        manifest = {
+            "modules": [{"module": "A", "haskell_file": "a.hs"},
+                        {"module": "B", "haskell_file": "b.hs"}],
+            "theorems": [{"haskell_file": file, "lean_namespace": "M", "lean_declaration": name}
+                         for file, name in (("a.hs", "selected"), ("b.hs", "selected"),
+                                            ("b.hs", "other"), ("b.hs", "extra"))],
+            "axiom_audit": {"modules": ["A"], "declarations": ["M.extra", "M.lemma", "M.selected"]},
+        }
+        for modules, audited, checked in (
+            (None, ["M.extra", "M.lemma", "M.selected"], ["M.other"]),
+            (["A"], ["M.selected"], ["M.extra", "M.other"]),
+            (["B"], ["M.extra", "M.other", "M.selected"], []),
+            ([], [], ["M.extra", "M.other", "M.selected"]),
+        ):
+            with self.subTest(modules=modules):
+                shared = list(lean_checks(manifest, modules, shared=True))
+                detailed = list(lean_checks(manifest, modules))
+                self.assertEqual(shared.count("#audit_axioms"), int(bool(audited)))
+                self.assertEqual([s.strip() for s in shared if s.startswith("  ")], audited)
+                self.assertEqual([s.removeprefix("#print axioms ") for s in detailed
+                                  if s.startswith("#print axioms ")], audited)
+                for report in (shared, detailed):
+                    self.assertEqual([s.removeprefix("#check ") for s in report
+                                      if s.startswith("#check ")], checked)
+
 
 class ContractTests(unittest.TestCase):
     def test_nested_laws_share_the_original_predicate(self):
