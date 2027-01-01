@@ -1297,6 +1297,30 @@ testPagination =
                         ( pageElementPage mapped == pageElementPage five
                           && pageElementPosition mapped == pageElementPosition five
                         )
+                withPageElementArrow
+                  (mapPaginationArrow Category.id paddedToFinal) $ \mapped ->
+                    assert "category identity keeps both pagination occurrences"
+                      ( sameOccurrenceObservations (arrowSource mapped) paddedFive
+                        && sameOccurrenceObservations (arrowTarget mapped) five
+                      )
+                let keepPadding =
+                      paginationMorphism
+                        (const somePaddedFive)
+                        (\_ _ -> somePageElementTransportedReflexive somePaddedFive)
+                    coherence = paginationCoherence sourcePagination
+                    reduced = coherence Category.. keepPadding
+                    delayed = keepPadding Category.. coherence
+                withPageElement (mapPaginationObject reduced someFive) $ \actual ->
+                  assert "coherence after padding returns the genuine occurrence"
+                    (sameOccurrenceObservations actual five)
+                withPageElement (mapPaginationObject delayed someFive) $ \actual ->
+                  assert "padding after coherence retains the padded occurrence"
+                    (sameOccurrenceObservations actual paddedFive)
+                withPageElementArrow (mapPaginationArrow reduced paddedToFinal) $ \mapped ->
+                  assert "category composition maps both pagination endpoints in order"
+                    ( sameOccurrenceObservations (arrowSource mapped) five
+                      && sameOccurrenceObservations (arrowTarget mapped) five
+                    )
                 let composed =
                       composePaginationMorphisms
                         identityPaginationMorphism

@@ -25401,15 +25401,243 @@ CONSTRUCTION_PUBLIC_GUARDS["stable construction retains the original pagination"
     CONSTRUCTION_PUBLIC_SOURCE, "observedOther", "atlasPagination value /=", "atlasPagination value =="
 )
 
-PAGINATION_API_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Pagination/Pagination.hs"
-PAGINATION_API_GUARDS = {
-    "pagination assembly retains the supplied occurrence category": """
-{-@ proofGuard :: elements:PageElements scope origin final
-      -> {value:Pagination scope origin final | paginationPageElements value /= elements} @-}
-proofGuard :: PageElements scope origin final -> Pagination scope origin final
-proofGuard = paginationFromPageElements
-""",
+PAGINATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+module PaginationPublicGuard where
+import Pagination
+import PageElements
+import PageElements.Structure (somePageElement, somePageElementArrowSource,
+  somePageElementArrowTarget, normalizeSomePageElementAt)
+import Folio (Folio)
+import Folio.Presentation (folioLengthData)
+import Consolidation.Core (composeFunctions, identityMap)
+import qualified Control.Category as Category
+import Numeric.Natural (Natural)
+
+{-@ observedScoped :: pages:Folio origin final
+      -> (forall scope. value:{Pagination scope origin final |
+           pageElementsFolio (paginationPageElements value) == pages} -> result)
+      -> result @-}
+observedScoped
+  :: Folio origin final
+  -> (forall scope. Pagination scope origin final -> result)
+  -> result
+observedScoped = pagination
+
+{-@ observedWrap :: elements:PageElements scope origin final
+      -> {value:Pagination scope origin final | paginationPageElements value == elements} @-}
+observedWrap :: PageElements scope origin final -> Pagination scope origin final
+observedWrap = paginationFromPageElements
+
+{-@ observedFolio :: value:Pagination scope origin final
+      -> {pages:Folio origin final | pages == pageElementsFolio (paginationPageElements value)} @-}
+observedFolio :: Pagination scope origin final -> Folio origin final
+observedFolio = paginationFolio
+
+{-@ observedCount :: value:Pagination scope origin final
+      -> {count:Natural | count == folioLengthData (pageElementsFolio (paginationPageElements value))} @-}
+observedCount
+  :: Pagination scope origin final
+  -> Natural
+observedCount = paginationCardinality
+
+{-@ observedNormalize :: value:Pagination scope origin final -> x:PageElement scope object
+      -> {result:PageElement scope object |
+           result == normalizePageElement (paginationPageElements value) x
+           && somePageElement result == normalizeSomePageElementAt
+                (pageElementDomainFinalPage (pageElementDomain (paginationPageElements value)))
+                (pageElementDomainTraceLimit (pageElementDomain (paginationPageElements value))) (somePageElement x)} @-}
+observedNormalize
+  :: Pagination scope origin final
+  -> PageElement scope object
+  -> PageElement scope object
+observedNormalize = normalizePaginationElement
+
+{-@ observedNormalizeArrow :: value:Pagination scope origin final -> edge:PageElementArrow scope source target
+      -> {result:PageElementArrow scope source target |
+           arrowSource result == normalizePaginationElement value (arrowSource edge)
+           && arrowTarget result == normalizePaginationElement value (arrowTarget edge)} @-}
+observedNormalizeArrow
+  :: Pagination scope origin final
+  -> PageElementArrow scope source target
+  -> PageElementArrow scope source target
+observedNormalizeArrow = normalizePaginationArrow
+
+{-@ observedCoherence :: value:Pagination scope origin final
+      -> {result:PaginationMorphism scope scope |
+           mapPaginationObject result == normalizeSomePageElementAt
+             (pageElementDomainFinalPage (pageElementDomain (paginationPageElements value)))
+             (pageElementDomainTraceLimit (pageElementDomain (paginationPageElements value)))} @-}
+observedCoherence :: Pagination scope origin final -> PaginationMorphism scope scope
+observedCoherence = paginationCoherence
+
+{-@ observedIdempotent :: value:Pagination scope origin final -> x:PageElement scope object
+      -> {normalizePaginationElement value (normalizePaginationElement value x)
+           == normalizePaginationElement value x} @-}
+observedIdempotent :: Pagination scope origin final -> PageElement scope object -> ()
+observedIdempotent = paginationCoherenceIdempotent
+
+{-@ observedBuild :: mapObject:(SomePageElement sourceScope
+           -> SomePageElement targetScope)
+      -> (sourceValue:SomePageElement sourceScope
+           -> targetValue:{SomePageElement sourceScope |
+                somePageElementPrecedes sourceValue targetValue
+                && somePageElementTransported sourceValue targetValue}
+           -> { proof:() |
+                somePageElementPrecedes
+                  (mapObject sourceValue)
+                  (mapObject targetValue)
+                && somePageElementTransported
+                  (mapObject sourceValue)
+                  (mapObject targetValue) })
+      -> {result:PaginationMorphism sourceScope targetScope | mapPaginationObject result == mapObject} @-}
+observedBuild
+  :: (SomePageElement sourceScope -> SomePageElement targetScope)
+  -> (SomePageElement sourceScope -> SomePageElement sourceScope -> ())
+  -> PaginationMorphism sourceScope targetScope
+observedBuild = paginationMorphism
+
+{-@ observedElement :: f:PaginationMorphism sourceScope targetScope
+      -> x:PageElement sourceScope object
+      -> {result:SomePageElement targetScope | result == mapPaginationObject f (somePageElement x)} @-}
+observedElement
+  :: PaginationMorphism sourceScope targetScope
+  -> PageElement sourceScope object
+  -> SomePageElement targetScope
+observedElement = mapPaginationElement
+
+{-@ observedArrow :: f:PaginationMorphism sourceScope targetScope
+      -> edge:PageElementArrow sourceScope source target
+      -> {result:SomePageElementArrow targetScope |
+           somePageElementArrowSource result == mapPaginationObject f (somePageElement (arrowSource edge))
+           && somePageElementArrowTarget result == mapPaginationObject f (somePageElement (arrowTarget edge))} @-}
+observedArrow
+  :: PaginationMorphism sourceScope targetScope
+  -> PageElementArrow sourceScope source target
+  -> SomePageElementArrow targetScope
+observedArrow = mapPaginationArrow
+
+{-@ observedIdentity :: {result:PaginationMorphism scope scope |
+      mapPaginationObject result == identityMap} @-}
+observedIdentity :: PaginationMorphism scope scope
+observedIdentity = identityPaginationMorphism
+
+{-@ observedCategoryIdentity :: {result:PaginationMorphism scope scope |
+      mapPaginationObject result == identityMap} @-}
+observedCategoryIdentity :: PaginationMorphism scope scope
+observedCategoryIdentity = Category.id
+
+{-@ observedCompose :: second:PaginationMorphism middleScope targetScope
+      -> first:PaginationMorphism sourceScope middleScope
+      -> {result:PaginationMorphism sourceScope targetScope |
+           mapPaginationObject result == composeFunctions (mapPaginationObject second) (mapPaginationObject first)} @-}
+observedCompose
+  :: PaginationMorphism middleScope targetScope
+  -> PaginationMorphism sourceScope middleScope
+  -> PaginationMorphism sourceScope targetScope
+observedCompose = composePaginationMorphisms
+
+{-@ observedCategoryCompose :: second:PaginationMorphism middleScope targetScope
+      -> first:PaginationMorphism sourceScope middleScope
+      -> {result:PaginationMorphism sourceScope targetScope |
+           mapPaginationObject result == composeFunctions (mapPaginationObject second) (mapPaginationObject first)} @-}
+observedCategoryCompose
+  :: PaginationMorphism middleScope targetScope
+  -> PaginationMorphism sourceScope middleScope
+  -> PaginationMorphism sourceScope targetScope
+observedCategoryCompose = (Category..)
+
+{-@ observedCoherentObject :: value:Pagination scope origin final -> x:PageElement scope object
+      -> {cell:SomePageElement scope | cell == somePageElement (normalizePaginationElement value x)} @-}
+observedCoherentObject :: Pagination scope origin final -> PageElement scope object -> SomePageElement scope
+observedCoherentObject value x =
+  normalizePaginationElement value x `seq` mapPaginationElement (paginationCoherence value) x
+
+{-@ observedSequential :: second:PaginationMorphism b c -> first:PaginationMorphism a b
+      -> x:SomePageElement a
+      -> {result:SomePageElement c | result == mapPaginationObject second (mapPaginationObject first x)} @-}
+observedSequential :: PaginationMorphism b c -> PaginationMorphism a b -> SomePageElement a -> SomePageElement c
+observedSequential second first x =
+  composeFunctions (mapPaginationObject second) (mapPaginationObject first) x `seq`
+    mapPaginationObject (second Category.. first) x
+
+{-@ observedCoherentArrow :: value:Pagination s o f -> edge:PageElementArrow s x y
+      -> {result:SomePageElementArrow s |
+           somePageElementArrowSource result == somePageElement (arrowSource (normalizePaginationArrow value edge))
+           && somePageElementArrowTarget result == somePageElement (arrowTarget (normalizePaginationArrow value edge))} @-}
+observedCoherentArrow :: Pagination s o f -> PageElementArrow s x y -> SomePageElementArrow s
+observedCoherentArrow value edge =
+  normalizePaginationArrow value edge `seq`
+  normalizePaginationElement value (arrowSource edge) `seq`
+  normalizePaginationElement value (arrowTarget edge) `seq`
+    mapPaginationArrow (paginationCoherence value) edge
+
+{-@ observedRoundTrip :: pages:Folio o f -> {result:Folio o f | result == pages} @-}
+observedRoundTrip :: Folio o f -> Folio o f
+observedRoundTrip pages = pagination pages paginationFolio
+
+{-@ observedUnpack :: morphism:PaginationMorphism s t -> edge:PageElementArrow s x y
+      -> {pair:(SomePageElement t, SomePageElement t) |
+           fst pair == mapPaginationObject morphism (somePageElement (arrowSource edge))
+           && snd pair == mapPaginationObject morphism (somePageElement (arrowTarget edge))} @-}
+observedUnpack :: PaginationMorphism s t -> PageElementArrow s x y -> (SomePageElement t, SomePageElement t)
+observedUnpack morphism edge =
+  withPageElementArrow (mapPaginationArrow morphism edge) $ \mapped ->
+    (somePageElement (arrowSource mapped), somePageElement (arrowTarget mapped))
+
+{-@ observedTwice :: value:Pagination s o f -> x:PageElement s a
+      -> {result:SomePageElement s | result == somePageElement (normalizePaginationElement value x)} @-}
+observedTwice :: Pagination s o f -> PageElement s a -> SomePageElement s
+observedTwice value x =
+  paginationCoherenceIdempotent value x `seq`
+    observedCoherentObject value (normalizePaginationElement value x)
+"""
+
+PAGINATION_PUBLIC_GUARDS = {
+    f"pagination {label}": public_observation_guard(
+        PAGINATION_PUBLIC_SOURCE, "observed" + observation, old, new)
+    for label, observation, old, new in (
+        ("scope retains the allocated folio", "Scoped", "== pages", "/= pages"),
+        ("assembly retains the supplied occurrence category", "Wrap", "== elements", "/= elements"),
+        ("folio projection", "Folio", "pages ==", "pages /="),
+        ("stored page count", "Count", "count ==", "count /="),
+        ("allocation round trip", "RoundTrip", "result ==", "result /="),
+        ("normalized typed cell", "Normalize", "result == normalizePageElement", "result /= normalizePageElement"),
+        ("normalized raw cell", "Normalize", "somePageElement result ==", "somePageElement result /="),
+        ("normalization source", "NormalizeArrow", "arrowSource result ==", "arrowSource result /="),
+        ("normalization target", "NormalizeArrow", "arrowTarget result ==", "arrowTarget result /="),
+        ("coherence action", "Coherence", "mapPaginationObject result ==", "mapPaginationObject result /="),
+        ("coherence needs the actual last page", "Coherence",
+         "(pageElementDomainFinalPage (pageElementDomain (paginationPageElements value)))", "0"),
+        ("coherence needs the actual trace limit", "Coherence",
+         "(pageElementDomainTraceLimit (pageElementDomain (paginationPageElements value)))", "0"),
+        ("idempotence", "Idempotent", "== normalizePaginationElement", "/= normalizePaginationElement"),
+        ("constructor retains the callback", "Build", "== mapObject", "/= mapObject"),
+        ("constructor requires precedence", "Build",
+         "somePageElementPrecedes\n                  (mapObject sourceValue)\n                  (mapObject targetValue)", "True"),
+        ("constructor requires transport", "Build",
+         "somePageElementTransported\n                  (mapObject sourceValue)\n                  (mapObject targetValue)", "True"),
+        ("element applies the stored callback", "Element", "result ==", "result /="),
+        ("arrow source", "Arrow", "somePageElementArrowSource result ==", "somePageElementArrowSource result /="),
+        ("arrow target", "Arrow", "somePageElementArrowTarget result ==", "somePageElementArrowTarget result /="),
+        ("arrow cannot swap endpoints", "Arrow", "(arrowSource edge)", "(arrowTarget edge)"),
+        ("identity action", "Identity", "== identityMap", "/= identityMap"),
+        ("category identity action", "CategoryIdentity", "== identityMap", "/= identityMap"),
+        ("composition action", "Compose", "== composeFunctions", "/= composeFunctions"),
+        ("category composition action", "CategoryCompose", "== composeFunctions", "/= composeFunctions"),
+        ("category pointwise composition", "Sequential", "result ==", "result /="),
+        ("coherence agrees with normalization", "CoherentObject", "cell ==", "cell /="),
+        ("coherence source", "CoherentArrow", "somePageElementArrowSource result ==", "somePageElementArrowSource result /="),
+        ("coherence target", "CoherentArrow", "somePageElementArrowTarget result ==", "somePageElementArrowTarget result /="),
+        ("unpacked source", "Unpack", "fst pair ==", "fst pair /="),
+        ("unpacked target", "Unpack", "snd pair ==", "snd pair /="),
+        ("applying coherence twice", "Twice", "result ==", "result /="),
+    )
 }
+
 
 PAGE_INDEX_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/PageElements/Internal.hs"
 PAGE_INDEX_GUARDS = {
@@ -31328,6 +31556,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGE_TRACE_PUBLIC_SOURCE, PAGE_TRACE_GUARDS)
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
+        check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -31365,7 +31594,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (MERGE_SOURCE, MERGE_GUARDS),
                                     (EXTENT_SOURCE, EXTENT_GUARDS),
                                     (TERRITORY_SOURCE, TERRITORY_GUARDS),
-                                    (PAGINATION_API_SOURCE, PAGINATION_API_GUARDS),
                                     (PAGE_INDEX_SOURCE, PAGE_INDEX_GUARDS),
                                     (ATLAS_SOURCE, ATLAS_GUARDS),
                                     (ATLAS_PRESENTATION_SOURCE, ATLAS_PRESENTATION_GUARDS),
@@ -31729,7 +31957,19 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard :: RankedDominionAtlas first value -> RankedDominionAtlas second value\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            (PAGINATION_API_SOURCE, "generative pagination cannot escape its owner scope",
+            (PAGINATION_PUBLIC_SOURCE, "pagination maps keep their source scope",
+             "proofGuard :: PaginationMorphism a b -> PaginationMorphism c b\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
+            (PAGINATION_PUBLIC_SOURCE, "pagination maps keep their target scope",
+             "proofGuard :: PaginationMorphism a b -> PaginationMorphism a c\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
+            (PAGINATION_PUBLIC_SOURCE, "pagination callback cannot be replaced without its law",
+             "proofGuard :: PaginationMorphism a b -> (SomePageElement a -> SomePageElement b) -> PaginationMorphism a b\n"
+             "proofGuard f g = f {mapPaginationObject = g}\n",
+             ("Not in scope: record field", "mapPaginationObject")),
+            (PAGINATION_PUBLIC_SOURCE, "generative pagination cannot escape its owner scope",
              "proofGuard :: Folio o f -> Pagination s o f\n"
              "proofGuard pages = pagination pages (\\value -> value)\n",
              ("Couldn't match type", "pagination")),
@@ -31741,7 +31981,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard :: PageElements (ConstructedPageElementsScope first o f) o f -> PageElements (ConstructedPageElementsScope second o f) o f\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            (PAGINATION_API_SOURCE, "pagination assembly cannot change the occurrence owner",
+            (PAGINATION_PUBLIC_SOURCE, "pagination assembly cannot change the occurrence owner",
              "proofGuard :: PageElements source o f -> Pagination target o f\n"
              "proofGuard = paginationFromPageElements\n",
              ("Couldn't match type", "paginationFromPageElements")),

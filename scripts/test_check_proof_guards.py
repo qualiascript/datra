@@ -534,6 +534,42 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_pagination_requires_both_arrow_laws_through_the_public_api(self):
+        source = guards.PAGINATION_PUBLIC_SOURCE
+        cases = guards.PAGINATION_PUBLIC_GUARDS
+        self.assertIn("import Pagination\n", source)
+        self.assertNotIn(".Internal", source)
+        for label, removed, retained in (
+            ("precedence", "somePageElementPrecedes", "somePageElementTransported"),
+            ("transport", "somePageElementTransported", "somePageElementPrecedes"),
+        ):
+            case = cases["pagination constructor requires " + label]
+            self.assertIn("proofGuard = paginationMorphism", case)
+            self.assertIn(removed + " sourceValue targetValue", case)
+            self.assertIn(retained + " sourceValue targetValue", case)
+            result = case.split("proof:() |")[1]
+            self.assertNotIn(removed, result)
+            self.assertIn(retained, result)
+            self.assertIn("mapPaginationObject result == mapObject", result)
+
+    def test_pagination_checks_categorical_order_and_separate_endpoints(self):
+        cases = guards.PAGINATION_PUBLIC_GUARDS
+        self.assertIn("proofGuard = Category.id", cases["pagination category identity action"])
+        self.assertIn("proofGuard = (Category..)", cases["pagination category composition action"])
+        sequential = cases["pagination category pointwise composition"]
+        self.assertIn("result /= mapPaginationObject second (mapPaginationObject first x)", sequential)
+        self.assertIn("mapPaginationObject (second Category.. first) x", sequential)
+        for label, changed, fixed in (("source", "Source", "Target"), ("target", "Target", "Source")):
+            case = cases["pagination coherence " + label]
+            self.assertIn("somePageElementArrow" + changed + " result /=", case)
+            self.assertIn("somePageElementArrow" + fixed + " result ==", case)
+            self.assertIn("normalizePaginationArrow value edge", case)
+            self.assertIn("withPageElementArrow (mapPaginationArrow morphism edge)",
+                          cases["pagination unpacked " + label])
+        twice = cases["pagination applying coherence twice"]
+        self.assertIn("observedCoherentObject value (normalizePaginationElement value x)", twice)
+        self.assertIn("result /= somePageElement (normalizePaginationElement value x)", twice)
+
     def test_atlas_map_checks_the_full_inclusion_and_projections(self):
         cases = guards.ATLAS_MAP_PUBLIC_GUARDS
         source = guards.ATLAS_MAP_PUBLIC_SOURCE

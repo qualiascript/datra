@@ -13706,6 +13706,118 @@
       "haskell_declaration": "mapAtlasMapHomData",
       "lean_namespace": "Datra.Executable.AtlasMap.Hom",
       "lean_declaration": "acceptedImage_included"
+    },
+    {
+      "id": "PAGINATION-RAW-CALLBACK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "mapPaginationObject",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "callback"
+    },
+    {
+      "id": "PAGINATION-RAW-CONSTRUCTOR",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "paginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "paginationMorphism"
+    },
+    {
+      "id": "PAGINATION-RAW-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "normalizationPaginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "normalization"
+    },
+    {
+      "id": "PAGINATION-RAW-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "mapPaginationElement",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "map_element"
+    },
+    {
+      "id": "PAGINATION-RAW-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "mapPaginationArrow",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "map_arrow"
+    },
+    {
+      "id": "PAGINATION-RAW-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "identityPaginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "PAGINATION-RAW-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "composePaginationMorphisms",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "composition"
+    },
+    {
+      "id": "PAGINATION-CATEGORY-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "identityPaginationMorphism",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "identity_arrow"
+    },
+    {
+      "id": "PAGINATION-CATEGORY-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs",
+      "haskell_declaration": "composePaginationMorphisms",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "composition_arrow"
+    },
+    {
+      "id": "PAGINATION-FOLIO",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationFolio",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "domain_folio"
+    },
+    {
+      "id": "PAGINATION-CARDINALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationCardinality",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "cardinality"
+    },
+    {
+      "id": "PAGINATION-NORMALIZE-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "normalizePaginationElement",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "normalize_element"
+    },
+    {
+      "id": "PAGINATION-NORMALIZE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "normalizePaginationArrow",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "normalize_arrow"
+    },
+    {
+      "id": "PAGINATION-COHERENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationCoherence",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "coherence"
+    },
+    {
+      "id": "PAGINATION-COHERENCE-IDEMPOTENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
+      "haskell_declaration": "paginationCoherenceIdempotent",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "coherence_idempotent"
+    },
+    {
+      "id": "PAGINATION-WITH-SCOPE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Pagination.hs",
+      "haskell_declaration": "pagination",
+      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_declaration": "withScope"
     }
   ],
   "modules": [
@@ -14746,8 +14858,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Internal.hs",
       "module": "Pagination.Internal",
       "types": [
-        "Pagination",
-        "PaginationMorphism"
+        "Pagination"
       ],
       "reflected": [
         "paginationFromPageElements",
@@ -14757,11 +14868,15 @@
       ],
       "refinements": [
         "paginationFromPageElements",
+        "paginationFolio",
         "paginationCardinality",
-        "paginationMorphism"
+        "normalizePaginationElement",
+        "normalizePaginationArrow",
+        "paginationCoherence",
+        "paginationCoherenceIdempotent"
       ],
       "lean_target": "Datra.Executable.Pagination",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -14779,22 +14894,28 @@
         "PaginationMorphism"
       ],
       "reflected": [
-        "mapPaginationElementData",
-        "identityPaginationObject",
-        "composePaginationObjectMaps"
+        "mapPaginationObject",
+        "mapPaginationElement"
       ],
       "refinements": [
         "paginationMorphism",
-        "normalizationPaginationPreservesArrow",
+        "normalizationPaginationMorphism",
+        "mapPaginationElement",
+        "mapPaginationArrow",
         "identityPaginationPreservesArrow",
-        "composePaginationPreservesArrow"
+        "identityPaginationMorphism",
+        "composePaginationPreservesArrow",
+        "composePaginationMorphisms"
       ],
       "lean_target": "Datra.Executable.Pagination",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "refined_instances": [
+        "Category (Type) (PaginationMorphism)"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
@@ -17685,7 +17806,7 @@
         "pagination"
       ],
       "lean_target": "Datra.Executable.Pagination",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],

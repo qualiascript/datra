@@ -9,6 +9,7 @@ import Executable.Folio.Lookup
 import Executable.Folio.TraceLookup
 import Executable.PageElements.Structure
 import Executable.PageElements.Public
+import Executable.Pagination.Public
 import Executable.Atlas.Materialization
 import Executable.Atlas.MaterializationIndex
 import Executable.Atlas.PublicMorphism
