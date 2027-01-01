@@ -41,16 +41,18 @@ and run `python3 scripts/audit_alignment.py --remaining` again.
 
 All three `Pagination` modules, the six projections of
 `Atlas.Morphism.Evaluation.Internal` and all 45 `AtlasTransposals` modules
-are aligned. Check the three Charter modules next. They share the
-`chartMap` and `charterFunctorHom` implementation and a public adjunction
-client. Start at `Charter.Map.Witness`, then check `Charter.Adjunction`
-and `Charter.Internal` through `Charter`. Keep the supplied inverse on
-off-image successes. Verify both Hom inverses and both naturalities on
-the same record.
+are aligned. The focused `Charter.Map.Witness` proof and client pass.
+Check `Charter.Adjunction` next, followed by `Charter.Internal` and the
+public `Charter` facade. Close all three workers together after checking
+`chartMap`, `charterFunctorHom`, both Hom inverses and both naturalities
+through the combined public client. Keep the supplied inverse on
+off-image successes and project all four laws from the same record.
 
 All 117 modules needed by `Charter.Map.Witness` also occur in the
 167-module public `Charter` build. The intervening roots
 `Charter.Adjunction` and `Charter.Internal` need 160 and 166 modules.
+With the 117 witness checks cached, the three larger closures need
+43, 49 and 50 additional checks respectively. These counts overlap.
 Each Dominion constructor shares 84 dependencies with the witness.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
@@ -1536,9 +1538,11 @@ memory-constrained export. Resource settings alone do not force a check.
 | `DomanialInclusion.LiquidInternal` | 33 / 117 | 3,809 s | 0 |
 | `DomanialInclusion.Internal` | 35 / 119 | 4,028 s | 0 |
 | `DomanialInclusion` | 43 / 127 | 5,343 s | 0 |
-| `Charter.Map.Witness` | 13 / 117 | 965 s | 0 |
-| `Charter` | 63 / 167 | 6,761 s | 0 |
-| `DomanialInclusion` + `Charter` | 104 / 208 | 11,825 s | 0 |
+| `Charter.Map.Witness` | 0 / 117 | — | 0 |
+| `Charter.Adjunction` | 43 / 160 | 4,807 s | 0 |
+| `Charter.Internal` | 49 / 166 | 5,614 s | 0 |
+| `Charter` | 50 / 167 | 5,795 s | 0 |
+| `DomanialInclusion` + `Charter` | 91 / 208 | 10,859 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 40 / 99 | 1,996 s | 0 |
 | `AtlasMerge` | 28 / 87 | 1,324 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
@@ -4064,7 +4068,11 @@ the witness construction. The full modules pass 33 constraints in
 in `Charter.Map.Witness`. The root reuses all 117 interfaces on an
 unchanged run. Its public client accepts the baseline and rejects 11
 incorrect claims about the owners, construction, supplied inverse and
-functor arrow in two calls.
+functor arrow in two calls. The baseline took 240.7 seconds and the batch
+209.1 seconds. The 450.1 seconds elapsed included 192.3 seconds of cooling.
+An unchanged replay together with the public Atlas facade, owned element
+and data transversal clients reused all four baselines and four rejection
+batches. It checked 83 cases in 0.3 seconds with no compiler calls.
 
 The unit construction passes 161 constraints in `Charter.Unit.Action`, 73 in
 [`Charter.Unit.Ordered`](../src/DatraCore/Atlases/Derived/Cartography/Charter/Unit/Ordered.hs),
@@ -4406,9 +4414,15 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
 # Check both public clients against the current sources before verifying proofs.
 make typecheck-proof-guards \
   GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=21
-# Check the shared witness dependencies before the public adjunction.
+# Re-plan after each batch. Skip a focused build when the plan has no misses.
 make -C datra-haskell verify-liquid-plan MODULES=Charter.Map.Witness
 make -C datra-haskell verify-liquid-focused MODULES=Charter.Map.Witness MAX_CHECKS=4
+# Four public baselines and 83 rejections with current witness and DataTransversal interfaces.
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
+  GUARD_CLIENTS='AtlasFacadePublicGuard AtlasOwnedElementPublicGuard DataTransversalPublicGuard CharterMapWitnessPublicGuard' \
+  GUARD_BATCH_SIZE=37 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=Charter.Adjunction
+make -C datra-haskell verify-liquid-focused MODULES=Charter.Adjunction MAX_CHECKS=4
 make -C datra-haskell verify-liquid-plan MODULES=Charter
 make -C datra-haskell verify-liquid-focused MODULES=Charter MAX_CHECKS=4
 # Six baselines and 48 rejection cases for the chart and indexed constructors.
@@ -4417,7 +4431,7 @@ make -C datra-haskell verify-liquid-plan \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(indexed (native|ordered) construction |charted (ordered|image) coverage |[Cc]harter (coverage |lift inverse ))' \
   GUARD_BATCH_SIZE=20 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# Run once the public facade is current. Two baselines and 53 rejections take five calls.
+# Once the facade is current, the two clients need five cold calls or three with the witness pair cached.
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=21 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
@@ -4677,9 +4691,9 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [Charter.Map.Witness](../src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs) | C | Medium | The full proof and focused client pass for `chartMap`, `chartMapAt` and `charterFunctorHom`. Check `charterFunctorHom` again through the public adjunction alongside the hom maps and all four laws. |
-| [Charter.Adjunction](../src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs) | C | Medium | Complete current-source validation of both hom inverses and both naturalities through the public CartographyAdjunction bundle. |
+| [Charter.Adjunction](../src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs) | C | Medium | Complete current-source validation of both hom inverses and both naturalities through the public `CartographyAdjunction` bundle. |
 | [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | Medium | Check the re-exported constructors and adjunction laws through the public `Charter` facade and its combined client. |
+| [Charter.Map.Witness](../src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs) | C | Medium | The full proof covers `chartMapAt`. The focused client checks `chartMap` and `charterFunctorHom`. Check `charterFunctorHom` again through the public adjunction alongside the hom maps and all four laws. |
 | [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | Medium | Transfer the checked ranked coalition/component inverse and retained target into its stable assembly contract. |
 | [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | Medium | Thread the retained target, coalition insertion and component inverse evidence through the completed stable constructor. |
 | [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C | Medium | Require equal selected witnesses at each reindexed tag and matching owners for paired arrows. Check the public structural maps, their inverse pairs and the complete paths against the Lean coherence laws. |
