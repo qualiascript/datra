@@ -206,6 +206,30 @@ theorem represents (choose : Callback family) (f : A.toSemantics ⟶
   rw [eq]
   exact m.value.isAtlasMap
 
+open StableConfederalData
+
+universe v
+variable {V : Atlas → Type v} (r : Singleton.Restriction (represented ⟨I, family⟩) V)
+
+/-- The two identity lookup laws of the public Kan eliminator identify
+exactly the two images that the raw decoder must distinguish. -/
+theorem kan_collision {R : Sort*} (read : Raw V X → R)
+    (law : Raw.Balanced r.action read) (f : Atlas.Morphism X A) :
+    read (r.observe (component family i u ⟨.primitive ⟨f⟩⟩)) =
+      read (r.observe (component family i u ⟨.composite .identity (.primitive ⟨f⟩)⟩)) := by
+  let path : Atlas.Hom X (family.component i).owner := .composite (.primitive u) (.primitive f)
+  have move := r.lookup path .identity (native (family := family) i path).value
+  exact (law move.1).trans (law move.2).symm
+
+-- ALIGN: ATLAS-MAP-FEDERATION-KAN-DECODER.
+theorem no_kan_decoder (read : Raw V A → Option (Yoneda Input A A))
+    (law : Raw.Balanced r.action read) :
+    ¬ ∀ p : Yoneda Input A A, read (r.observe (component family i u p)) = some p := by
+  intro recover
+  have eq := kan_collision family i u r read law .identity
+  rw [recover, recover] at eq
+  cases eq
+
 end Native
 
 end

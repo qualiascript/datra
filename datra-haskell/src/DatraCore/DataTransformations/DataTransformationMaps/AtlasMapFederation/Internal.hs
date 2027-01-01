@@ -43,6 +43,7 @@ data AtlasMapFederation federationScope index = AtlasMapFederation
 -- ALIGN: ATLAS-MAP-FEDERATION-RAW-INTERPRET.
 -- ALIGN: ATLAS-MAP-FEDERATION-SINGLE-CELL.
 -- ALIGN: ATLAS-MAP-FEDERATION-RAW-OBSTRUCTION.
+-- ALIGN: ATLAS-MAP-FEDERATION-KAN-DECODER.
 atlasMapFederation
   :: AtlasFederation federationScope index
   -> (forall atlas.

@@ -539,7 +539,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,310 registered correspondences and zero
+The inventory check passes with 2,311 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -552,8 +552,8 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 2,271 distinct qualified Lean names in the
-manifest and checks the axioms of 1,920 declarations. Its selection covers
+The native audit resolves all 2,272 distinct qualified Lean names in the
+manifest and checks the axioms of 1,921 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -561,7 +561,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,766 use only
+Of these declarations, 154 require no axioms. The other 1,767 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -569,8 +569,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,920 roots and 657 other name checks. The
-shared run with nine individual federation checks takes 7.6 seconds.
+Both modes select the same 1,921 roots and 657 other name checks. The
+shared run with ten individual federation checks takes 7.8 seconds.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -2138,10 +2138,16 @@ have to return an Atlas map for the uncovered source. More generally,
 that quantifier. `Native.map_of_raw_callback` proves the implication to
 the paper's property in this case.
 
-The example uses classical partial inverses in Lean. It leaves open
-whether a public Haskell client can implement the same decoder through
-the Kan eliminator. Keep this distinction explicit in the
-[implementation plan](#atlas-map-federation).
+The raw decoder uses a classical partial inverse. `Native.kan_collision`
+specializes the two `forgottenLookup` laws to a stable identity. One
+input is a primitive and the other retains a leading identity. For each
+fixed singleton reader, every matching balanced Kan observer gives their
+images the same result. By `Native.no_kan_decoder`, a decoder using that
+observation cannot recover both Yoneda inputs exactly. The Core fixture
+`checkForgottenTag` compares paths of sizes 3 and 5 and reads the correct
+tag on both paths at each occurrence. This rules out the example's
+decoder through that eliminator. The
+[general callback question](#atlas-map-federation) remains open.
 
 ### Day lookup and monadic sequencing
 
@@ -5269,7 +5275,7 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C | Large | Check the stored action and callback. Supply the owners in `Native.covers_iff_owners` and test which decoders the public Kan eliminator permits in the one-cell example. |
+| [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C | Large | Check the stored action and callback. Supply the owners in `Native.covers_iff_owners` and establish which navigation decoders respect equal Kan observations. |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Require `CommutativeStableConfederalDataMonad` to check the endofunctor and monad laws, naturality of unit and join, Fubini coherence and compatibility of Fubini with both unit and join. Tie each equation to the stored operations. |
 | [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public wrapper and composition against `eval_compose`. Check both identities and associativity with the selected monad, actual intermediate action and retained target. |
 | [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Large | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
@@ -5336,15 +5342,15 @@ lookup counts 0, 1 and 2, preserve both federation tags, and read 41,
    `Native.covers_iff_owners` at the remaining mono sources. Do not infer
    representative coverage from value surjectivity. An unproved owner
    hypothesis keeps this part open.
-4. Test the [one-cell counterexample](#singleton-reports-the-day-unit-and-forgotten-federations)
-   at the public Haskell boundary. Determine which decoders a client can
-   supply through `withForgottenStableConfederalDataValue`. Compare the
-   results on equivalent Kan presentations. An inverse that only recovers
-   stored syntax can fail `Navigation.Presentation.decode`. Preserve the
-   current callback during this check. If it really admits the separating
-   example, document the stronger sufficient condition. Requiring
-   observation-compatible decoders would change which navigations the
-   callback receives and needs a separate API decision.
+4. Use the [one-cell example](#singleton-reports-the-day-unit-and-forgotten-federations)
+   and `Native.no_kan_decoder` as a negative test. The decoder of
+   `Native.send` cannot factor through a fixed lawful
+   `withForgottenStableConfederalDataValue` observation. For a general
+   navigation, check whether its decoder respects equal observations,
+   including the optional result off the image, as required by
+   `Navigation.Presentation.decode`. Separate coverage of semantic mono
+   sources from totality on arbitrary raw syntax. Changing which decoders
+   the callback receives requires an explicit API decision.
 
 **Acceptance.** Exercise an empty family, distinct occurrences and the
 one-cell example. Distinguish symbolic and primitive identities. Check

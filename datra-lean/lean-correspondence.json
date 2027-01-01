@@ -15696,6 +15696,13 @@
       "lean_declaration": "no_callback"
     },
     {
+      "id": "ATLAS-MAP-FEDERATION-KAN-DECODER",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Native",
+      "lean_declaration": "no_kan_decoder"
+    },
+    {
       "id": "HOR-SUM-INTRO",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
       "haskell_declaration": "horizontalSumValue",

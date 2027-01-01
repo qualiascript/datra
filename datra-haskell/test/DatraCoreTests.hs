@@ -9,7 +9,9 @@ module Main (main) where
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
 import qualified Atlas.Ownership as AtlasOwnership
+import Atlas.Materialization (atlasHomSize)
 import Atlas.Morphism (composeAtlasMorphismActions, identityAtlasMorphismAction)
+import Atlas.Presheaf (presheafCompose)
 import qualified Atlas.Morphism.Complete as MorphismComplete
 import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
@@ -3656,10 +3658,18 @@ checkForgottenTag federation tag =
           original = forgottenStableConfederalDataValue Category.id report
           moved = forgottenStableConfederalDataValue Category.id
             (singletonStep (embedAtlasFederation federation) witness identityStableAtlasTransversal report)
-          pulled = mapDataTransformation (forgetAtlasFederationToDataTransformation federation)
-            Category.id original
+          action = forgetAtlasFederationToDataTransformation federation
+          pulled = mapDataTransformation action Category.id original
+          primitive = atlasHomFor AtlasObjectEquality AtlasObjectEquality (identityAtlasMorphism owner)
+          path = composeAtlasHoms primitive primitive
+          reindexed = presheafCompose identityAtlasHom path
+          symbolicValue = forgottenStableConfederalDataValue path report
+          reindexedValue = mapDataTransformation action path original
       assert "the forgotten report keeps its actual tag through singleton and Atlas lookup"
         (all ((== tag) . forgottenTag federation) [original, moved, pulled])
+      assert "a leading symbolic identity changes the path but preserves the observed tag"
+        (atlasHomSize path == 3 && atlasHomSize reindexed == 5
+          && all ((== tag) . forgottenTag federation) [symbolicValue, reindexedValue])
 
 testAtlasFederation :: IO ()
 testAtlasFederation = do
