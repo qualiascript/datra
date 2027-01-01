@@ -60,7 +60,7 @@ data Expedition
 {-@
 expedition
   :: valueAtlasMap:AtlasMap atlas
-  -> hom:DataTransformationHom (YonedaPresheaf atlas) values
+  -> hom:{DataTransformationHom (YonedaPresheaf atlas) values | NavigationPath hom}
   -> preimageFunction:(forall object.
        DataTransformationValue values object
        -> Maybe (Yoneda atlas object))

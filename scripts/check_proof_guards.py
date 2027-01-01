@@ -1890,6 +1890,81 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+NAVIGATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module NavigationPublicGuard where
+import Atlas (AtlasWitness)
+import DataTransformation
+import Navigation
+
+{-@ observedNavigation :: w:AtlasWitness a
+      -> h:{DataTransformationHom (YonedaPresheaf a) v | presheafCompatible h &&
+            (transformationIdentity h || presheafSource h == Just yoneda)}
+      -> back:(forall x. v x -> Maybe (Yoneda a x))
+      -> law:(forall x. u:Yoneda a x -> {back (mapNavigationHom h u) == Just u})
+      -> {n:Navigation a v | navigationAtlas n == w && navigationHom n == h} @-}
+observedNavigation :: AtlasWitness a -> DataTransformationHom (YonedaPresheaf a) v
+  -> (forall x. v x -> Maybe (Yoneda a x)) -> (forall x. Yoneda a x -> ()) -> Navigation a v
+observedNavigation = navigation
+
+{-@ observedNavigationPath :: n:Navigation a v
+      -> {h:DataTransformationHom (YonedaPresheaf a) v | presheafCompatible h &&
+            (transformationIdentity h || presheafSource h == Just yoneda)} @-}
+observedNavigationPath :: Navigation a v -> DataTransformationHom (YonedaPresheaf a) v
+observedNavigationPath = navigationHom
+
+{-@ observedNavigationMap :: n:Navigation a v -> u:Yoneda a x
+      -> {y:v x | y == mapDataTransformationHom (navigationHom n) u} @-}
+observedNavigationMap :: Navigation a v -> Yoneda a x -> v x
+observedNavigationMap = mapNavigation
+
+{-@ observedNavigationDecoder :: w:AtlasWitness a
+      -> h:{DataTransformationHom (YonedaPresheaf a) v | NavigationPath h}
+      -> back:(forall x. v x -> Maybe (Yoneda a x))
+      -> law:(forall x. u:Yoneda a x -> {back (mapNavigationHom h u) == Just u})
+      -> y:v z -> {out:Maybe (Yoneda a z) | out == back y} @-}
+observedNavigationDecoder :: AtlasWitness a -> DataTransformationHom (YonedaPresheaf a) v
+  -> (forall x. v x -> Maybe (Yoneda a x)) -> (forall x. Yoneda a x -> ())
+  -> v z -> Maybe (Yoneda a z)
+observedNavigationDecoder w h back law = navigationPreimage (navigation w h back law)
+
+{-@ observedNavigationRecovery :: n:Navigation a v -> u:Yoneda a x
+      -> {navigationPreimage n (mapNavigation n u) == Just u} @-}
+observedNavigationRecovery :: Navigation a v -> Yoneda a x -> ()
+observedNavigationRecovery = navigationLeftInverse
+
+{-@ observedNavigationInjection :: n:Navigation a v -> u:Yoneda a x
+      -> z:{Yoneda a x | mapNavigation n u == mapNavigation n z} -> {u == z} @-}
+observedNavigationInjection :: Navigation a v -> Yoneda a x -> Yoneda a x -> ()
+observedNavigationInjection n u z =
+  navigationLeftInverse n u `seq` navigationLeftInverse n z
+"""
+
+NAVIGATION_PUBLIC_GUARDS = {
+    "navigation " + description: public_observation_guard(
+        NAVIGATION_PUBLIC_SOURCE, "observedNavigation" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires agreement of intermediate actions", "", "presheafCompatible h &&", ""),
+        ("requires a representable source", "", "(transformationIdentity h || presheafSource h == Just yoneda)", "True"),
+        ("requires recovery at every component", "", "{back (mapNavigationHom h u) == Just u}", "()"),
+        ("retains the representing Atlas", "", "navigationAtlas n == w", "navigationAtlas n /= w"),
+        ("retains the actual hom", "", "navigationHom n == h", "navigationHom n /= h"),
+        ("projects a compatible path", "Path", "presheafCompatible h &&", "not (presheafCompatible h) &&"),
+        ("projects the Yoneda source", "Path", "presheafSource h == Just yoneda", "presheafSource h /= Just yoneda"),
+        ("evaluates the stored hom", "Map", "y == mapDataTransformationHom", "y /= mapDataTransformationHom"),
+        ("uses the supplied decoder on every value", "Decoder", "out == back y", "out /= back y"),
+        ("recovers the original path", "Recovery", "== Just u", "/= Just u"),
+        ("cancels equal images", "Injection", "{u == z}", "{u /= z}"),
+        ("needs equal images to cancel", "Injection", "mapNavigation n u == mapNavigation n z", "True"),
+    ]
+}
+
+
 PRESHEAF_HOM_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -31790,6 +31865,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
         check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
+        check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)

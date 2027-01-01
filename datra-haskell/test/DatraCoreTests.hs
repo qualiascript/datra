@@ -3739,6 +3739,23 @@ testAtlasMap =
                   "Atlas Transversal Map inclusion preserves composition"
                   (pageElementPage mapped == 0)
 
+-- Two copies of the same representable presheaf have the same action.
+-- Only the first copy lies in the image of the navigation.
+data TaggedYoneda a x = TaggedYoneda Bool (Yoneda a x)
+
+taggedNavigation :: AtlasWitness a -> Bool -> Navigation a (TaggedYoneda a)
+taggedNavigation witness acceptOther =
+  navigation witness intoFirst decode (const ())
+  where
+    target = dataTransformation
+      (\f (TaggedYoneda tag x) -> TaggedYoneda tag (mapDataTransformation yoneda f x))
+      (const ()) (\_ _ _ -> ())
+    intoFirst = dataTransformationHom yoneda target (TaggedYoneda True) (\_ _ -> ())
+    decode :: TaggedYoneda owner x -> Maybe (Yoneda owner x)
+    decode (TaggedYoneda tag x)
+      | tag || acceptOther = Just x
+      | otherwise = Nothing
+
 testNavigationAndExpedition :: IO ()
 testNavigationAndExpedition =
   pagination (singletonFolio unitChain) $ \valuePagination ->
@@ -3780,6 +3797,21 @@ testNavigationAndExpedition =
                       (mapAtlasHomElement witness recovered origin) $ \mapped ->
                         assert "navigations are componentwise monomorphisms"
                           (pageElementPage mapped == 0)
+          let strict = taggedNavigation witness False
+              permissive = taggedNavigation witness True
+              other = TaggedYoneda False source
+          case ( mapNavigation strict source
+               , mapNavigationHom (navigationHom permissive) source
+               , navigationPreimage strict other
+               , navigationPreimage permissive other ) of
+            (first@(TaggedYoneda True _), second@(TaggedYoneda True _), Nothing, Just (Yoneda path)) -> do
+              assert "both navigations recover the first copy"
+                (isJust (navigationPreimage strict first)
+                  && isJust (navigationPreimage permissive second))
+              withPageElement (atlasOriginCell valueAtlas) $ \origin ->
+                withPageElement (mapAtlasHomElement (navigationAtlas permissive) path origin) $ \mapped ->
+                  assert "the off-image decoder retains the supplied path" (pageElementPage mapped == 0)
+            _ -> fail "navigation replaced the supplied off-image decoder"
           case expeditionPreimage refinedExpedition
             (mapExpedition refinedExpedition source) of
               Nothing -> fail "expedition left inverse rejected its image"

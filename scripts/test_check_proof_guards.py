@@ -390,6 +390,29 @@ class BatchedGuardTests(unittest.TestCase):
         indexed = cases["covered-element packaging checks evidence before indexed conversion"]
         self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
 
+    def test_navigation_checks_the_source_and_decoder_independently(self):
+        source = guards.NAVIGATION_PUBLIC_SOURCE
+        cases = guards.NAVIGATION_PUBLIC_GUARDS
+        self.assertIn("import Navigation\n", source)
+        self.assertNotIn("import Navigation.", source)
+        self.assertEqual(len(cases), 12)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 12))
+        self.assertFalse(baseline.spans)
+        self.assertEqual(len(batch.spans), 12)
+        for removed, retained, description in [
+            ("presheafCompatible h", "presheafSource h", "agreement of intermediate actions"),
+            ("presheafSource h", "presheafCompatible h", "a representable source"),
+            ("== Just u", "presheafSource h", "recovery at every component"),
+        ]:
+            case = cases["navigation requires " + description]
+            self.assertIn("proofGuard = navigation", case)
+            self.assertNotIn(removed, case)
+            self.assertIn(retained, case)
+        decoder = cases["navigation uses the supplied decoder on every value"]
+        self.assertIn("out /= back y", decoder)
+        self.assertIn("navigationPreimage (navigation w h back law)", decoder)
+        self.assertIn("navigationLeftInverse n u", cases["navigation needs equal images to cancel"])
+
     def test_presheaf_client_requires_both_concrete_middle_actions(self):
         source = guards.PRESHEAF_HOM_PUBLIC_SOURCE
         cases = guards.PRESHEAF_HOM_GUARDS

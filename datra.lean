@@ -24,6 +24,7 @@ import Executable.StableConfederalData
 import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation
+import Executable.Navigation
 import Executable.Atlas.TotalMap
 import Executable.Atlas.MapHom
 import Executable.Atlas.MapProjection

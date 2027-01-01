@@ -27,6 +27,9 @@ import DataTransformation
   , Yoneda
   , YonedaPresheaf
   , mapDataTransformationHom
+#ifdef DATRA_LIQUID
+  , yoneda
+#endif
   )
 
 -- | The componentwise partial inverse of a navigation.
@@ -42,6 +45,7 @@ data NavigationPreimage
     -> Maybe (Yoneda atlas object))
 
 {-@ reflect applyNavigationPreimage @-}
+-- ALIGN: NAVIGATION-PREIMAGE-ELIM.
 applyNavigationPreimage
   :: NavigationPreimage atlas values
   -> DataTransformationValue values object
@@ -52,24 +56,26 @@ applyNavigationPreimage (NavigationPreimage preimage) = preimage
 -- named specialization exposes the indexed @DataTransformationValue@ family
 -- reduction to LiquidHaskell's logic.
 {-@ reflect mapNavigationHom @-}
+-- ALIGN: NAVIGATION-HOM-MAP.
 mapNavigationHom
   :: DataTransformationHom (YonedaPresheaf atlas) values
   -> Yoneda atlas object
   -> DataTransformationValue values object
 mapNavigationHom = mapDataTransformationHom
 
--- | A navigation represented at a named Atlas object.
---
--- This is the direct executable counterpart of Lean's @Navigation D@: the
--- Atlas witness is @A@, the natural transformation is @Yo(A) ⟶ D@, and
--- the componentwise left inverse witnesses that transformation as monic.
--- Monomorphisms in a presheaf category are exactly the pointwise injections.
+-- Identity is polymorphic. A concrete path starts at the representable
+-- action and composes only across matching intermediate actions.
+{-@ predicate NavigationPath H = presheafCompatible H
+      && (transformationIdentity H || presheafSource H == Just yoneda) @-}
+
+-- | A navigation retains the Atlas, the path from its representable
+-- presheaf and the exact component decoder, including off-image results.
 type role Navigation nominal nominal
 {-@
 data Navigation atlas values = Navigation
   { storedNavigationAtlas :: AtlasWitness atlas
-  , storedNavigationHom :: DataTransformationHom
-      (YonedaPresheaf atlas) values
+  , storedNavigationHom :: {h:DataTransformationHom
+      (YonedaPresheaf atlas) values | NavigationPath h}
   , storedNavigationPreimage :: NavigationPreimage atlas values
   , storedNavigationLeftInverse :: forall object.
       source:Yoneda atlas object
@@ -89,11 +95,14 @@ data Navigation
 
 -- | Construct a navigation from a natural transformation and a pointwise
 -- partial left inverse. LiquidHaskell checks the left-inverse equation at
--- every Atlas component, which supplies Lean's @Mono hom@ field.
+-- every Atlas component of the stored path.
+{-@ reflect navigation @-}
+-- ALIGN: NAVIGATION-CONSTRUCTOR.
+-- ALIGN: NAVIGATION-INTERPRET.
 {-@
 navigation
   :: atlasWitness:AtlasWitness atlas
-  -> hom:DataTransformationHom (YonedaPresheaf atlas) values
+  -> hom:{DataTransformationHom (YonedaPresheaf atlas) values | NavigationPath hom}
   -> preimageFunction:(forall object.
        DataTransformationValue values object
        -> Maybe (Yoneda atlas object))
@@ -102,7 +111,8 @@ navigation
        -> { proof:() |
             preimageFunction (mapNavigationHom hom source)
             == Just source })
-  -> Navigation atlas values
+  -> {result:Navigation atlas values | navigationAtlas result == atlasWitness
+        && navigationHom result == hom}
 @-}
 navigation
   :: AtlasWitness atlas
@@ -119,10 +129,17 @@ navigation atlasWitness hom preimageFunction =
     (NavigationPreimage preimageFunction)
 
 -- | Recover the representing Atlas object.
+{-@ reflect navigationAtlas @-}
+-- ALIGN: NAVIGATION-RETAINED.
+-- ALIGN: NAVIGATION-INTERPRET-OWNER.
 navigationAtlas :: Navigation atlas values -> AtlasWitness atlas
 navigationAtlas (Navigation atlasWitness _ _ _) = atlasWitness
 
 -- | Forget the monomorphism certificate and recover @Yo(A) ⟶ D@.
+{-@ reflect navigationHom @-}
+{-@ navigationHom :: Navigation atlas values
+      -> {h:DataTransformationHom (YonedaPresheaf atlas) values | NavigationPath h} @-}
+-- ALIGN: NAVIGATION-HOM-SOURCE.
 navigationHom
   :: Navigation atlas values
   -> DataTransformationHom (YonedaPresheaf atlas) values
@@ -130,14 +147,17 @@ navigationHom (Navigation _ hom _ _) = hom
 
 -- | Evaluate the navigation at one Atlas component.
 {-@ reflect mapNavigation @-}
+-- ALIGN: NAVIGATION-MAP.
+-- ALIGN: NAVIGATION-INTERPRET-COMPONENT.
 mapNavigation
   :: Navigation atlas values
   -> Yoneda atlas object
   -> DataTransformationValue values object
-mapNavigation (Navigation _ hom _ _) = mapNavigationHom hom
+mapNavigation nav = mapNavigationHom (navigationHom nav)
 
 -- | Try to recover a Yoneda element from the image of a navigation.
 {-@ reflect navigationPreimage @-}
+-- ALIGN: NAVIGATION-PREIMAGE.
 navigationPreimage
   :: Navigation atlas values
   -> DataTransformationValue values object
@@ -146,6 +166,9 @@ navigationPreimage (Navigation _ _ preimageFunction _) =
   applyNavigationPreimage preimageFunction
 
 -- | Invoke the stored componentwise left-inverse certificate.
+-- ALIGN: NAVIGATION-LEFT-INVERSE.
+-- ALIGN: NAVIGATION-COMPONENT-INJECTIVE.
+-- ALIGN: NAVIGATION-INTERPRET-MONO.
 {-@
 navigationLeftInverse
   :: valueNavigation:Navigation atlas values

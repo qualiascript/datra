@@ -13860,6 +13860,97 @@
       "haskell_declaration": "mapAtlasHomArrow",
       "lean_namespace": "Datra.Executable.Atlas.RawObject",
       "lean_declaration": "evaluated_hom_arrow"
+    },
+    {
+      "id": "NAVIGATION-PREIMAGE-ELIM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "applyNavigationPreimage",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "applyNavigationPreimage"
+    },
+    {
+      "id": "NAVIGATION-HOM-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "mapNavigationHom",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "mapNavigationHom"
+    },
+    {
+      "id": "NAVIGATION-CONSTRUCTOR",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigation",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "navigation"
+    },
+    {
+      "id": "NAVIGATION-RETAINED",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationAtlas",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "navigation_retains"
+    },
+    {
+      "id": "NAVIGATION-HOM-SOURCE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationHom",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "Navigation.between"
+    },
+    {
+      "id": "NAVIGATION-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "mapNavigation",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "mapNavigation"
+    },
+    {
+      "id": "NAVIGATION-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationPreimage",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "navigationPreimage"
+    },
+    {
+      "id": "NAVIGATION-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationLeftInverse",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "navigationLeftInverse"
+    },
+    {
+      "id": "NAVIGATION-COMPONENT-INJECTIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationLeftInverse",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "Navigation.injective"
+    },
+    {
+      "id": "NAVIGATION-INTERPRET-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "mapNavigation",
+      "lean_namespace": "Datra.Executable.Navigation.Presentation",
+      "lean_declaration": "app"
+    },
+    {
+      "id": "NAVIGATION-INTERPRET-MONO",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationLeftInverse",
+      "lean_namespace": "Datra.Executable.Navigation.Presentation",
+      "lean_declaration": "mono"
+    },
+    {
+      "id": "NAVIGATION-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigation",
+      "lean_namespace": "Datra.Executable.Navigation.Presentation",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "NAVIGATION-INTERPRET-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs",
+      "haskell_declaration": "navigationAtlas",
+      "lean_namespace": "Datra.Executable.Navigation.Presentation",
+      "lean_declaration": "interpret_owner"
     }
   ],
   "modules": [
@@ -16498,18 +16589,24 @@
       "reflected": [
         "applyNavigationPreimage",
         "mapNavigationHom",
+        "navigation",
+        "navigationAtlas",
+        "navigationHom",
         "mapNavigation",
         "navigationPreimage"
       ],
       "refinements": [
         "navigation",
+        "navigationHom",
         "navigationLeftInverse"
       ],
       "lean_target": "Datra.Executable.Navigation",
-      "coverage": "pending",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "NavigationPath"
+      ],
       "refinement_aliases": []
     },
     {
@@ -23008,6 +23105,7 @@
       "Folio.Internal",
       "Folio.Presentation",
       "NaturalEncoding",
+      "Navigation",
       "OrderedAtlasTransposal",
       "PageElements",
       "Pagination",
@@ -23122,6 +23220,11 @@
       "Datra.Executable.DomanialInclusion.Native.PublicInsertion.storedLeftInverse",
       "Datra.Executable.Dominion.lookupRank_semantics",
       "Datra.Executable.MembershipDominion.unrank_accepted",
+      "Datra.Executable.Navigation.denote",
+      "Datra.Executable.Navigation.identity",
+      "Datra.Executable.Navigation.identityPresentation",
+      "Datra.Executable.Navigation.interpret_identity",
+      "Datra.Executable.NavigationPath",
       "Datra.Executable.Ordinal.coefficientTuple_encode",
       "Datra.Executable.Ordinal.encode_coefficientTuple",
       "Datra.Executable.Ordinal.intervalPreimage_eq",
