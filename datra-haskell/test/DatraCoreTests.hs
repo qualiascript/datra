@@ -4493,27 +4493,42 @@ testCharterMapUncoveredInverse =
                 Just paddedCellIndex -> withPageElement (pageElement paddedCellIndex) $ \padded ->
                   case partialChartInverse sourceAtlas padded (TestCellData 1) of
                     Nothing -> fail "missing covered padded datum"
-                    Just paddedDatum ->
-                      let projections =
+                    Just paddedDatum -> do
+                      let restricted = atlasTransversalMapAtlasMapHom mapped
+                          pages = atlasMapHomPagination sourceChart restricted
+                          toOrigin = pageElementArrow padded origin
+                          projections =
                             [ ("transversal map", mapAtlasTransversalMapData sourceChart mapped padded)
-                            , ("Atlas-map Hom", mapAtlasMapHomData sourceChart
-                                (atlasTransversalMapAtlasMapHom mapped) padded)
+                            , ("Atlas-map Hom", mapAtlasMapHomData sourceChart restricted padded)
                             , ("Atlas Hom", mapAtlasHomData (atlasMapAtlas sourceChart)
                                 (atlasTransversalMapHom mapped) padded)
                             ]
-                      in mapM_ (\(route, image) -> withAtlasMorphismImage image $ \paddedImage -> do
+                      withPageElement (mapAtlasMapHomElement sourceChart restricted padded) $ \projected -> do
+                        withPageElement (mapPaginationElement pages padded) $ \cell ->
+                          assert "the included pagination retains the padded cell image"
+                            (sameOccurrenceObservations cell projected)
+                        withPageElement (mapAtlasMorphismElement (materializeAtlasMapHom sourceChart restricted) padded) $ \cell ->
+                          assert "Atlas-map materialization retains the complete occurrence"
+                            (sameOccurrenceObservations cell projected)
+                        forM_ [ ("Atlas-map Hom", mapAtlasMapHomArrow sourceChart restricted toOrigin)
+                              , ("pagination", mapPaginationArrow pages toOrigin)
+                              ] $ \(route, edge) -> withPageElementArrow edge $ \result ->
+                          assert (route ++ " retains both endpoints from the padded cell to the origin")
+                            (sameOccurrenceObservations (arrowSource result) projected
+                              && sameOccurrenceObservations (arrowTarget result) target)
+                        forM_ projections $ \(route, image) -> withAtlasMorphismImage image $ \paddedImage -> do
                           let paddedTarget = ownedInsertionTarget paddedImage
                               paddedComponent = ownedInsertionMapping paddedImage
                               oddTarget = chartCellData targetAtlas paddedTarget (TestCellData 3)
                                 (wideCoverageWitness targetAtlas paddedTarget (TestCellData 3)) ()
                           assert (route ++ " normalizes padding and doubles the accepted datum")
-                            (pageElementPage paddedTarget == 2
+                            (sameOccurrenceObservations paddedTarget projected
+                              && pageElementPage paddedTarget == 2
                               && chartedCellDataValue (applyInsertion paddedComponent paddedDatum) == TestCellData 2)
                           assert (route ++ " recovers padded data and rejects an off-image odd datum")
                             (fmap chartedCellDataValue
                               (preimage paddedComponent (applyInsertion paddedComponent paddedDatum)) == Just (TestCellData 1)
                               && isNothing (preimage paddedComponent oddTarget))
-                        ) projections
 
 testCharterPartialInverse :: IO ()
 testCharterPartialInverse =

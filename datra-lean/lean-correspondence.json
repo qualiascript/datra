@@ -13671,6 +13671,41 @@
       "haskell_declaration": "atlasCellOriginRankAt",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "cellOriginRank_semantics"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-MATERIALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "materializeAtlasMapHom",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "materialize_included"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "atlasMapHomPagination",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "pagination_included"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomElement",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "raw_object"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-PAGE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomArrow",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "raw_arrow"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-IMAGE-PROJECTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomData",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "acceptedImage_included"
     }
   ],
   "modules": [
@@ -15762,6 +15797,7 @@
         "atlasMapHomUnderlying"
       ],
       "refinements": [
+        "atlasMapRegionValid",
         "atlasMapOwnerAgrees",
         "atlasMapCoverageAgrees",
         "mapCoverageOwnersAgree",
@@ -15776,17 +15812,24 @@
         "atlasMapHom",
         "identityAtlasMapHom",
         "composeAtlasMapHoms",
+        "materializeAtlasMapHom",
+        "atlasMapHomPagination",
+        "mapAtlasMapHomElement",
+        "mapAtlasMapHomArrow",
         "mapAtlasMapHomData"
       ],
       "lean_target": "Datra.Executable.AtlasMap",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
         "transportAtlasMapData",
-        "identityAtlasHom"
+        "identityAtlasHom",
+        "atlasHomPagination",
+        "mapAtlasHomElement",
+        "mapAtlasHomArrow"
       ],
       "measures": [
         "atlasMapOwner"
@@ -18244,7 +18287,7 @@
         "atlasMap"
       ],
       "lean_target": "Datra.Executable.AtlasMap",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],

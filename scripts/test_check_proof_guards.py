@@ -534,6 +534,31 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_atlas_map_checks_the_full_inclusion_and_projections(self):
+        cases = guards.ATLAS_MAP_PUBLIC_GUARDS
+        source = guards.ATLAS_MAP_PUBLIC_SOURCE
+        self.assertIn("import AtlasMap\n", source)
+        self.assertNotIn(".Internal", source)
+        self.assertIn("atlasMapInclusionHom atlasMapInclusionFunctor", source)
+        self.assertIn("atlasMapInclusionObject atlasMapInclusionFunctor", source)
+        for label, method in (
+            ("materializes the included arrow", "materializeAtlasHom"),
+            ("projects the included pagination", "atlasHomPagination"),
+            ("projects the entire padded cell", "mapAtlasHomElement"),
+            ("projects the entire page arrow", "mapAtlasHomArrow"),
+        ):
+            self.assertIn(f"result /= {method} (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)",
+                          cases["Atlas map Hom " + label])
+        image = cases["Atlas map Hom data retains the complete image"]
+        self.assertIn("image /= mapAtlasHomData", image)
+        self.assertIn("materializedImageSource image == occurrence", image)
+        self.assertIn("materializedImageTargetOwner image == homTargetOwner", image)
+        invalid = cases["Atlas map Hom data requires a valid occurrence"]
+        self.assertNotIn("atlasWitnessElementValid", invalid)
+        self.assertIn("SymbolicHomOwned", invalid)
+        self.assertIn("proofGuard = mapAtlasMapHomData", invalid)
+        self.assertIn("proofGuard = atlasMapCoversDatum", cases["Atlas map coverage requires a valid cell"])
+
     def test_materialization_checks_join_and_object_function_through_the_public_imports(self):
         source = guards.MATERIALIZATION_PUBLIC_SOURCE
         cases = guards.MATERIALIZATION_PUBLIC_GUARDS

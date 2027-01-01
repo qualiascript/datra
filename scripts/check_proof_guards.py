@@ -4311,21 +4311,26 @@ STABLE_OWNERS_PUBLIC_GUARDS = {
 }
 
 
-ATLAS_MAP_OWNER_PUBLIC_SOURCE = r"""
+ATLAS_MAP_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module AtlasMapOwnerPublicGuard where
+module AtlasMapPublicGuard where
 import Atlas
 import AtlasMap
-import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
+import Atlas.Witness (atlasWitnessElementValid)
+import Atlas.Materialization (homTargetOwner, symbolicHomTargetMatches, symbolicHomSourceOwner, symbolicHomTargetOwner)
+import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, CoveredPageElement,
+                                coveredPageElementValid, coveredPageElementSource)
 import AtlasExtent (cellTraceValid)
-import PageElements (PageElement, originPageElement)
+import PageElements (PageElement, PageElementArrow, originPageElement)
 import PageElements.Structure (SomePageElement (..))
+import Pagination (PaginationMorphism, SomePageElementArrow)
 
 {-@ observedConstruction :: owner:Atlas a s d o f
       -> covers:(forall object. source:{PageElement s object | cellTraceValid owner source
@@ -4343,34 +4348,6 @@ observedConstruction owner covers = atlasMap owner covers
       -> {owner:AtlasOwner | owner == atlasWitnessOwner (atlasMapAtlas value)} @-}
 observedExtentOwner :: AtlasMap (AtlasObject a s d) -> AtlasOwner
 observedExtentOwner value = withAtlasMapExtent value (\owner _ _ _ -> atlasOwner owner)
-"""
-
-
-ATLAS_MAP_OWNER_PUBLIC_GUARDS = {
-    "Atlas map constructor retains its owning Atlas": public_observation_guard(
-        ATLAS_MAP_OWNER_PUBLIC_SOURCE, "observedConstruction",
-        "atlasWitnessOwner (atlasMapAtlas result) ==", "atlasWitnessOwner (atlasMapAtlas result) /=",
-        delegate_postcondition=True),
-    "Atlas map extent exposes its actual owner": public_observation_guard(
-        ATLAS_MAP_OWNER_PUBLIC_SOURCE, "observedExtentOwner", "owner ==", "owner /=",
-        delegate_postcondition=True),
-}
-
-
-ATLAS_MAP_EXTENT_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module AtlasMapExtentPublicGuard where
-import Atlas
-import AtlasMap
-import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid, coveredPageElementSource)
-import PageElements (PageElement)
-import PageElements.Structure (SomePageElement (..))
 
 {-@ observedSource :: source:PageElement s extent
       -> {covered:CoveredPageElement a s d | coveredPageElementSource covered == SomePageElement source}
@@ -4403,32 +4380,36 @@ observedExtentSource value choose =
     case choose owner source of
       Nothing -> True
       Just datum -> observedSource source (covers datum))
-"""
 
-ATLAS_MAP_EXTENT_PUBLIC_GUARDS = {
-    "Atlas map extent coverage is valid for its supplied owner": public_observation_guard(
-        ATLAS_MAP_EXTENT_PUBLIC_SOURCE, "observedExtentCoverage",
-        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
-    "Atlas map extent coverage retains its source occurrence": public_observation_guard(
-        ATLAS_MAP_EXTENT_PUBLIC_SOURCE, "observedExtentSource",
-        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
-}
+{-@ observedOwner :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:PageElement s cell -> datum:d cell -> witness:CoverageWitness a s d
+      -> {atlasMapCellValid value source == cellTraceValid owner source
+           && atlasMapAcceptsDatum value source datum == atlasAcceptsDatum owner source datum
+           && atlasMapWitnessCovers value source datum witness == coverageWitnessCovers owner source datum witness} @-}
+observedOwner :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s cell
+  -> d cell -> CoverageWitness a s d -> ()
+observedOwner value owner source datum witness =
+  atlasMapOwnerAgrees value owner source datum `seq`
+    atlasMapCoverageAgrees value owner source datum witness
 
+{-@ observedRegion :: value:AtlasMap (AtlasObject a s d) -> source:PageElement s cell
+      -> {valid:Bool | valid => atlasMapCellValid value source} @-}
+observedRegion
+  :: forall a s d cell. AtlasMap (AtlasObject a s d) -> PageElement s cell -> Bool
+observedRegion = atlasMapRegionValid
 
-ATLAS_MAP_HOM_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module AtlasMapHomPublicGuard where
-import Atlas
-import AtlasMap
-import Atlas.Witness (atlasWitnessElementValid)
-import Atlas.Materialization (homTargetOwner, symbolicHomTargetMatches)
-import PageElements (PageElement)
+{-@ observedCoverage :: value:AtlasMap (AtlasObject a s d)
+      -> source:{PageElement s cell | atlasMapCellValid value source}
+      -> datum:{d cell | atlasMapAcceptsDatum value source datum}
+      -> {witness:CoverageWitness a s d |
+           atlasMapWitnessCovers value source datum witness} @-}
+observedCoverage
+  :: forall a s d object. AtlasMap (AtlasObject a s d)
+  -> PageElement s object
+  -> d object
+  -> CoverageWitness a s d
+observedCoverage = atlasMapCoversDatum
 
 {-@ observedWrapper :: hom:AtlasHom source target
       -> {result:AtlasMapHom source target | atlasMapHomUnderlying result == hom} @-}
@@ -4436,7 +4417,10 @@ observedWrapper :: AtlasHom source target -> AtlasMapHom source target
 observedWrapper = atlasMapHom
 
 {-@ observedIdentity :: {result:AtlasMapHom object object |
-      atlasMapHomUnderlying result == identityAtlasHom} @-}
+      atlasMapHomUnderlying result == identityAtlasHom
+      && symbolicHomCompatible (atlasMapHomUnderlying result)
+      && symbolicHomSourceOwner (atlasMapHomUnderlying result) == Nothing
+      && symbolicHomTargetOwner (atlasMapHomUnderlying result) == Nothing} @-}
 observedIdentity :: AtlasMapHom object object
 observedIdentity = identityAtlasMapHom
 
@@ -4467,7 +4451,8 @@ observedIdentityData owner occurrence =
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
-           materializedImageSource image == occurrence
+           image == mapAtlasHomData (atlasMapAtlas owner) (atlasMapHomUnderlying arrow) occurrence
+           && materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner (atlasMapAtlas owner)
            && materializedImageTargetOwner image == homTargetOwner (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)} @-}
 observedMapData :: AtlasMap source -> AtlasMapHom source target
@@ -4476,30 +4461,153 @@ observedMapData :: AtlasMap source -> AtlasMapHom source target
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) object
 observedMapData = mapAtlasMapHomData
+
+{-@ observedMaterialization :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> {result:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) |
+           result == materializeAtlasHom (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)} @-}
+observedMaterialization
+  :: AtlasMap source
+  -> AtlasMapHom source target
+  -> AtlasMorphism
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
+       (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source)
+       (AtlasObjectCellData target)
+observedMaterialization = materializeAtlasMapHom
+
+{-@ observedPagination :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasHomPagination (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)} @-}
+observedPagination
+  :: AtlasMap source
+  -> AtlasMapHom source target
+  -> PaginationMorphism
+       (AtlasObjectPaginationScope source)
+       (AtlasObjectPaginationScope target)
+observedPagination = atlasMapHomPagination
+
+{-@ observedElement :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomElement (atlasMapAtlas owner) (atlasMapHomUnderlying arrow) cell} @-}
+observedElement
+  :: AtlasMap source
+  -> AtlasMapHom source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> SomePageElement (AtlasObjectPaginationScope target)
+observedElement = mapAtlasMapHomElement
+
+{-@ observedArrow :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomArrow (atlasMapAtlas owner) (atlasMapHomUnderlying arrow) edge} @-}
+observedArrow
+  :: AtlasMap source
+  -> AtlasMapHom source target
+  -> PageElementArrow
+       (AtlasObjectPaginationScope source) sourceObject targetObject
+  -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedArrow = mapAtlasMapHomArrow
+
+{-@ observedIncludedObject :: value:AtlasMap object
+      -> {witness:AtlasWitness object | witness == atlasMapAtlas value} @-}
+observedIncludedObject :: AtlasMap object -> AtlasWitness object
+observedIncludedObject = atlasMapInclusionObject atlasMapInclusionFunctor
+
+{-@ observedIncludedHom :: arrow:AtlasMapHom source target
+      -> {result:AtlasHom source target | result == atlasMapHomUnderlying arrow} @-}
+observedIncludedHom :: AtlasMapHom source target -> AtlasHom source target
+observedIncludedHom = atlasMapInclusionHom atlasMapInclusionFunctor
 """
 
 
-def atlas_map_hom_guard(name, old, new):
-    return public_observation_guard(ATLAS_MAP_HOM_PUBLIC_SOURCE, name, old, new)
+def atlas_map_guard(name, old, new, *, delegate_postcondition=False):
+    return public_observation_guard(ATLAS_MAP_PUBLIC_SOURCE, name, old, new,
+                                    delegate_postcondition=delegate_postcondition)
 
 
-ATLAS_MAP_HOM_PUBLIC_GUARDS = {
-    "Atlas map Hom wrapper retains its exact arrow": atlas_map_hom_guard(
+ATLAS_MAP_PUBLIC_GUARDS = {
+    "Atlas map constructor retains its owning Atlas": atlas_map_guard(
+        "observedConstruction",
+        "atlasWitnessOwner (atlasMapAtlas result) ==", "atlasWitnessOwner (atlasMapAtlas result) /=",
+        delegate_postcondition=True),
+    "Atlas map extent exposes its actual owner": atlas_map_guard(
+        "observedExtentOwner", "owner ==", "owner /=",
+        delegate_postcondition=True),
+    "Atlas map extent coverage is valid for its supplied owner": atlas_map_guard(
+        "observedExtentCoverage",
+        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
+    "Atlas map extent coverage retains its source occurrence": atlas_map_guard(
+        "observedExtentSource",
+        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
+    "Atlas map owner agreement requires the complete owner": atlas_map_guard(
+        "observedOwner",
+        "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "Atlas map owner agreement retains trace validity": atlas_map_guard(
+        "observedOwner", "== cellTraceValid", "/= cellTraceValid"),
+    "Atlas map owner agreement retains raw membership": atlas_map_guard(
+        "observedOwner", "== atlasAcceptsDatum", "/= atlasAcceptsDatum"),
+    "Atlas map owner agreement retains coverage": atlas_map_guard(
+        "observedOwner", "== coverageWitnessCovers", "/= coverageWitnessCovers"),
+    "Atlas map Hom wrapper retains its exact arrow": atlas_map_guard(
         "observedWrapper", "atlasMapHomUnderlying result ==", "atlasMapHomUnderlying result /="),
-    "Atlas map Hom identity retains its underlying arrow": atlas_map_hom_guard(
+    "Atlas map Hom identity retains its underlying arrow": atlas_map_guard(
         "observedIdentity", "atlasMapHomUnderlying result ==", "atlasMapHomUnderlying result /="),
-    "Atlas map Hom composition retains its underlying arrow": atlas_map_hom_guard(
+    "Atlas map Hom composition retains its underlying arrow": atlas_map_guard(
         "observedHomComposition", "           == composeAtlasHoms", "           /= composeAtlasHoms"),
-    "Atlas map Hom identity data retains its source owner": atlas_map_hom_guard(
+    "Atlas map Hom identity data retains its source owner": atlas_map_guard(
         "observedIdentityData", "materializedImageSourceOwner image ==", "materializedImageSourceOwner image /="),
-    "Atlas map Hom data requires its owning source": atlas_map_hom_guard(
+    "Atlas map Hom data requires its owning source": atlas_map_guard(
         "observedMapData", "SymbolicHomOwned (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)", "True"),
-    "Atlas map Hom data retains its source occurrence": atlas_map_hom_guard(
+    "Atlas map Hom data retains its source occurrence": atlas_map_guard(
         "observedMapData", "materializedImageSource image ==", "materializedImageSource image /="),
-    "Atlas map Hom data retains its source owner": atlas_map_hom_guard(
+    "Atlas map Hom data retains its source owner": atlas_map_guard(
         "observedMapData", "materializedImageSourceOwner image ==", "materializedImageSourceOwner image /="),
-    "Atlas map Hom data retains its target owner": atlas_map_hom_guard(
+    "Atlas map Hom data retains its target owner": atlas_map_guard(
         "observedMapData", "materializedImageTargetOwner image ==", "materializedImageTargetOwner image /="),
+    "public Atlas map construction rejects unrelated coverage": """
+{-@ proofGuard :: owner:Atlas a s d o f -> CoverageWitness a s d -> AtlasMap (AtlasObject a s d) @-}
+proofGuard :: Atlas a s d o f -> CoverageWitness a s d -> AtlasMap (AtlasObject a s d)
+proofGuard owner witness = atlasMap owner (\\_ _ -> witness)
+""",
+    "Atlas map coverage rejects data outside the source carrier": atlas_map_guard(
+        "observedCoverage", "atlasMapAcceptsDatum value source datum", "not (atlasMapAcceptsDatum value source datum)"),
+    "Atlas map coverage requires a valid cell": atlas_map_guard(
+        "observedCoverage", "atlasMapCellValid value source", "True"),
+    "Atlas map coverage returns a witness for the supplied datum": atlas_map_guard(
+        "observedCoverage", "atlasMapWitnessCovers value source datum witness",
+        "not (atlasMapWitnessCovers value source datum witness)"),
+    "Atlas map region requires a valid cell": atlas_map_guard(
+        "observedRegion", "valid => atlasMapCellValid value source", "valid => not (atlasMapCellValid value source)"),
+    "Atlas map Hom data requires a valid occurrence": atlas_map_guard(
+        "observedMapData", "atlasWitnessElementValid (atlasMapAtlas owner) occurrence", "True"),
+    "Atlas map Hom data retains the complete image": atlas_map_guard(
+        "observedMapData", "image == mapAtlasHomData", "image /= mapAtlasHomData"),
+    "Atlas map Hom identity has compatible owners": atlas_map_guard(
+        "observedIdentity", "symbolicHomCompatible (atlasMapHomUnderlying result)",
+        "not (symbolicHomCompatible (atlasMapHomUnderlying result))"),
+    "Atlas map Hom identity has an implicit source": atlas_map_guard(
+        "observedIdentity", "symbolicHomSourceOwner (atlasMapHomUnderlying result) ==",
+        "symbolicHomSourceOwner (atlasMapHomUnderlying result) /="),
+    "Atlas map Hom identity has an implicit target": atlas_map_guard(
+        "observedIdentity", "symbolicHomTargetOwner (atlasMapHomUnderlying result) ==",
+        "symbolicHomTargetOwner (atlasMapHomUnderlying result) /="),
+    "Atlas map inclusion retains the complete witness": atlas_map_guard(
+        "observedIncludedObject", "witness == atlasMapAtlas", "witness /= atlasMapAtlas"),
+    "Atlas map inclusion retains the complete arrow": atlas_map_guard(
+        "observedIncludedHom", "result == atlasMapHomUnderlying", "result /= atlasMapHomUnderlying"),
+    "Atlas map Hom materializes the included arrow": atlas_map_guard(
+        "observedMaterialization", "result == materializeAtlasHom", "result /= materializeAtlasHom"),
+    "Atlas map Hom projects the included pagination": atlas_map_guard(
+        "observedPagination", "result == atlasHomPagination", "result /= atlasHomPagination"),
+    "Atlas map Hom projects the entire padded cell": atlas_map_guard(
+        "observedElement", "result == mapAtlasHomElement", "result /= mapAtlasHomElement"),
+    "Atlas map Hom projects the entire page arrow": atlas_map_guard(
+        "observedArrow", "result == mapAtlasHomArrow", "result /= mapAtlasHomArrow"),
 }
 
 
@@ -12452,15 +12560,6 @@ proofGuard owner source datum region regionDatum =
 
 
 ATLAS_MAP_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs"
-ATLAS_MAP_API_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs"
-ATLAS_MAP_API_GUARDS = {
-    "public Atlas map construction rejects unrelated coverage": """
-{-@ proofGuard :: owner:Atlas a s d o f -> CoverageWitness a s d -> AtlasMap (AtlasObject a s d) @-}
-proofGuard :: Atlas a s d o f -> CoverageWitness a s d -> AtlasMap (AtlasObject a s d)
-proofGuard owner witness = atlasMap owner (\\_ _ -> witness)
-""",
-}
-
 ATLAS_MAP_GUARDS = {
     "stored Atlas maps reject coverage for a different extent datum": """
 {-@ proofGuard :: owner:Atlas a s d o f
@@ -12485,15 +12584,6 @@ proofGuard = AtlasMapData
 proofGuard :: Atlas a s d o f -> PageElement s extent
   -> (d extent -> CoverageWitness a s d) -> AtlasMapData a s d o f extent
 proofGuard = AtlasMapData
-""",
-    "Atlas map coverage rejects data outside the source carrier": """
-{-@ proofGuard :: value:AtlasMap (AtlasObject a s d)
-      -> source:{PageElement s cell | atlasMapCellValid value source}
-      -> datum:{d cell | not (atlasMapAcceptsDatum value source datum)}
-      -> CoverageWitness a s d @-}
-proofGuard :: AtlasMap (AtlasObject a s d) -> PageElement s cell -> d cell
-  -> CoverageWitness a s d
-proofGuard = atlasMapCoversDatum
 """,
 }
 
@@ -13554,43 +13644,6 @@ IDENTITY_OBSERVATION_PUBLIC_GUARDS = {
     "identity component observation requires accepted data": public_observation_guard(
         IDENTITY_OBSERVATION_PUBLIC_SOURCE, "observedIdentity",
         "atlasAcceptsDatum owner source datum", "True"),
-}
-
-ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module AtlasMapOwnerAgreementPublicGuard where
-import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum)
-import AtlasMap
-import AtlasExtent (cellTraceValid)
-import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
-import PageElements.Structure (PageElement)
-
-{-@ observedOwner :: value:AtlasMap (AtlasObject a s d)
-      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
-      -> source:PageElement s cell -> datum:d cell -> witness:CoverageWitness a s d
-      -> {atlasMapCellValid value source == cellTraceValid owner source
-           && atlasMapAcceptsDatum value source datum == atlasAcceptsDatum owner source datum
-           && atlasMapWitnessCovers value source datum witness == coverageWitnessCovers owner source datum witness} @-}
-observedOwner :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s cell
-  -> d cell -> CoverageWitness a s d -> ()
-observedOwner value owner source datum witness =
-  atlasMapOwnerAgrees value owner source datum `seq`
-    atlasMapCoverageAgrees value owner source datum witness
-"""
-ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_GUARDS = {
-    "Atlas map owner agreement requires the complete owner": public_observation_guard(
-        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner",
-        "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
-    "Atlas map owner agreement retains trace validity": public_observation_guard(
-        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner", "== cellTraceValid", "/= cellTraceValid"),
-    "Atlas map owner agreement retains raw membership": public_observation_guard(
-        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner", "== atlasAcceptsDatum", "/= atlasAcceptsDatum"),
-    "Atlas map owner agreement retains coverage": public_observation_guard(
-        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner", "== coverageWitnessCovers", "/= coverageWitnessCovers"),
 }
 
 CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE = r"""
@@ -31306,7 +31359,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (TRANSVERSAL_SOURCE, TRANSVERSAL_GUARDS),
                                     (COVERAGE_REPRESENTATION_SOURCE, COVERAGE_REPRESENTATION_GUARDS),
                                     (ATLAS_MAP_SOURCE, ATLAS_MAP_GUARDS),
-                                    (ATLAS_MAP_API_SOURCE, ATLAS_MAP_API_GUARDS),
                                     (CHARTER_SOURCE, CHARTER_GUARDS),
                                     (CHARTER_PRESENTATION_SOURCE, CHARTER_PRESENTATION_GUARDS),
                                     (RANK_IMAGE_SOURCE, RANK_IMAGE_GUARDS),
@@ -31354,9 +31406,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(OBJECT_IMAGE_INDEX_PUBLIC_SOURCE, OBJECT_IMAGE_INDEX_PUBLIC_GUARDS)
         check_group(CONSTANT_ORIGIN_PUBLIC_SOURCE, CONSTANT_ORIGIN_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_MAP_PUBLIC_SOURCE, TRANSVERSAL_MAP_PUBLIC_GUARDS)
-        check_group(ATLAS_MAP_HOM_PUBLIC_SOURCE, ATLAS_MAP_HOM_PUBLIC_GUARDS)
-        check_group(ATLAS_MAP_OWNER_PUBLIC_SOURCE, ATLAS_MAP_OWNER_PUBLIC_GUARDS)
-        check_group(ATLAS_MAP_EXTENT_PUBLIC_SOURCE, ATLAS_MAP_EXTENT_PUBLIC_GUARDS)
+        check_group(ATLAS_MAP_PUBLIC_SOURCE, ATLAS_MAP_PUBLIC_GUARDS)
         check_group(CHARTER_ALLOCATION_PUBLIC_SOURCE, CHARTER_ALLOCATION_PUBLIC_GUARDS)
         check_group(CHARTER_EXECUTION_PUBLIC_SOURCE, CHARTER_EXECUTION_PUBLIC_GUARDS)
         check_group(CHARTER_COVERAGE_PUBLIC_SOURCE, CHARTER_COVERAGE_PUBLIC_GUARDS)
@@ -31442,7 +31492,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, PRIMITIVE_DATA_IMAGE_PUBLIC_GUARDS)
         check_group(INDEXED_ORDERED_PUBLIC_SOURCE, INDEXED_ORDERED_PUBLIC_GUARDS)
         check_group(IDENTITY_OBSERVATION_PUBLIC_SOURCE, IDENTITY_OBSERVATION_PUBLIC_GUARDS)
-        check_group(ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_GUARDS)
         check_group(CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, CHARTER_UNIT_COMPONENT_PUBLIC_GUARDS)
         check_group(CHARTER_UNIT_ACTION_PUBLIC_SOURCE, CHARTER_UNIT_ACTION_PUBLIC_GUARDS)
         check_group(TRANSPOSAL_RELABEL_PUBLIC_SOURCE, TRANSPOSAL_RELABEL_PUBLIC_GUARDS)

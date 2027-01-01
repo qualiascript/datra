@@ -137,6 +137,8 @@ atlasMapCellValid (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) source
 -- | An owning occurrence on the final genuine page, excluding padded copies.
 -- ALIGN: ATLAS-MAP-FINAL-REGION.
 {-@ reflect atlasMapRegionValid @-}
+{-@ atlasMapRegionValid :: value:AtlasMap (AtlasObject a s d) -> source:PageElement s cell
+      -> {valid:Bool | valid => atlasMapCellValid value source} @-}
 atlasMapRegionValid
   :: forall a s d cell. AtlasMap (AtlasObject a s d) -> PageElement s cell -> Bool
 atlasMapRegionValid (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) source =
@@ -389,6 +391,12 @@ instance Category AtlasMapHom where
   (.) = composeAtlasMapHoms
 
 -- | Interpret a symbolic Atlas-map arrow using its restricted source object.
+-- ALIGN: ATLAS-MAP-HOM-MATERIALIZATION.
+{-@ materializeAtlasMapHom :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> {result:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) |
+           result == materializeAtlasHom (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)} @-}
 materializeAtlasMapHom
   :: AtlasMap source
   -> AtlasMapHom source target
@@ -399,49 +407,68 @@ materializeAtlasMapHom
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)
-materializeAtlasMapHom sourceMap (AtlasMapHom hom) =
-  materializeAtlasHom (atlasMapAtlas sourceMap) hom
+materializeAtlasMapHom sourceMap arrow =
+  materializeAtlasHom (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow)
 
 -- | Recover the included pagination morphism.
+-- ALIGN: ATLAS-MAP-HOM-PAGINATION.
+{-@ opaque-reflect atlasHomPagination @-}
+{-@ atlasMapHomPagination :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasHomPagination (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)} @-}
 atlasMapHomPagination
   :: AtlasMap source
   -> AtlasMapHom source target
   -> PaginationMorphism
        (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
-atlasMapHomPagination sourceMap (AtlasMapHom hom) =
-  atlasHomPagination (atlasMapAtlas sourceMap) hom
+atlasMapHomPagination sourceMap arrow =
+  atlasHomPagination (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow)
 
 -- | Apply an Atlas-map arrow to a padded page element through the inclusion.
+-- ALIGN: ATLAS-MAP-HOM-ELEMENT.
+{-@ opaque-reflect mapAtlasHomElement @-}
+{-@ mapAtlasMapHomElement :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomElement (atlasMapAtlas owner) (atlasMapHomUnderlying arrow) cell} @-}
 mapAtlasMapHomElement
   :: AtlasMap source
   -> AtlasMapHom source target
   -> PageElement (AtlasObjectPaginationScope source) object
   -> SomePageElement (AtlasObjectPaginationScope target)
-mapAtlasMapHomElement sourceMap (AtlasMapHom hom) =
-  mapAtlasHomElement (atlasMapAtlas sourceMap) hom
+mapAtlasMapHomElement sourceMap arrow cell =
+  mapAtlasHomElement (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow) cell
 
 -- | Apply an Atlas-map arrow to a page-element arrow through the inclusion.
+-- ALIGN: ATLAS-MAP-HOM-PAGE-ARROW.
+{-@ opaque-reflect mapAtlasHomArrow @-}
+{-@ mapAtlasMapHomArrow :: owner:AtlasMap source -> arrow:AtlasMapHom source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomArrow (atlasMapAtlas owner) (atlasMapHomUnderlying arrow) edge} @-}
 mapAtlasMapHomArrow
   :: AtlasMap source
   -> AtlasMapHom source target
   -> PageElementArrow
        (AtlasObjectPaginationScope source) sourceObject targetObject
   -> SomePageElementArrow (AtlasObjectPaginationScope target)
-mapAtlasMapHomArrow sourceMap (AtlasMapHom hom) =
-  mapAtlasHomArrow (atlasMapAtlas sourceMap) hom
+mapAtlasMapHomArrow sourceMap arrow edge =
+  mapAtlasHomArrow (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow) edge
 
 -- | Apply an Atlas-map arrow to a cell and its dependent datum through the
 -- inclusion.
 -- ALIGN: ATLAS-MAP-HOM-DATA.
 -- ALIGN: ATLAS-MAP-HOM-OWNED-DATA.
+-- ALIGN: ATLAS-MAP-HOM-IMAGE-PROJECTION.
 {-@ mapAtlasMapHomData :: sourceMap:AtlasMap source
       -> arrow:{AtlasMapHom source target | SymbolicHomOwned (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow)}
       -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid (atlasMapAtlas sourceMap) occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
-           materializedImageSource image == occurrence
+           image == mapAtlasHomData (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow) occurrence
+           && materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner (atlasMapAtlas sourceMap)
            && materializedImageTargetOwner image == homTargetOwner (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow)} @-}
 mapAtlasMapHomData
@@ -456,12 +483,18 @@ mapAtlasMapHomData
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)
        sourceObject
-mapAtlasMapHomData sourceMap (AtlasMapHom hom) =
-  mapAtlasHomData (atlasMapAtlas sourceMap) hom
+mapAtlasMapHomData sourceMap arrow occurrence =
+  mapAtlasHomData (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow) occurrence
 
 -- | The canonical inclusion @AtlMap -> Atl@. Its two rank-polymorphic fields
 -- are the object and arrow actions of the functor. Both merely forget proof
 -- data, so identity and composition are preserved definitionally.
+{-@ data AtlasMapInclusionFunctor = AtlasMapInclusionFunctor
+      { atlasMapInclusionObject :: forall object. value:AtlasMap object
+           -> {witness:AtlasWitness object | witness == atlasMapAtlas value}
+      , atlasMapInclusionHom :: forall source target. arrow:AtlasMapHom source target
+           -> {result:AtlasHom source target | result == atlasMapHomUnderlying arrow}
+      } @-}
 data AtlasMapInclusionFunctor = AtlasMapInclusionFunctor
   { atlasMapInclusionObject
       :: forall object. AtlasMap object -> AtlasWitness object

@@ -24,6 +24,7 @@ import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation
 import Executable.Atlas.TotalMap
+import Executable.Atlas.MapHom
 import Executable.Atlas.MapProjection
 import Executable.Atlas.CoveredApplication
 import Executable.Atlas.ImagePayload
