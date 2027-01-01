@@ -62,10 +62,12 @@ import DatraLanguage.AST
       , FunctionTypeExpression
       , IdentifierReference
       , Lookup
+      , StringTemplate
       )
   , pattern FunctionType
   , literalIdentifierExpression
   , nonEmptyStringExpression
+  , staticStringTemplate
   )
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
@@ -647,6 +649,7 @@ accessOperand = choice
   [ parenthesizedContent
   , argumentativeMap
   , coalizedMap
+  , dollarIdentifierExpression
   , sourceStringTemplateToken
   , identifierReference
   ]
@@ -656,6 +659,11 @@ scopeAccessSuffix = choice
   [ do
       name <- bareSimpleIdentifier
       pure (\source -> ScopedExpression source (IdentifierReference name))
+  , try $ do
+      _ <- sourceOperatorToken AST.IdentifierExpressionOperator
+      StringTemplate body <- sourceStringTemplateToken
+      Just (Just name) <- pure (staticStringTemplate body)
+      pure (\source -> ScopedExpression source (IdentifierReference (SimpleIdentifierString name)))
   , do
       body <- parenthesizedContent
       pure (\source -> ScopedExpression source body)

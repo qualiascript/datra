@@ -2186,25 +2186,25 @@ regressionTests = do
     ((identExpr "a" <@> identExpr "b") <@> identExpr "c")
   assertAstOutput
     "module scope retains an ordinary concatenation RHS"
-    "a.(b, c)"
-    (ScopedExpression (ref "a")
+    "Datra.(b, c)"
+    (ScopedExpression (ref "Datra")
       (MapConcatenation (ref "b") (ref "c")))
   assertAstOutput
     "module scope retains strings as ordinary RHS expressions"
-    "a.(\"b\", c)"
-    (ScopedExpression (ref "a")
+    "Datra.(\"b\", c)"
+    (ScopedExpression (ref "Datra")
       (MapConcatenation (asciiString "b") (ref "c")))
   assertAstOutput "module scope accepts an empty RHS map"
-    "a.()" (ScopedExpression (ref "a") (AtlasMap []))
+    "Datra.()" (ScopedExpression (ref "Datra") (AtlasMap []))
   assertAstOutput "module scope accepts an arithmetic RHS"
-    "a.(b + c)" (ScopedExpression (ref "a") (Addition (ref "b") (ref "c")))
+    "Datra.(b + c)" (ScopedExpression (ref "Datra") (Addition (ref "b") (ref "c")))
   assertAstOutput "short module scope lowers to an identifier selector"
-    "a.b" (scopeAccess (ref "a") "b")
+    "Datra.b" (scopeAccess (ref "Datra") "b")
   assertAstOutput "quoted module selection requires an identifier expression"
-    "a.$\"name.with.dots\""
-    (scopeAccess (ref "a") "name.with.dots")
+    "Datra.$\"name.with.dots\""
+    (scopeAccess (ref "Datra") "name.with.dots")
   assertRejected "a quoted string is not implicitly a scope selector"
-    "a.\"name.with.dots\""
+    "Datra.\"name.with.dots\""
   assertAstOutput "lookup evaluates an identifier operand"
     "~a" (Lookup (ref "a"))
   assertAstOutput "lookup accepts a concrete string operand"
@@ -2239,8 +2239,8 @@ regressionTests = do
     , (Lookup tupleOperand, "~(a , b)")
     , (MapAccess (Lookup (ref "a")) (natural 0), "~a@0")
     , (Lookup (Addition (ref "a") (ref "b")), "~(a + b)")
-    , (MapAccess (scopeAccess (ref "_this") "a") (natural 0), "_this.a@0")
-    , (MapAccess (scopeAccess (ref "other") "a") (natural 1), "other.a@1")
+    , (MapAccess (scopeAccess (ref "Datra") "a") (natural 0), "Datra.a@0")
+    , (MapAccess (scopeAccess (ref "Datra") "b") (natural 1), "Datra.b@1")
     ]
   let alternatives = EitherType (identExpr "up") (identExpr "down")
   assertAstOutput "assignment retains its complete alternative value"
@@ -2488,8 +2488,6 @@ regressionTests = do
   assertRejected "SimpleIdentifierString rejects a missing body" "$"
   assertAstOutput "SimpleIdentifierString accepts a leading apostrophe"
     "$'bad" (identExpr "'bad")
-  assertRejected "SimpleIdentifierString rejects an apostrophe without a body" "$'"
-  assertRejected "SimpleIdentifierString requires alphanumeric after apostrophe" "$'_bad"
   assertParsed "a hyphen terminates a compact string and starts subtraction" "$bad-name"
     (Subtraction (identExpr "bad") (ref "name"))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""

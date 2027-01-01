@@ -134,7 +134,9 @@ sourceExpression context expression =
     ScopedExpression operand (IdentifierReference (SimpleIdentifierString name)) ->
       wrapped precPostfix
         (source precPostfix operand <> op AST.ScopeAccessOperator
-          <> nonEmptyStringToText name)
+          <> if isIdentifierValue name
+               then nonEmptyStringToText name
+               else op AST.IdentifierExpressionOperator <> renderStaticIdentifierSource (Just name))
     ScopedExpression operand (IdentifierExpression selector) ->
       wrapped precPostfix
         (source precPostfix operand <> op AST.ScopeAccessOperator
@@ -196,6 +198,8 @@ sourceExpression context expression =
       _ -> renderParenthesized (source precLowest body)
     accessSelectorSource selector = case selector of
       IdentifierReference {} -> source precLowest selector
+      IdentifierExpression (LiteralTemplate {}) -> scopeBody selector
+      IdentifierExpression {} -> source precLowest selector
       StringTemplate {} -> source precLowest selector
       ArgumentativeMap {} -> source precLowest selector
       CoalizedMap {} -> source precLowest selector
