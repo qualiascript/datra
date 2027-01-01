@@ -1121,6 +1121,33 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("result /= atlasTransposalPreimage (orderedAtlasTransposalTransposal arrow) y", lookup)
         self.assertIn("proofGuard = orderedAtlasTransposalPreimage", lookup)
 
+    def test_horizontal_sum_client_observes_each_tag_path_and_inverse_pair(self):
+        source, cases = guards.ATLAS_HORIZONTAL_SUM_CLIENT
+        baseline, first, second = guards.guard_checks(source, guard_batches(source, list(cases.items()), 24))
+        self.assertEqual([len(first.spans), len(second.spans)], [24, 24])
+        self.assertIn("import AtlasHorizontalSum\n", baseline.source)
+        self.assertNotIn("import AtlasHorizontalSum.", baseline.source)
+        for side in ("left", "right"):
+            weak = cases[f"Atlas horizontal sum pair requires {side} actual target"]
+            self.assertIn("proofGuard = atlasHorizontalSumHom", weak)
+            self.assertNotIn(f"Witness {side[0]}s) {side} ==", weak)
+        for name in ("Braider", "Associator", "LeftUnitor", "RightUnitor"):
+            for projection in ("fst", "snd"):
+                guard = cases[f"Atlas horizontal sum {name} retains {projection}"]
+                self.assertIn(f"{projection} p /=", guard)
+                self.assertIn(f"case atlas{name} ", guard)
+        for label, body in cases.items():
+            if " preserves " in label:
+                self.assertEqual(body.count("| True}"), 1)
+                self.assertIn("path == identityAtlasConfederationComponentHom" if label.endswith("tag")
+                              else "next == ", body)
+        self.assertIn("atlasConfederationComponent (atlasHorizontalSum (atlasHorizontalSum l m) r) (Left (Right tag))",
+                      baseline.source)
+        self.assertIn("atlasConfederationComponent (atlasHorizontalSum l (atlasHorizontalSum m r)) (Right (Left tag))",
+                      baseline.source)
+        self.assertIn("AssociateAt l m r h (Left (Right tag)) next path", baseline.source)
+        self.assertIn("UnassociateAt l m r h (Right (Left tag)) next path", baseline.source)
+
     def test_canonical_confederation_guard_preserves_each_selected_path_and_tag(self):
         source = guards.CONFEDERATION_CANONICAL_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_CANONICAL_GUARDS

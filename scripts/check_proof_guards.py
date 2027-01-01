@@ -3304,6 +3304,127 @@ for side, source, target in (("left", "ls", "lt"), ("right", "rs", "rt")):
             CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedPairedArrow", equation, "True")
 
 
+def atlas_horizontal_sum_client():
+    """Check each structural arrow on every inhabited summand and both halves of each isomorphism."""
+    source = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
+module AtlasHorizontalSumPublicGuard where
+import AtlasConfederation
+import AtlasHorizontalSum
+import Data.Void (Void)
+
+{-@ observedMerge :: l:AtlasConfederation a i -> r:AtlasConfederation b j
+      -> {s:AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j) |
+           s == mergeAtlasConfederations l r &&
+           atlasConfederationPresentation s ==
+             mergeAtlasPresentations (atlasConfederationPresentation l) (atlasConfederationPresentation r)} @-}
+observedMerge :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j)
+observedMerge = atlasHorizontalSum
+
+{-@ observedHorizontal :: l:AtlasConfederation a i -> r:AtlasConfederation b j
+      -> {s:AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j) |
+           s == atlasHorizontalSum l r} @-}
+observedHorizontal :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j)
+observedHorizontal = horizontalLemma
+"""
+    # Apply the canonical pair observations to the actual exported bifunctor.
+    for name in ("observedPairedArrow", "observedPairedLeftStep", "observedPairedRightStep"):
+        source += public_observation(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, name).replace(
+            "mergeAtlasConfederationHoms", "atlasHorizontalSumHom")
+    cases = {
+        label.replace("canonical confederation", "Atlas horizontal sum"):
+            guard.replace("mergeAtlasConfederationHoms", "atlasHorizontalSumHom")
+        for label, guard in CONFEDERATION_CANONICAL_GUARDS.items()
+        if "mergeAtlasConfederationHoms" in guard
+    }
+    for name, old in (("Merge", "s == mergeAtlasConfederations"), ("Horizontal", "s == atlasHorizontalSum")):
+        cases[f"Atlas horizontal sum {name} keeps the original merge"] = public_observation_guard(
+            source, "observed" + name, old, old.replace("==", "/="))
+
+    @dataclass(frozen=True)
+    class Family:
+        scope: str
+        index: str
+        tags: dict
+        value: str
+
+        def merge(self, other):
+            return Family(
+                f"(MergedAtlasConfederationScope {self.scope} {other.scope})",
+                f"(Either {self.index} {other.index})",
+                {k: f"(Left {v})" for k, v in self.tags.items()}
+                | {k: f"(Right {v})" for k, v in other.tags.items()},
+                f"(atlasHorizontalSum {self.value} {other.value})")
+
+        def arrow(self, other):
+            return (f"AtlasConfederationHom (AtlasConfederationObject {self.scope} {self.index})"
+                    f" (AtlasConfederationObject {other.scope} {other.index})")
+
+    l = Family("a", "i", {"l": "tag"}, "l")
+    m = Family("b", "j", {"m": "tag"}, "m")
+    r = Family("c", "k", {"r": "tag"}, "r")
+    unit = Family("EmptyAtlasConfederationScope", "Void", {}, "emptyAtlasConfederation")
+    for kind, families, domain, codomain, forward, backward in (
+        ("Braider", {"l": l, "r": r}, l.merge(r), r.merge(l), "BraidAt l r", None),
+        ("Associator", {"l": l, "m": m, "r": r}, l.merge(m).merge(r), l.merge(m.merge(r)),
+         "AssociateAt l m r", "UnassociateAt l m r"),
+        ("LeftUnitor", {"l": l}, unit.merge(l), l, "LeftUnitAt l", "RightActionAt emptyAtlasConfederation l"),
+        ("RightUnitor", {"l": l}, l.merge(unit), l, "RightUnitAt l", "LeftActionAt l emptyAtlasConfederation"),
+    ):
+        args = " ".join(families)
+        inputs = {v: f"AtlasConfederation {f.scope} {f.index}" for v, f in families.items()}
+        spec = " -> ".join(f"{v}:{ty}" for v, ty in inputs.items())
+        signature = " -> ".join(inputs.values())
+        hom = f"atlas{kind}Hom {args}"
+        inv = "atlasBraiderHom r l" if kind == "Braider" else f"atlas{kind}Inv {args}"
+        pair = f"({domain.arrow(codomain)}, {codomain.arrow(domain)})"
+        name = f"observed{kind}Pair"
+        source += rf"""
+{{-@ {name} :: {spec} -> {{p:{pair} | fst p == {hom} && snd p == {inv}}} @-}}
+{name} :: {signature} -> {pair}
+{name} {args} = case atlas{kind} {args} of (f, g) -> (f, g)
+"""
+        for projection in ("fst", "snd"):
+            cases[f"Atlas horizontal sum {kind} retains {projection}"] = public_observation_guard(
+                source, name, f"{projection} p ==", f"{projection} p /=")
+        for side, start, end, predicate, call in (
+            ("Hom", domain, codomain, forward, hom), ("Inv", codomain, domain, backward, inv)
+        ):
+            if predicate is None:
+                continue  # The inverse is the same public braider on the reversed arguments.
+            for key, tag in start.tags.items():
+                index = families[key].index
+                next_tag = end.tags[key]
+                # Retagging is the identity at the occurrence in the actual source family.
+                path = f"identityAtlasConfederationComponentHom (atlasConfederationComponent {start.value} {tag})"
+                name = f"observed{kind}{side}{key.upper()}"
+                arrow = start.arrow(end)
+                source += rf"""
+{{-@ {name} :: {spec} -> tag:{index}
+      -> {{next:{end.index} | next == {next_tag}}}
+      -> {{path:AtlasConfederationComponentHom | path == {path}}}
+      -> {{h:{arrow} | {predicate} h {tag} next path}} @-}}
+{name} :: {signature} -> {index} -> {end.index} -> AtlasConfederationComponentHom -> {arrow}
+{name} {args} _ _ _ = {call}
+"""
+                for field, condition in (("tag", f"next == {next_tag}"), ("path", f"path == {path}")):
+                    branch = {"l": "left", "m": "middle", "r": "right"}[key]
+                    cases[f"Atlas horizontal sum {kind} {side} preserves {branch} {field}"] = public_observation_guard(
+                        source, name, condition, "True")
+    return source, cases
+
+
+ATLAS_HORIZONTAL_SUM_CLIENT = atlas_horizontal_sum_client()
+
+
 CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -32701,6 +32822,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             check_group(*confederation_fold_client(pattern))
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
+        check_group(*ATLAS_HORIZONTAL_SUM_CLIENT)
         check_group(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, CONFEDERATION_CANONICAL_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
         check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)

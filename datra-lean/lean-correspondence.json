@@ -18380,10 +18380,51 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
       "module": "AtlasHorizontalSum.Internal",
       "types": [],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "identityComponentAt",
+        "retagPath",
+        "reindexingHom",
+        "atlasHorizontalSum",
+        "atlasHorizontalSumHom",
+        "braidTags",
+        "atlasBraiderHom",
+        "associateTags",
+        "atlasAssociatorHom",
+        "unassociateTags",
+        "atlasAssociatorInv",
+        "leftUnitTags",
+        "atlasLeftUnitorHom",
+        "atlasLeftUnitorInv",
+        "rightUnitTags",
+        "atlasRightUnitorHom",
+        "atlasRightUnitorInv"
+      ],
+      "refinements": [
+        "identityComponentAt",
+        "retagPath",
+        "reindexingHom",
+        "atlasHorizontalSum",
+        "atlasHorizontalSumHom",
+        "horizontalLemma",
+        "braidTags",
+        "atlasBraiderHom",
+        "atlasBraider",
+        "associateTags",
+        "atlasAssociatorHom",
+        "unassociateTags",
+        "atlasAssociatorInv",
+        "atlasAssociator",
+        "leftUnitTags",
+        "atlasLeftUnitorHom",
+        "atlasLeftUnitorInv",
+        "atlasLeftUnitor",
+        "rightUnitTags",
+        "atlasRightUnitorHom",
+        "atlasRightUnitorInv",
+        "atlasRightUnitor"
+      ],
       "lean_target": "Datra.Executable.AtlasHorizontalSum",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "AtlasConfederationIsomorphism",
         "HorizontalSumObject",
@@ -18391,8 +18432,22 @@
         "RightAssociatedObject"
       ],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "Retagged",
+        "RetaggedAt",
+        "BraidAt",
+        "AssociateAt",
+        "UnassociateAt",
+        "LeftUnitAt",
+        "RightUnitAt"
+      ],
+      "refinement_aliases": [
+        "Retag"
+      ],
+      "opaque_reflected": [
+        "emptyAtlasConfederation",
+        "mergeAtlasConfederations"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasTerritory/AtlasTerritory.hs",

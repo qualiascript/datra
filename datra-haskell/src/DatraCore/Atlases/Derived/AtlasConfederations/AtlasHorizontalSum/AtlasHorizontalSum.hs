@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | The horizontal-sum bifunctor on Atlas confederations.
 module AtlasHorizontalSum
   ( AtlasConfederationIsomorphism
