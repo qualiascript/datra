@@ -3,6 +3,7 @@
 -- declaration lookup remains lazy and non-executing.
 module Evaluation.Module
   ( prepareModule
+  , prepareModuleModes
   , installPreparedModules
   ) where
 
@@ -34,11 +35,24 @@ prepareModule
   -> Scope
   -> ModuleSource
   -> Either InterpretingError PreparedModule
-prepareModule mode base (ModuleSource path expression) = do
+prepareModule mode base source = do
+  prepared <- prepareModuleModes [mode] base source
+  case prepared of
+    [only] -> Right only
+    _ -> Left (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
+
+-- | Execute a module source once and project one or more 'ModuleImportMode's
+-- (e.g. both qualified @Std@ and its unqualified members for 'AllStandardLibrary').
+prepareModuleModes
+  :: [ModuleImportMode]
+  -> Scope
+  -> ModuleSource
+  -> Either InterpretingError [PreparedModule]
+prepareModuleModes modes base (ModuleSource path expression) = do
   let bodyId :& wrapperId :& _ = forkIdentities (moduleEvaluationIdentity path)
   result <- executeExpressionInScopeAt bodyId base expression
   declarations <- requireDeclarations result
-  selected <- case declarationGroupMembers declarations of
+  singleton <- case declarationGroupMembers declarations of
     [declaration] -> do
       singletonValue <- evaluateSingletonDeclarationValue declaration
       case singletonValue of
@@ -47,21 +61,27 @@ prepareModule mode base (ModuleSource path expression) = do
             Nothing -> Right value
             Just block ->
               executeExpressionBlockAt wrapperId base block
-          case mode of
-            UnqualifiedModuleImport -> requireDeclarations prepared
-            QualifiedModuleImport -> pure (retainPreparedModuleWrapper declarations declaration prepared)
-        Nothing -> fallbackDeclarations declarations
-    _ -> fallbackDeclarations declarations
-  pure PreparedModule
-    { preparedModuleIdentity = path
-    , preparedModuleDeclarations = selected
-    }
+          Right (Just (declaration, prepared))
+        Nothing -> Right Nothing
+    _ -> Right Nothing
+  traverse (projectMode declarations singleton) modes
   where
+    projectMode declarations singleton mode = do
+      selected <- case singleton of
+        Just (declaration, prepared) -> case mode of
+          UnqualifiedModuleImport -> requireDeclarations prepared
+          QualifiedModuleImport ->
+            Right (retainPreparedModuleWrapper declarations declaration prepared)
+        Nothing -> fallbackDeclarations declarations mode
+      Right PreparedModule
+        { preparedModuleIdentity = path
+        , preparedModuleDeclarations = selected
+        }
     requireDeclarations = maybe
       (Left (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation))
       Right
       . scopedDeclarationGroupForValue
-    fallbackDeclarations declarations = case mode of
+    fallbackDeclarations declarations mode = case mode of
       QualifiedModuleImport -> Right declarations
       UnqualifiedModuleImport -> Left
         (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)

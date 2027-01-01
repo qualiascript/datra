@@ -61,6 +61,7 @@ import DatraTypes
   , interpretedFunction
   , interpretedValueHasTotalMap
   , isBlockCaptureTarget
+  , isBlockCaptureTarget
   , isLazySyntaxCaptureTarget
   , preparedDependentSlotExpectedType
   , valueContainsOpenInhabitant
@@ -231,6 +232,9 @@ data HeldSettlement
 hasLazySyntaxCapture :: [CompletedCandidateCapture] -> Bool
 hasLazySyntaxCapture = any (maybe False isLazySyntaxCaptureTarget . completedCaptureExpected)
 
+hasBlockCapture :: [CompletedCandidateCapture] -> Bool
+hasBlockCapture = any (maybe False isBlockCaptureTarget . completedCaptureExpected)
+
 branchDeclaredCodomain :: Scope -> StructuralCandidate -> Maybe InterpretedValue
 branchDeclaredCodomain selectedEnvironment candidate =
   let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
@@ -304,6 +308,7 @@ settleHeldCandidate
 settleHeldCandidate env candidate maybeSelected blockers fallback
   | Just selected <- maybeSelected
   , hasLazySyntaxCapture (selectedCaptures selected)
+  , not (hasBlockCapture (selectedCaptures selected))
   , isNothing (blockedPublicationFor selected)
   , selectedHasOnlyReturnBlocker selected =
       HeldSettleAccept selected
@@ -407,6 +412,7 @@ observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate 
     Left failure@(UnknownIdentifier _) -> classifyInterpretingError failure
     Left failure
       | hasLazySyntaxCapture captures
+      , not (hasBlockCapture captures)
       , not (isDispatchRejectionError failure) || any captureHasOpenInhabitant captures ->
           SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
       | otherwise -> classifyInterpretingError failure

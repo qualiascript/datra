@@ -99,7 +99,6 @@ import Evaluation.Scope
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
-  , emptyPreparedModules
   , parseDatraSourceLocatedInScope
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
