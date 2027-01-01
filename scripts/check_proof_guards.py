@@ -3519,6 +3519,178 @@ COALIZING_PUBLIC_GUARDS = {
 }
 
 
+ATLAS_EVALUATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module AtlasEvaluationPublicGuard where
+import Atlas
+import Atlas.Materialization
+import PageElements.Structure
+  ( PageElement, PageElementArrow, SomePageElement, SomePageElementArrow, somePageElement
+  , arrowSource, arrowTarget, somePageElementArrowSource, somePageElementArrowTarget )
+import Pagination (PaginationMorphism, mapPaginationObject, mapPaginationElement)
+
+{-@ observedCoherence :: owner:Atlas a s d o f -> {result:PaginationMorphism s s |
+      mapPaginationObject result == normalizeSomeAtlasElement owner} @-}
+observedCoherence
+  :: Atlas atlasScope scope cellData origin final
+  -> PaginationMorphism scope scope
+observedCoherence = atlasCoherence
+
+{-@ observedPagination :: m:AtlasMorphism sa ta ss ts sd td
+      -> {result:PaginationMorphism ss ts | mapPaginationObject result == mapAtlasMorphismObject m} @-}
+observedPagination
+  :: AtlasMorphism
+       sourceAtlasScope targetAtlasScope
+       sourceScope targetScope sourceCellData targetCellData
+  -> PaginationMorphism sourceScope targetScope
+observedPagination = atlasMorphismPagination
+
+{-@ observedElement :: m:AtlasMorphism sa ta ss ts sd td -> x:PageElement ss a
+      -> {result:SomePageElement ts | result == mapAtlasMorphismObject m (somePageElement x)} @-}
+observedElement
+  :: AtlasMorphism
+       sourceAtlasScope targetAtlasScope
+       sourceScope targetScope sourceCellData targetCellData
+  -> PageElement sourceScope sourceObject
+  -> SomePageElement targetScope
+observedElement = mapAtlasMorphismElement
+
+{-@ observedArrow :: m:AtlasMorphism sa ta ss ts sd td -> edge:PageElementArrow ss x y
+      -> {result:SomePageElementArrow ts |
+           somePageElementArrowSource result == mapAtlasMorphismObject m (somePageElement (arrowSource edge))
+           && somePageElementArrowTarget result == mapAtlasMorphismObject m (somePageElement (arrowTarget edge))} @-}
+observedArrow
+  :: AtlasMorphism
+       sourceAtlasScope targetAtlasScope
+       sourceScope targetScope sourceCellData targetCellData
+  -> PageElementArrow sourceScope sourceObject targetObject
+  -> SomePageElementArrow targetScope
+observedArrow = mapAtlasMorphismArrow
+
+{-@ observedHomPagination :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasMorphismPagination (materializeAtlasHom witness hom)
+           && mapPaginationObject result == mapAtlasMorphismObject (materializeAtlasHom witness hom)} @-}
+observedHomPagination
+  :: AtlasWitness source
+  -> AtlasHom source target
+  -> PaginationMorphism
+       (AtlasObjectPaginationScope source)
+       (AtlasObjectPaginationScope target)
+observedHomPagination = atlasHomPagination
+
+{-@ observedHomElement :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> x:PageElement (AtlasObjectPaginationScope source) a
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasMorphismElement (materializeAtlasHom witness hom) x
+           && result == mapAtlasMorphismObject (materializeAtlasHom witness hom) (somePageElement x)} @-}
+observedHomElement
+  :: AtlasWitness source
+  -> AtlasHom source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> SomePageElement (AtlasObjectPaginationScope target)
+observedHomElement = mapAtlasHomElement
+
+{-@ observedHomArrow :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) x y
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasMorphismArrow (materializeAtlasHom witness hom) edge
+           && somePageElementArrowSource result ==
+                mapAtlasMorphismObject (materializeAtlasHom witness hom) (somePageElement (arrowSource edge))
+           && somePageElementArrowTarget result ==
+                mapAtlasMorphismObject (materializeAtlasHom witness hom) (somePageElement (arrowTarget edge))} @-}
+observedHomArrow
+  :: AtlasWitness source
+  -> AtlasHom source target
+  -> PageElementArrow
+       (AtlasObjectPaginationScope source) sourceObject targetObject
+  -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedHomArrow = mapAtlasHomArrow
+
+{-@ observedOwned :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           mapPaginationObject result == mapAtlasMorphismObject (materializeAtlasHom witness hom)
+           && morphismSourceOwner (materializeAtlasHom witness hom) == atlasWitnessOwner witness
+           && morphismTargetOwner (materializeAtlasHom witness hom) == homTargetOwner witness hom
+           && MorphismCompatible (materializeAtlasHom witness hom)} @-}
+observedOwned :: AtlasWitness source -> AtlasHom source target
+  -> PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+observedOwned witness hom =
+  materializeAtlasHom witness hom `seq` atlasHomPagination witness hom
+
+{-@ observedSymbolic :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> x:PageElement (AtlasObjectPaginationScope source) a
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapSymbolicHomElement witness hom (somePageElement x)} @-}
+observedSymbolic :: AtlasWitness source -> AtlasHom source target
+  -> PageElement (AtlasObjectPaginationScope source) a -> SomePageElement (AtlasObjectPaginationScope target)
+observedSymbolic witness hom x =
+  materializeAtlasHomObjects witness hom (somePageElement x) `seq`
+    mapPaginationElement (atlasHomPagination witness hom) x
+
+{-@ observedSymbolicArrow :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) a b
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           somePageElementArrowSource result ==
+             mapSymbolicHomElement witness hom (somePageElement (arrowSource edge))
+           && somePageElementArrowTarget result ==
+             mapSymbolicHomElement witness hom (somePageElement (arrowTarget edge))} @-}
+observedSymbolicArrow :: AtlasWitness source -> AtlasHom source target
+  -> PageElementArrow (AtlasObjectPaginationScope source) a b -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedSymbolicArrow witness hom edge =
+  materializeAtlasHomObjects witness hom (somePageElement (arrowSource edge)) `seq`
+    materializeAtlasHomObjects witness hom (somePageElement (arrowTarget edge)) `seq`
+      mapAtlasHomArrow witness hom edge
+
+{-@ observedIdentity :: owner:Atlas a s d o f -> source:SomePageElement s
+      -> {result:SomePageElement s | result == normalizeSomeAtlasElement owner source} @-}
+observedIdentity :: Atlas a s d o f -> SomePageElement s -> SomePageElement s
+observedIdentity owner source =
+  let m = identityAtlasMorphism owner
+  in identityMorphismObjects m owner source `seq`
+       mapPaginationObject (atlasMorphismPagination m) source
+"""
+
+ATLAS_EVALUATION_PUBLIC_GUARDS = {
+    f"Atlas evaluation {label}": public_observation_guard(
+        ATLAS_EVALUATION_PUBLIC_SOURCE, "observed" + observation, old, new)
+    for label, observation, old, new in (
+        ("owner coherence", "Coherence", "== normalizeSomeAtlasElement", "/= normalizeSomeAtlasElement"),
+        ("raw callback", "Pagination", "== mapAtlasMorphismObject", "/= mapAtlasMorphismObject"),
+        ("raw element", "Element", "result ==", "result /="),
+        ("raw source", "Arrow", "somePageElementArrowSource result ==", "somePageElementArrowSource result /="),
+        ("raw target", "Arrow", "somePageElementArrowTarget result ==", "somePageElementArrowTarget result /="),
+        ("raw endpoint order", "Arrow", "(arrowSource edge)", "(arrowTarget edge)"),
+        ("materialized pagination", "HomPagination",
+         "result == atlasMorphismPagination", "result /= atlasMorphismPagination"),
+        ("materialized callback", "HomPagination", "== mapAtlasMorphismObject", "/= mapAtlasMorphismObject"),
+        ("materialized element", "HomElement", "== mapAtlasMorphismElement", "/= mapAtlasMorphismElement"),
+        ("materialized occurrence", "HomElement", "== mapAtlasMorphismObject", "/= mapAtlasMorphismObject"),
+        ("materialized arrow", "HomArrow", "== mapAtlasMorphismArrow", "/= mapAtlasMorphismArrow"),
+        ("materialized source", "HomArrow",
+         "somePageElementArrowSource result ==", "somePageElementArrowSource result /="),
+        ("materialized target", "HomArrow",
+         "somePageElementArrowTarget result ==", "somePageElementArrowTarget result /="),
+        ("requires actual ownership", "Owned", "SymbolicHomOwned witness hom", "True"),
+        ("retains source owner", "Owned", "== atlasWitnessOwner", "/= atlasWitnessOwner"),
+        ("retains target owner", "Owned", "== homTargetOwner", "/= homTargetOwner"),
+        ("retains joins", "Owned",
+         "&& MorphismCompatible (materializeAtlasHom witness hom)", "&& not (MorphismCompatible (materializeAtlasHom witness hom))"),
+        ("symbolic pointwise", "Symbolic", "result == mapSymbolicHomElement", "result /= mapSymbolicHomElement"),
+        ("symbolic source", "SymbolicArrow",
+         "somePageElementArrowSource result ==", "somePageElementArrowSource result /="),
+        ("symbolic target", "SymbolicArrow",
+         "somePageElementArrowTarget result ==", "somePageElementArrowTarget result /="),
+        ("identity normalizes", "Identity", "result ==", "result /="),
+    )
+}
+
 MATERIALIZATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -31827,6 +31999,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(ORDERED_COMPOSITION_PUBLIC_SOURCE, ORDERED_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NORMALIZATION_PUBLIC_SOURCE, STABLE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(COALIZING_PUBLIC_SOURCE, COALIZING_PUBLIC_GUARDS)
+        check_group(ATLAS_EVALUATION_PUBLIC_SOURCE, ATLAS_EVALUATION_PUBLIC_GUARDS)
         check_group(MATERIALIZATION_PUBLIC_SOURCE, MATERIALIZATION_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), IDENTITY_MORPHISM_STORAGE_GUARDS)
         check_group(TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE, TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS)

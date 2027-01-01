@@ -534,6 +534,37 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_atlas_evaluation_checks_both_routes_and_actual_owners(self):
+        source = guards.ATLAS_EVALUATION_PUBLIC_SOURCE
+        cases = guards.ATLAS_EVALUATION_PUBLIC_GUARDS
+        self.assertIn("import Atlas\n", source)
+        self.assertNotIn(".Internal", source)
+        for label, method in (
+            ("raw callback", "atlasMorphismPagination"),
+            ("raw element", "mapAtlasMorphismElement"),
+            ("raw source", "mapAtlasMorphismArrow"),
+            ("materialized pagination", "atlasHomPagination"),
+            ("materialized element", "mapAtlasHomElement"),
+            ("materialized arrow", "mapAtlasHomArrow"),
+        ):
+            self.assertIn("proofGuard = " + method, cases["Atlas evaluation " + label])
+        invalid = cases["Atlas evaluation requires actual ownership"]
+        self.assertNotIn("SymbolicHomOwned", invalid)
+        self.assertIn("morphismSourceOwner (materializeAtlasHom witness hom) == atlasWitnessOwner witness", invalid)
+        self.assertIn("MorphismCompatible (materializeAtlasHom witness hom)", invalid)
+        for route in ("raw", "materialized", "symbolic"):
+            first = cases[f"Atlas evaluation {route} source"]
+            second = cases[f"Atlas evaluation {route} target"]
+            self.assertIn("somePageElementArrowSource result /=", first)
+            self.assertIn("somePageElementArrowTarget result ==", first)
+            self.assertIn("somePageElementArrowTarget result /=", second)
+            self.assertIn("somePageElementArrowSource result ==", second)
+        symbolic = cases["Atlas evaluation symbolic source"]
+        self.assertEqual(symbolic.count("materializeAtlasHomObjects witness hom"), 2)
+        self.assertIn("mapAtlasHomArrow witness hom edge", symbolic)
+        self.assertIn("result /= normalizeSomeAtlasElement owner source",
+                      cases["Atlas evaluation identity normalizes"])
+
     def test_pagination_requires_both_arrow_laws_through_the_public_api(self):
         source = guards.PAGINATION_PUBLIC_SOURCE
         cases = guards.PAGINATION_PUBLIC_GUARDS

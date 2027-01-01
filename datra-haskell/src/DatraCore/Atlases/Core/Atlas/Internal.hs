@@ -6,6 +6,7 @@
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
 
 -- | Hidden representation of atlas objects.
 --
@@ -119,6 +120,7 @@ import PageElements.Structure
   , identityPageElementArrow
   , composePageElementArrows
   , normalizePageElementAt
+  , normalizeSomePageElementAt
   , normalizePageElementArrowAt
   , normalizePageElementIdempotentAt
   , normalizePageElementReachableAt
@@ -132,6 +134,9 @@ import Pagination
   , PaginationMorphism
   , paginationCardinality
   , paginationCoherence
+#ifdef DATRA_LIQUID
+  , mapPaginationObject
+#endif
   , paginationFolio
   , paginationPageElements
   )
@@ -865,13 +870,13 @@ normalizeAtlasArrowTraceValid owner arrow =
 
 -- | The idempotent pagination endomorphism selecting the finite
 -- representatives used by this atlas.
---
--- This will become the object idempotent in the Karoubi-style presentation of
--- atlas morphisms.
+-- ALIGN: ATLAS-COHERENCE-RAW-ACTION.
+{-@ atlasCoherence :: owner:Atlas a s d o f -> {result:PaginationMorphism s s |
+      mapPaginationObject result == normalizeSomeAtlasElement owner} @-}
 atlasCoherence
   :: Atlas atlasScope scope cellData origin final
   -> PaginationMorphism scope scope
-atlasCoherence = paginationCoherence . atlasPagination
+atlasCoherence (Atlas pages _) = paginationCoherence pages
 
 {-@ predicate AtlasValidCell A X = Elements.pageElementTraceValid (atlasPageElements A) X @-}
 {-@ predicate AtlasValidArrow A H = AtlasValidCell A (arrowSource H) && AtlasValidCell A (arrowTarget H) @-}
@@ -1209,7 +1214,10 @@ atlasCoherenceIdempotent owner =
 -- ALIGN: ATLAS-RAW-OBJECT-NORMALIZATION.
 {-@ reflect normalizeSomeAtlasElement @-}
 normalizeSomeAtlasElement :: Atlas a s d o f -> SomePageElement s -> SomePageElement s
-normalizeSomeAtlasElement owner (SomePageElement source) = SomePageElement (normalizeAtlasElement owner source)
+normalizeSomeAtlasElement owner =
+  normalizeSomePageElementAt
+    (atlasDataFinalPage (storedAtlasData owner))
+    (atlasDataTraceLimit (storedAtlasData owner))
 
 -- | The existential observation retains the exact normalized typed occurrence.
 -- ALIGN: ATLAS-RAW-OBJECT-NORMALIZATION-RETAINS.

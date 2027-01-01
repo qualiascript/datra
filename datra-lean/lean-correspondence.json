@@ -13818,6 +13818,41 @@
       "haskell_declaration": "pagination",
       "lean_namespace": "Datra.Executable.Pagination",
       "lean_declaration": "withScope"
+    },
+    {
+      "id": "ATLAS-COHERENCE-RAW-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasCoherence",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "coherence_action"
+    },
+    {
+      "id": "ATLAS-EVALUATED-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "atlasMorphismPagination",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_pagination"
+    },
+    {
+      "id": "ATLAS-EVALUATED-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "mapAtlasMorphismArrow",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_arrow"
+    },
+    {
+      "id": "ATLASHOM-EVALUATED-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "atlasHomPagination",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_at"
+    },
+    {
+      "id": "ATLASHOM-EVALUATED-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_declaration": "mapAtlasHomArrow",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "evaluated_hom_arrow"
     }
   ],
   "modules": [
@@ -13864,6 +13899,7 @@
         "atlasNormalizationArrow",
         "normalizeAtlasElementTraceValid",
         "normalizeAtlasArrowTraceValid",
+        "atlasCoherence",
         "atlasDescriptionMembership",
         "atlasAcceptsDatumNormalized",
         "atlasDataAt",
@@ -14056,16 +14092,27 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
       "module": "Atlas.Morphism.Evaluation.Internal",
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "mapAtlasMorphismElement",
+        "atlasMorphismPagination",
+        "mapAtlasMorphismArrow"
+      ],
       "types": [],
       "aliases": [],
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
       "embeddings": [],
-      "refinements": [],
+      "refinements": [
+        "mapAtlasMorphismElement",
+        "atlasMorphismPagination",
+        "mapAtlasMorphismArrow",
+        "atlasHomPagination",
+        "mapAtlasHomElement",
+        "mapAtlasHomArrow"
+      ],
       "variances": [],
       "refined_instances": []
     },

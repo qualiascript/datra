@@ -35,6 +35,7 @@ import Executable.Atlas.CoveredAction
 import Executable.Atlas.CoveredConsumer
 import Executable.Atlas.CoveredPath
 import Executable.Atlas.IncludedPagination
+import Executable.Atlas.Evaluation
 import Executable.Atlas.ImageElimination
 import Executable.Atlas.CoalitionElimination
 import Executable.Atlas.Coalization

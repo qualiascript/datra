@@ -1,4 +1,5 @@
 import Executable.Atlas.TransposalObjectIndex
+import Executable.Pagination.Public
 
 namespace Datra.Executable.Atlas.RawObject
 open CategoryTheory
@@ -24,7 +25,7 @@ def mapArrow {X Y : Atlas} (op : Operation X Y) (law : PreservesArrows op)
 
 /-- This is the pagination before restricting the domain to genuine cells. -/
 def spine (op : Operation X Y) (law : PreservesArrows op) :
-    PageElement X.pages ⥤ PageElement Y.pages where
+    Pagination.Action X.pagination Y.pagination where
   obj := object op
   map := mapArrow op law
 
@@ -73,16 +74,15 @@ theorem pagination_element (op : Operation X Y) (law : PreservesArrows op) (x : 
     (spine op law).obj x.val = ((pagination op law).mapObject x).val :=
   object_owning op x
 
+theorem pagination_restricts (op : Operation X Y) (law : PreservesArrows op) :
+    Pagination.Restricts (spine op law) (pagination op law) :=
+  pagination_element op law
+
 theorem pagination_arrow (op : Operation X Y) (law : PreservesArrows op)
     {x y : X.Element} (edge : x ⟶ y) :
     HEq ((spine op law).map (show x.val ⟶ y.val from edge))
-      ((pagination op law).mapArrow edge) := by
-  have agree {a b c d : PageElement Y.pages} (ha : a = c) (hb : b = d)
-      (first : a.Arrow b) (second : c.Arrow d) : HEq first second := by
-    cases ha
-    cases hb
-    exact heq_of_eq (Subsingleton.elim _ _)
-  exact agree (pagination_element op law x) (pagination_element op law y) _ _
+      ((pagination op law).mapArrow edge) :=
+  (pagination_restricts op law).arrow edge
 
 /-- All three wrappers project the materialized Hom's pagination. The
 semantic comparison is an equality of functors on the owning domain. -/

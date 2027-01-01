@@ -1115,6 +1115,29 @@ testAtlasOwnedElements =
               (AtlasOwnership.normalizeAtlasOwnedElement owner owned))) ==
             (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0)))
 
+        let elements = atlasPageElements owner
+        case (pageElementIndex elements 100 (finiteOrdinal 5),
+              pageElementIndex elements 1 (finiteOrdinal 1)) of
+          (Just high, Just low) ->
+            withPageElement (pageElement high) $ \padded ->
+            withPageElement (pageElement low) $ \intermediate -> do
+              let witness = atlasWitness owner
+                  morphism = identityAtlasMorphism owner
+                  edge = pageElementArrow padded intermediate
+                  normalized = normalizeAtlasElement owner padded
+                  agrees packed = withPageElementArrow packed $ \mapped ->
+                    sameOccurrenceObservations (arrowSource mapped) normalized
+                      && sameOccurrenceObservations (arrowTarget mapped) intermediate
+              assert "Atlas identity evaluates a padded arrow on the full spine"
+                ( agrees (mapAtlasMorphismArrow morphism edge)
+                  && agrees (mapPaginationArrow (atlasMorphismPagination morphism) edge)
+                )
+              assert "symbolic identity evaluates both endpoints at the witnessed owner"
+                ( agrees (mapAtlasHomArrow witness Category.id edge)
+                  && agrees (mapPaginationArrow (atlasHomPagination witness Category.id) edge)
+                )
+          _ -> fail "expected a padded occurrence over the intermediate Boolean page"
+
 testOwnedTransposalElements :: IO ()
 testOwnedTransposalElements = do
   let inspect source =
