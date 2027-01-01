@@ -31450,6 +31450,87 @@ def dominion_component_guards(source, prefix):
     }
 
 
+def dominion_traversal_observations(*, ranked):
+    """Observe both public constructors in their exported argument order."""
+    if ranked:
+        name, scope, pagination = "Ranked", "", "(RankedDominionPaginationScope b)"
+        argument_order = "source target insertion"
+    else:
+        name, scope, pagination = "Chained", " scope", "scope"
+        argument_order = "target insertion source"
+    prefix = name.lower()
+    owner = f"{name}DominionAtlas t{scope} b"
+    obj = f"{name}DominionAtlasObject t{scope} b"
+    raw = f"CoalitionData t {pagination} ({name}DominionCellData b)"
+    constructor = f"{prefix}DominionInsertionTraversal {argument_order}"
+    return rf"""
+{{-@ observed{name}Assembly :: source:DominionAtlas s a -> target:{owner}
+      -> insertion:DomanialInsertion a b -> other:DomanialInsertion a b
+      -> {{result:StableAtlasTransversal (DominionAtlasObject s a) ({obj}) |
+           stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas source))
+           && stableCoalitionTargetOwner result == Just (atlasOwner ({prefix}DominionAtlas target))
+           && DominionTraversal source ({prefix}DominionAtlas target)
+                ({prefix}CoalitionInsertion target insertion) ({prefix}ComponentBackward insertion)
+                ({prefix}ComponentLeftInverse target insertion) result}} @-}}
+observed{name}Assembly :: DominionAtlas s a -> {owner}
+  -> DomanialInsertion a b -> DomanialInsertion a b
+  -> StableAtlasTransversal (DominionAtlasObject s a) ({obj})
+observed{name}Assembly source target insertion _ = {constructor}
+
+{{-@ observed{name}Lookup :: source:DominionAtlas s a -> target:{owner}
+      -> insertion:DomanialInsertion a b -> raw:{raw}
+      -> {{result:Maybe (CoalitionData s (DominionPaginationScope a) (DominionCellData a)) |
+           result == coalitionInsertionPreimage source ({prefix}CoalitionInsertion target insertion) raw}} @-}}
+observed{name}Lookup :: DominionAtlas s a -> {owner} -> DomanialInsertion a b
+  -> {raw} -> Maybe (CoalitionData s (DominionPaginationScope a) (DominionCellData a))
+observed{name}Lookup source target insertion raw = stableCoalitionRawPreimage ({constructor}) raw
+"""
+DOMINION_TRAVERSAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
+module DominionTraversalPublicGuard where
+
+import Atlas (atlasOwner)
+import Coalition.Element.Data (CoalitionData)
+import DomanialInclusion.Coalition (coalitionInsertionPreimage)
+import DomanialInclusion.Data (DominionCellData)
+import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas)
+import DomanialInsertion (DomanialInsertion)
+import RankedDominionAtlas
+import RankedDominionAtlas.Coalition (rankedCoalitionInsertion, rankedComponentBackward, rankedComponentLeftInverse)
+import RankedDominionAtlas.Pagination (RankedDominionPaginationScope)
+import ChainedDominionAtlas
+import ChainedDominionAtlas.Coalition (chainedCoalitionInsertion, chainedComponentBackward, chainedComponentLeftInverse)
+-- The public StableAtlasTransversal facade re-exports these observers unchanged.
+import StableAtlasTransversal.Core
+  (StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionRawPreimage)
+""" + dominion_traversal_observations(ranked=True) + dominion_traversal_observations(ranked=False)
+
+
+def dominion_traversal_guards(name):
+    source = DOMINION_TRAVERSAL_PUBLIC_SOURCE
+    prefix = name.lower()
+    cases = {
+        f"{prefix} traversal {label}": public_observation_guard(source, f"observed{name}Assembly", old, new)
+        for label, old, new in (
+            ("retains its source", "stableCoalitionSourceOwner result ==", "stableCoalitionSourceOwner result /="),
+            ("retains its target", "stableCoalitionTargetOwner result ==", "stableCoalitionTargetOwner result /="),
+            ("retains the coalition insertion", "CoalitionInsertion target insertion", "CoalitionInsertion target other"),
+            ("retains the component decoder", "ComponentBackward insertion", "ComponentBackward other"),
+        )
+    }
+    cases[f"{prefix} traversal uses the supplied inverse on every raw coalition"] = public_observation_guard(
+        source, f"observed{name}Lookup", "result == coalitionInsertionPreimage", "result /= coalitionInsertionPreimage")
+    return cases
+
+
+DOMINION_TRAVERSAL_PUBLIC_GUARDS = dominion_traversal_guards("Ranked") | dominion_traversal_guards("Chained")
+
+
 RANKED_COALITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -32728,6 +32809,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHAINED_COVERAGE_PUBLIC_SOURCE, CHAINED_COVERAGE_PUBLIC_GUARDS)
         check_group(RANKED_COVERAGE_PUBLIC_SOURCE, RANKED_COVERAGE_PUBLIC_GUARDS)
         check_group(TWO_PAGE_COVERAGE_PUBLIC_SOURCE, TWO_PAGE_COVERAGE_PUBLIC_GUARDS)
+        check_group(DOMINION_TRAVERSAL_PUBLIC_SOURCE, DOMINION_TRAVERSAL_PUBLIC_GUARDS)
         check_group(CHAINED_COALITION_PUBLIC_SOURCE, CHAINED_COALITION_PUBLIC_GUARDS)
         check_group(RANKED_COALITION_PUBLIC_SOURCE, RANKED_COALITION_PUBLIC_GUARDS)
         check_group(DOMINC_COMPONENT_PUBLIC_SOURCE, DOMINC_COMPONENT_PUBLIC_GUARDS)

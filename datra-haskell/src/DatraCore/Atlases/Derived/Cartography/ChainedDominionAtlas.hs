@@ -1,3 +1,10 @@
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
+
 -- | A two-page Atlas map presenting a dominion along a supplied chain.
 --
 -- The extent carries the entire dominion. Each final-chain cell carries the
@@ -18,12 +25,8 @@ module ChainedDominionAtlas
   , chainedDominionInsertionTraversal
   ) where
 
-import Atlas (atlasWitness)
-import DomanialInclusion
-  ( DominionAtlas
-  , DominionAtlasObject
-  , coaToDomInc
-  )
+import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject)
+import DomanialInclusion.Traversal (dominionTraversal)
 import DomanialInsertion (DomanialInsertion)
 import ChainedDominionAtlas.Canonical
   ( CanonicalChainedDominion (..), CanonicalChainedAtlasScope, CanonicalChainedPaginationScope
@@ -36,11 +39,21 @@ import ChainedDominionAtlas.Data (ChainedDominionCellData)
 import ChainedDominionAtlas.Owner
   ( ChainedDominionAtlas, ChainedDominionAtlasObject, chainedDominionAtlas, withChainedDominionAtlas
   )
-import StableAtlasTransversal (StableAtlasTransversal)
+import StableAtlasTransversal.Core (StableAtlasTransversal)
 
 -- | Lift an insertion between dominions to the stable traversal into a
 -- chained Atlas map.
 -- ALIGN: CHAINED-INSERTION-TRAVERSAL.
+{-@ opaque-reflect chainedCoalitionInsertion @-}
+{-@ opaque-reflect chainedComponentLeftInverse @-}
+{-@ opaque-reflect chainedDominionInsertionTraversal @-}
+{-@ chainedDominionInsertionTraversal :: owner:ChainedDominionAtlas ownerScope scope value
+      -> insertion:DomanialInsertion source value -> sourceOwner:DominionAtlas sourceScope source
+      -> {result:StableAtlasTransversal (DominionAtlasObject sourceScope source)
+                  (ChainedDominionAtlasObject ownerScope scope value) |
+           DominionTraversal sourceOwner (chainedDominionAtlas owner)
+             (chainedCoalitionInsertion owner insertion) (chainedComponentBackward insertion)
+             (chainedComponentLeftInverse owner insertion) result} @-}
 chainedDominionInsertionTraversal
   :: ChainedDominionAtlas owner scope value
   -> DomanialInsertion source value
@@ -49,7 +62,7 @@ chainedDominionInsertionTraversal
        (DominionAtlasObject sourceOwner source)
        (ChainedDominionAtlasObject owner scope value)
 chainedDominionInsertionTraversal owner insertion sourceOwner =
-  coaToDomInc sourceOwner (atlasWitness (chainedDominionAtlas owner))
+  dominionTraversal sourceOwner (chainedDominionAtlas owner)
     (chainedCoalitionInsertion owner insertion)
-    (\_ -> chainedComponentBackward insertion)
+    (chainedComponentBackward insertion)
     (chainedComponentLeftInverse owner insertion)

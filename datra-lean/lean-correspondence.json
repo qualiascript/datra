@@ -8493,6 +8493,27 @@
       "lean_declaration": "rankedCoalitionInsertion"
     },
     {
+      "id": "DOMINC-ORIGIN-BACKWARD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Traversal.hs",
+      "haskell_declaration": "traversalBackward",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native.OriginTraversal",
+      "lean_declaration": "traversalBackward"
+    },
+    {
+      "id": "DOMINC-ORIGIN-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Traversal.hs",
+      "haskell_declaration": "traversalLeftInverse",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native.OriginTraversal",
+      "lean_declaration": "traversalLeftInverse"
+    },
+    {
+      "id": "DOMINC-ORIGIN-ASSEMBLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Traversal.hs",
+      "haskell_declaration": "dominionTraversal",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native.OriginTraversal",
+      "lean_declaration": "dominionTraversal"
+    },
+    {
       "id": "RANKED-INSERTION-TRAVERSAL",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs",
       "haskell_declaration": "rankedDominionInsertionTraversal",
@@ -17549,14 +17570,20 @@
       "module": "ChainedDominionAtlas",
       "types": [],
       "reflected": [],
-      "refinements": [],
+      "refinements": [
+        "chainedDominionInsertionTraversal"
+      ],
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "chainedCoalitionInsertion",
+        "chainedComponentLeftInverse",
+        "chainedDominionInsertionTraversal"
+      ],
       "variances": [],
       "refined_instances": []
     },
@@ -17626,14 +17653,20 @@
       "module": "RankedDominionAtlas",
       "types": [],
       "reflected": [],
-      "refinements": [],
+      "refinements": [
+        "rankedDominionInsertionTraversal"
+      ],
       "lean_target": "Datra.Executable.RankedDominionAtlas",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "rankedCoalitionInsertion",
+        "rankedComponentLeftInverse",
+        "rankedDominionInsertionTraversal"
+      ],
       "variances": []
     },
     {
@@ -17755,6 +17788,32 @@
       "refined_instances": [],
       "variances": [],
       "measures": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Traversal.hs",
+      "module": "DomanialInclusion.Traversal",
+      "reflected": [
+        "traversalBackward"
+      ],
+      "opaque_reflected": [
+        "atlasWitnessData",
+        "traversalLeftInverse"
+      ],
+      "types": [],
+      "aliases": [],
+      "predicates": [
+        "DominionTraversal"
+      ],
+      "refinement_aliases": [
+        "OriginInsertion",
+        "OriginComponentLaw"
+      ],
+      "refinements": [
+        "traversalLeftInverse",
+        "dominionTraversal"
+      ],
+      "lean_target": "Datra.Executable.DomanialInclusion.Native.OriginTraversal",
+      "coverage": "partial"
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",

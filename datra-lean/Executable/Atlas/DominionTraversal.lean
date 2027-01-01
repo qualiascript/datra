@@ -20,16 +20,20 @@ structure OriginTraversal (Source : Type) (target : AtlasAllocation Owner) where
         (((insertion.map x).toElement (produced x).sourceInvariant.carrier).source.toOrigin ≫
           eqToHom same.symm)) = some x
 
+namespace OriginTraversal
+
 variable {target : AtlasAllocation Owner} (input : OriginTraversal Source target)
 
 /-- An occurrence chooses the datum type. Decoding inspects only the datum. -/
-def OriginTraversal.traversalBackward
+-- ALIGN: DOMINC-ORIGIN-BACKWARD.
+def traversalBackward
     (occurrence : PageElement target.atlasDescription.pagination.pages) :
     target.atlasDescription.cellData occurrence.cell → Option Source :=
   input.decoder occurrence.cell
 
 /-- Opening the public witness transports the same forward datum. -/
-theorem OriginTraversal.traversalLeftInverse (occurrence : target.toAtlas.Element)
+-- ALIGN: DOMINC-ORIGIN-INVERSE.
+theorem traversalLeftInverse (occurrence : target.toAtlas.Element)
     (same : occurrence = FolioData.ValidElement.originElement target.toAtlas.pages) (x : Source) :
     input.traversalBackward occurrence.val
       (witnessDatum (atlasWitness target.toAtlas) rfl (input.insertion.map x)
@@ -39,7 +43,7 @@ theorem OriginTraversal.traversalLeftInverse (occurrence : target.toAtlas.Elemen
   rw [witnessDatumAt]
   exact input.inverse occurrence same x
 
-def OriginTraversal.toPublic :
+def toPublic :
     PublicInsertion Source target (atlasWitness target.toAtlas) rfl where
   insertion := input.insertion
   produced := input.produced
@@ -47,17 +51,18 @@ def OriginTraversal.toPublic :
   leftInverse := input.traversalLeftInverse
 
 /-- Assemble the native arrow using exactly the retained target and insertion. -/
-def OriginTraversal.dominionTraversal (source : DominionAtlas Source) : Hom source target :=
+-- ALIGN: DOMINC-ORIGIN-ASSEMBLY.
+def dominionTraversal (source : DominionAtlas Source) : Hom source target :=
   input.toPublic.nativeArrow source
 
 /-- The entire insertion survives, including the inverse off the image. -/
-theorem OriginTraversal.dominionTraversal_insertion (source : DominionAtlas Source) :
+theorem dominionTraversal_insertion (source : DominionAtlas Source) :
     Native.domIncToCoa source (input.dominionTraversal source) = input.insertion :=
   Native.domIncToCoa_coaToDomInc source input.toPublic
 
 /-- The component packet carries the target's acceptance test and applies
 the supplied decoder to every accepted datum at its origin. -/
-theorem OriginTraversal.dominionTraversal_component (source : DominionAtlas Source)
+theorem dominionTraversal_component (source : DominionAtlas Source)
     (occurrence : source.atlas.Element) :
     let origin := (FolioData.ValidElement.originElement target.toAtlas.pages).val
     dominionComponentInverse source (atlasWitness target.toAtlas) (Y := target)
@@ -67,6 +72,7 @@ theorem OriginTraversal.dominionTraversal_component (source : DominionAtlas Sour
   (PublicInsertion.indexed_component source input.toPublic occurrence).trans
     (PublicInsertion.rawComponent_spec source input.toPublic occurrence.val)
 
+end OriginTraversal
 end DomanialInclusion.Native
 
 /-- Every public component law recovers its source from the dependent pair

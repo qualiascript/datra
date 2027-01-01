@@ -1006,6 +1006,25 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("result /= preimage", batch.source)
             self.assertIn("/= Just value", batch.source)
 
+    def test_dominion_traversals_observe_both_public_arrows_in_one_batch(self):
+        source = guards.DOMINION_TRAVERSAL_PUBLIC_SOURCE
+        cases = guards.DOMINION_TRAVERSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 10)
+        self.assertNotIn("import DomanialInclusion.Internal", baseline.source)
+        self.assertNotIn("import DomanialInclusion.Traversal", baseline.source)
+        for prefix, args in (("ranked", "source target insertion"), ("chained", "target insertion source")):
+            call = f"{prefix}DominionInsertionTraversal {args}"
+            self.assertIn(f"stableCoalitionRawPreimage ({call}) raw", baseline.source)
+            self.assertIn(f"{prefix}CoalitionInsertion target insertion", baseline.source)
+            self.assertIn(f"{prefix}ComponentLeftInverse target insertion", baseline.source)
+            self.assertEqual(sum(label.startswith(prefix + " traversal ") for label in cases), 5)
+            decoder = cases[f"{prefix} traversal retains the component decoder"]
+            self.assertIn(f"{prefix}ComponentBackward other", decoder)
+            self.assertIn(f"{prefix}CoalitionInsertion target insertion", decoder)
+            self.assertIn(f"{prefix}CoalitionInsertion target other", batch.source)
+            self.assertIn(f"result /= coalitionInsertionPreimage source ({prefix}CoalitionInsertion", batch.source)
+
     def test_chained_insertion_has_a_restricted_image_and_unrestricted_lookup(self):
         source = guards.CHAINED_COALITION_PUBLIC_SOURCE
         cases = guards.CHAINED_COALITION_PUBLIC_GUARDS

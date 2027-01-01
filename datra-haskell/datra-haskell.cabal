@@ -411,6 +411,7 @@ library
         Coalition.Action
         Coalition.Action.Image
         DomanialInclusion.Internal
+        DomanialInclusion.Traversal
         DomanialInclusion.Hom
         DomanialInclusion.LiquidInternal
         DomanialInclusion.Coalition
