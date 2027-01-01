@@ -5131,10 +5131,26 @@ pr3fFunAndCoalizedCollectionTests =
             "vals@(range 0 to 5)"
         assertEqual "renamed fun_body rule preserves productive prefix access" "(1; 1; 1; 1)"
           =<< evalFunText
-            [ "rule `fix %(Expr)` := (Expr -> Any) fun_body"
+            [ "rule `fix %(Expr)` := ((&_e :: Expr) -> fun_type _e) fun_body"
             , "vals := fix (1, this)"
             ]
             "vals@(range 0 to 3)"
+        assertEqual "indirect dependent signature attaches fun_body cleanly" "720"
+          =<< evalFunText
+            [ "sig := ((&_e :: Expr) -> fun_type _e)"
+            , "rule `fix %(Expr)` := sig fun_body"
+            , "inlineFact := fix ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))"
+            ]
+            "inlineFact 6"
+        anyVal <- evalFunVal [] "Any"
+        assertBool "fun_type on abstract Expr returns Any"
+          . valuesProveEqual anyVal =<< evalFunVal [] "fun_type Expr"
+        intToIntSig <- evalFunVal [] "({n? : Int} -> Int)"
+        factVal <- evalFunVal [] "fun ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))"
+        assertEqual "fun with attached signature preserves function contract" (DecisionProved ())
+          (decideValueSubfederation factVal intToIntSig)
+        assertEqual "fun with explicit specification validates target contract" "5 ~> Nat"
+          =<< evalFunText [] "fun (5 ~> Nat)"
         fnA <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
         fnB <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
         assertBool "closure over fun_body treats fun's this as local and proves structural equality"
@@ -5233,7 +5249,7 @@ pr3fFunAndCoalizedCollectionTests =
       , "let NatLimit := from 0 to Infinity"
       , "let Int := [Nat; $Complement?]"
       , "let IntLimit := [NatLimit; $Complement?]"
-      , "rule `fun %(Expr)` := (Expr -> Any) fun_body"
+      , "rule `fun %(Expr)` := ((&_e :: Expr) -> fun_type _e) fun_body"
       , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
       , "let List := (&T? -> Any) (do yield [fun (() | (T; this))])"
       , "InhabitedList := (&T? -> Any) (do yield [T; List T])"

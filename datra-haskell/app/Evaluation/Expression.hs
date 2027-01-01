@@ -19,6 +19,7 @@ module Evaluation.Expression
   , executeExpressionBlock
   , executeExpressionBlockAt
   , evaluateFixedPointCall
+  , evaluateFixedPointTypeCall
   , unseededDeclarationEvidencePolicy
   ) where
 
@@ -75,6 +76,7 @@ import Evaluation.Expression.StringTemplate
 import Evaluation.Expression.With qualified as With
 import Evaluation.Function
   ( createFunctionWithEvaluatedTypes
+  , createPrimitiveFunctionWithEvaluatedTypes
   , evaluateFunctionType
   , prepareFunctionSignature
   , seedCallableValue
@@ -84,6 +86,7 @@ import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
+import Evaluation.Scope.OpenFrame (contextualOpenFrame, decideOpenFrameDependency)
 import Evaluation.Scope.Internal
   ( DeclarationEvidencePolicy
   , DependentDeclarationBinding (EvaluatedDeclarationBinding, SourceDeclarationBinding)
@@ -238,22 +241,47 @@ evaluateWithExpression
 evaluateWithExpression scope withExpr =
   runEval rootEvaluationIdentity scope (With.evaluateWithExpressionM withExpr)
 
+-- | Shared evaluation of recursive list/stream functors without forcing tails.
+evaluateRecursiveCollectionM :: RecursiveCollection -> EvalM InterpretedValue
+evaluateRecursiveCollectionM collection = do
+  scope <- askScope
+  elementType <- evalExpression (recursiveCollectionElement collection)
+  liftEitherEval $ withProtected1 (scopeActivation scope) elementType $ \actualElement ->
+    pure $ case collection of
+      RecursiveList _ -> listTypeValue actualElement
+      RecursiveStream _ -> streamTypeValue actualElement
+
 -- | Shared fixed-point evaluator backing both core 'Fun' and @Datra.fun_body@:
 -- recognizes recursive list/stream functors without forcing their tails and
 -- ties all other fixed points lazily over local 'ContextualThis'.
 evaluateFixedPointM :: Expression -> EvalM InterpretedValue
 evaluateFixedPointM operand =
   case recursiveCollection operand of
-    Just collection -> do
-      scope <- askScope
-      elementType <- evalExpression (recursiveCollectionElement collection)
-      liftEitherEval $ withProtected1 (scopeActivation scope) elementType $ \actualElement ->
-        pure $ case collection of
-          RecursiveList _ -> listTypeValue actualElement
-          RecursiveStream _ -> streamTypeValue actualElement
+    Just collection -> evaluateRecursiveCollectionM collection
     Nothing ->
       tieEvalKnot $ \recursive ->
         evalInContextualContinuationScopeM ContextualThis recursive operand
+
+-- | Non-forcing result-type computation backing @Datra.fun_type@: preserves
+-- recursive collection types, attached function signatures (when independent
+-- of @this@), and explicit specification targets (when independent of @this@),
+-- falling back to @Any@ without double-evaluating bodies or diverging on
+-- infinite knots.
+evaluateFixedPointTypeM :: Expression -> EvalM InterpretedValue
+evaluateFixedPointTypeM operand
+  | Just collection <- recursiveCollection operand =
+      evaluateRecursiveCollectionM collection
+  | Just (domain, codomain) <- attachedFunctionSignature operand
+  , independentOfThis domain
+  , independentOfThis codomain =
+      evalExpression (FunctionTypeExpression domain codomain)
+  | MapSpecification _ target <- operand
+  , independentOfThis target =
+      evalExpression target
+  | otherwise = pure anyTypeValue
+  where
+    independentOfThis =
+      decisionRefuted . decideOpenFrameDependency (contextualOpenFrame ContextualThis)
 
 -- | Entry point for @Datra.fun_body@, unpacking a captured @Datra.Expr@ and
 -- evaluating its fixed point in its captured lexical origin scope.
@@ -263,6 +291,17 @@ evaluateFixedPointCall arg = case interpretedSyntaxExpression arg of
     withEvalScope (capturedSyntaxOrigin captured)
       (evaluateFixedPointM (capturedSyntaxExpression captured))
   Nothing -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
+-- | Entry point for @Datra.fun_type@: computes the non-forcing result type for
+-- a captured @Datra.Expr@ and returns @Any@ for abstract/open @Datra.Expr@.
+evaluateFixedPointTypeCall :: InterpretedValue -> EvalM InterpretedValue
+evaluateFixedPointTypeCall arg
+  | Just captured <- interpretedSyntaxExpression arg =
+      withEvalScope (capturedSyntaxOrigin captured)
+        (evaluateFixedPointTypeM (capturedSyntaxExpression captured))
+  | decisionProved (decideValueSubfederation arg (syntaxCategoryTypeValue ExpressionAST)) =
+      pure anyTypeValue
+  | otherwise = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 evalExpressionM :: Expression -> EvalM InterpretedValue
 evalExpressionM expressionValue = do
@@ -379,8 +418,10 @@ evalExpressionM expressionValue = do
               GenericSum -> AST.operatorPreferredSymbol AST.ExponentiationOperator))
     FunctionTypeExpression domain codomain -> do
       prepared <- withoutActiveGenericsM (prepareFunctionSignature domain codomain)
-      attach <- captureEval (constructFunction (domain, codomain) prepared)
-      liftEitherEval (evaluateFunctionType protection expressionValue prepared (Just attach))
+      attachBlock <- captureEval (constructFunction (domain, codomain) prepared)
+      attachPrim <- captureEval (createPrimitiveFunctionWithEvaluatedTypes codomain prepared)
+      liftEitherEval (evaluateFunctionType protection expressionValue prepared
+        (Just (FunctionSignatureAttachment attachBlock attachPrim)))
     FunctionApplication function argument
       | Just (domain, codomain) <- functionTypeSignature function -> do
           let seedAction = evalExpression argument >>= seedValue
@@ -391,9 +432,12 @@ evalExpressionM expressionValue = do
           argumentValue <- evalExpression argument
           case interpretedExpressionBlock argumentValue of
             Just block -> constructFunction (domain, codomain) prepared block
-            Nothing -> do
-              callable <- liftEitherEval (evaluateFunctionType protection function prepared Nothing)
-              applyDeclarationValue scope callable argumentValue
+            Nothing
+              | Just _ <- interpretedFunctionBody argumentValue ->
+                  createPrimitiveFunctionWithEvaluatedTypes codomain prepared argumentValue
+              | otherwise -> do
+                  callable <- liftEitherEval (evaluateFunctionType protection function prepared Nothing)
+                  applyDeclarationValue scope callable argumentValue
     FunctionApplication function argument -> do
       supplied <- deferEval (evalExpression argument)
       callable <- evalExpression function

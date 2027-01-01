@@ -108,6 +108,7 @@ module Evaluation.Value
   , EvaluatedFunctionInvocation (..)
   , FunctionInvoker
   , CodomainValidation (..)
+  , FunctionSignatureAttachment (..)
   , FunctionKind (..)
   , EvaluatedFunction (..)
   , EvaluatedExpressionBlockClosure

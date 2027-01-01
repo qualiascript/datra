@@ -33,7 +33,7 @@ Datra@(
                 ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
 
             rule `do %(_b : Datra.Block)? yield %(_e : Datra.Expr)` := Datra@(do _b yield _e)
-            rule `fun %(Datra.Expr)` := (Datra.Expr -> Any) Datra.fun_body
+            rule `fun %(Datra.Expr)` := ((&_e :: Datra.Expr) -> Datra.fun_type _e) Datra.fun_body
             rule `if %Bool [(then %(Datra.Expr)); (else %(Datra.Expr))?]` :=
                 (((Bool; [Datra.Expr; Datra.Expr]) | (Bool; [Datra.Expr])) -> Any) Datra.if_body
             rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body

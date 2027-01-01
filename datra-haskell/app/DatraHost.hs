@@ -22,6 +22,7 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
   , evaluateFixedPointCall
+  , evaluateFixedPointTypeCall
   , runEval
   , unseededDeclarationEvidencePolicy
   )
@@ -86,6 +87,21 @@ hostDeclarations = do
     , canonicalMember "fun_body"
         (makePrimitiveFunctionBodyWithIdentity FixedPointBody Nothing
           (\callId _ arg -> runEval callId (isolatedScopeAt callId) (evaluateFixedPointCall arg)))
+    , canonicalMember "fun_type"
+        (makeCallableFunctionValue
+          (syntaxCategoryTypeValue ExpressionAST)
+          anyTypeValue
+          Nothing
+          (makePrimitiveFunctionBodyIdentity FixedPointTypeBody)
+          []
+          (\callId _ preparedCall ->
+            runEval callId (isolatedScopeAt callId) $
+              EvaluatedFunctionInvocation
+                <$> evaluateFixedPointTypeCall (functionPreparedArgument preparedCall)
+                <*> pure (Just anyTypeValue))
+          EnforceStaticCodomain
+          Nothing
+          Nothing)
     ]
   pure
     ( members

@@ -69,6 +69,7 @@ module DatraTypes
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
+  , FunctionSignatureAttachment (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
   , NativeDeclarationHook (..)
@@ -76,7 +77,7 @@ module DatraTypes
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , attachPrimitiveBodyToSignature
+  , primitiveFunctionBodyParts
   , withFunctionSyntax
   , interpretedFunctionBodyValue
   , ExpressionBlock
@@ -1014,6 +1015,7 @@ import Evaluation.Value
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
+  , FunctionSignatureAttachment (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
   , EvaluatedFunctionInvocation (..)
@@ -1021,7 +1023,7 @@ import Evaluation.Value
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , attachPrimitiveBodyToSignature
+  , primitiveFunctionBodyParts
   , withFunctionSyntax
   , interpretedFunctionBodyValue
   , makeExpressionBlockValue

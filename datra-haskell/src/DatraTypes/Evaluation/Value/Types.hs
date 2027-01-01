@@ -48,6 +48,7 @@ module Evaluation.Value.Types
   , EvaluatedFunctionInvocation (..)
   , FunctionInvoker
   , CodomainValidation (..)
+  , FunctionSignatureAttachment (..)
   , FunctionKind (..)
   , EvaluatedFunction (..)
     -- * Expression blocks
@@ -549,15 +550,25 @@ data CodomainValidation
   | EnforceStaticCodomain
   deriving (Eq, Show)
 
+-- | Unified body-attachment capability carried by an evaluated function
+-- signature so both block bodies and primitive host bodies go through the same
+-- dependent-signature authority (whether applied directly or via a binding).
+data FunctionSignatureAttachment = FunctionSignatureAttachment
+  { signatureAttachBlock
+      :: EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue
+  , signatureAttachPrimitive
+      :: InterpretedValue -> Either InterpretingError InterpretedValue
+  }
+
 -- | Sum over function roles so impossible combinations (a function type with
 -- closed-block inputs, existential views, or an invoker; a primitive body with
--- syntax or existential views; or a callable with @attachBlock@) are
+-- syntax or existential views; or a callable with an attachment) are
 -- unrepresentable at the type level.
 data FunctionKind
   = FunctionSignature
       Expression
       (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
-      (Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue))
+      (Maybe FunctionSignatureAttachment)
   | DeclarationTemplateCallable
       (Maybe (CompiledTemplateResult InterpretedValue))
       (Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument))

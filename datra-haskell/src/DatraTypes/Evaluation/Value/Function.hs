@@ -18,7 +18,7 @@ module Evaluation.Value.Function
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , attachPrimitiveBodyToSignature
+  , primitiveFunctionBodyParts
   , refineFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
@@ -121,7 +121,7 @@ functionHasEqualityEvidence fn = case functionKind fn of
 
 functionSignatureAttach
   :: EvaluatedFunction
-  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> Maybe FunctionSignatureAttachment
 functionSignatureAttach fn = case functionKind fn of
   FunctionSignature _ _ attach -> attach
   _ -> Nothing
@@ -146,11 +146,11 @@ makeFunctionSignatureValue
   -> InterpretedValue
   -> (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
   -> Expression
-  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> Maybe FunctionSignatureAttachment
   -> InterpretedValue
-makeFunctionSignatureValue domain codomain prepare written attachBlock =
+makeFunctionSignatureValue domain codomain prepare written attach =
   makeFunctionValue (EvaluatedFunction domain codomain
-    (FunctionSignature written prepare attachBlock))
+    (FunctionSignature written prepare attach))
 
 makeCallableFunctionValue
   :: InterpretedValue
@@ -180,29 +180,19 @@ makeTemplateCallableValue domain codomain syntax prepare written invoke inv =
   makeFunctionValue (EvaluatedFunction domain codomain
     (DeclarationTemplateCallable syntax prepare written invoke inv))
 
--- | Attach a primitive function body to a function signature without exposing
--- raw 'EvaluatedFunction' or 'FunctionKind' constructors outside 'DatraTypes'.
-attachPrimitiveBodyToSignature
-  :: EvaluatedFunction
-  -> InterpretedValue
-  -> Maybe InterpretedValue
-attachPrimitiveBodyToSignature sig bodyValue = do
-  FunctionSignature _ sigPrepare Nothing <- pure (functionKind sig)
+-- | Opaque projection of a primitive function body's identity, invoker, and
+-- optional inverse proof without exposing raw 'FunctionKind' constructors.
+primitiveFunctionBodyParts
+  :: InterpretedValue
+  -> Maybe
+      ( FunctionBodyIdentity
+      , FunctionInvoker
+      , Maybe (Either InterpretingError FunctionInverseProof)
+      )
+primitiveFunctionBodyParts bodyValue = do
   body <- interpretedFunctionBody bodyValue
   PrimitiveFunctionBody bodyId bodyInvoke bodyInverse <- pure (functionKind body)
-  pure $ makeFunctionValue EvaluatedFunction
-    { functionDomain = functionDomain sig
-    , functionCodomain = functionCodomain sig
-    , functionKind = CallableFunction
-        Nothing
-        (Just sigPrepare)
-        bodyId
-        []
-        bodyInvoke
-        EnforceStaticCodomain
-        Nothing
-        bodyInverse
-    }
+  pure (bodyId, bodyInvoke, bodyInverse)
 
 interpretedFunctionBodyValue :: InterpretedValue -> Maybe InterpretedValue
 interpretedFunctionBodyValue = fmap makeFunctionValue . interpretedFunctionBody

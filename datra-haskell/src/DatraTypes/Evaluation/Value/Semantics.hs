@@ -160,6 +160,7 @@ data PrimitiveFunctionBodyKind
   | IntegerRangeBody IntegerRangeKind
   | ConditionalBody
   | FixedPointBody
+  | FixedPointTypeBody
   deriving (Eq, Ord, Show)
 
 -- | Opaque structural equality identity for concrete function values.
