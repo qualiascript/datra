@@ -839,6 +839,21 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("proofGuard = atlasMorphismActionNaturality",
                       cases["primitive morphism naturality requires accepted source data"])
 
+    def test_morphism_requires_matching_owned_payloads(self):
+        cases = guards.PRIMITIVE_MORPHISM_PUBLIC_GUARDS
+        weaker = cases["primitive native requires the mapped payload"]
+        for field in ("pageElementPage", "pageElementPosition", "pageElementTrace"):
+            self.assertIn(field + " (ownedPageElement y) ==", weaker)
+        self.assertNotIn("ownedPageElement y == mapAtlasMorphismActionObject", weaker)
+        for side in ("source", "target"):
+            claim = cases[f"primitive native requires the {side} domain"]
+            self.assertEqual(claim.count("ownedPageElementLookup"), 2)
+            self.assertIn("not (NativeAt", cases[f"primitive native retains the {side} lookup"])
+        self.assertIn("ownedInsertionMapping packet /=", cases["primitive native retains Mapping"])
+        self.assertIn("/= identityAtlasObjectMap", cases["complete identity action retains its map witness"])
+        self.assertIn("/= atlasObjectMap",
+                      guards.COMPOSITE_ACTION_PUBLIC_GUARDS["complete composite action retains its map witness"])
+
     def test_page_public_client_checks_cells_and_final_index_requirements(self):
         source = guards.PAGE_PUBLIC_SOURCE
         cases = guards.PAGE_PUBLIC_GUARDS
@@ -1875,7 +1890,7 @@ class FocusedGuardCacheTests(unittest.TestCase):
     def test_exact_clients_intersect_descriptions_and_keep_type_checks(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             guards.run(dry_run=True, clients=["MaterializationPublicGuard", "PrimitiveMorphismPublicGuard"])
-        self.assertIn("Planned 126 proof guards in 10 compiler calls", out.getvalue())
+        self.assertIn("Planned 137 proof guards in 11 compiler calls", out.getvalue())
         self.assertNotIn("Atlas.Presheaf", out.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as out:
             guards.run(dry_run=True, clients=["MaterializationPublicGuard"], pattern="^symbolic composition ")

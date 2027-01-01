@@ -11461,6 +11461,62 @@
       "lean_declaration": "comp_component_apply"
     },
     {
+      "id": "ATLAS-RAW-ARROW-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "atlasMorphismActionNaturality",
+      "lean_namespace": "Datra.Executable.AtlasAllocation",
+      "lean_declaration": "traceInsertion_owned"
+    },
+    {
+      "id": "ATLAS-RAW-OBJECT-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "mapAtlasMorphismActionObject",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "payload_iff"
+    },
+    {
+      "id": "ATLAS-OWNED-PRIMITIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "atlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "realizes_iff"
+    },
+    {
+      "id": "ATLAS-OWNED-PRIMITIVE-PAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "atlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "asObject_preserves"
+    },
+    {
+      "id": "ATLAS-OWNED-PRIMITIVE-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "mapAtlasMorphismActionComponent",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "asPrimitive_component"
+    },
+    {
+      "id": "ATLAS-OWNED-NORMALIZED-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "normalizeAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "Realizes.normalized"
+    },
+    {
+      "id": "ATLAS-OWNED-IDENTITY-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "identityAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "identity_realizes"
+    },
+    {
+      "id": "ATLAS-OWNED-COMPOSITE-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "composeAtlasMorphismActions",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageAction",
+      "lean_declaration": "Realizes.composite"
+    },
+    {
       "id": "ATLAS-NORMALIZED-ACTION-PAYLOAD",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
       "haskell_declaration": "normalizedActionPayload",
@@ -11585,6 +11641,13 @@
       "haskell_declaration": "withAtlasHomSyntax",
       "lean_namespace": "Datra.Executable.AtlasHom",
       "lean_declaration": "withSyntax"
+    },
+    {
+      "id": "ATLAS-CHECKED-RAW-SYNTAX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "completeAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageSyntax",
+      "lean_declaration": "action_realizes"
     },
     {
       "id": "ATLAS-IDENTITY-DATA-ACTION-ELIMINATION",
@@ -15813,6 +15876,8 @@
         "CompositeNaturality"
       ],
       "reflected": [
+        "identityAtlasObjectMap",
+        "atlasObjectMap",
         "atlasMorphismSource",
         "atlasMorphismTarget",
         "mapAtlasMorphismActionElement",
@@ -15882,14 +15947,15 @@
         "identityAtlasMorphismElements"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "AtlasEquality * as TypeEquality"
       ],
       "predicates": [
         "MorphismSameCell",
-        "MorphismCellValid"
+        "MorphismCellValid",
+        "PacksMorphismAction"
       ],
       "refinement_aliases": [
         "CoherenceObservationLaw",

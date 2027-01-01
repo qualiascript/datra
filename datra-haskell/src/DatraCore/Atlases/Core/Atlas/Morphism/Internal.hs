@@ -404,6 +404,7 @@ composeCompleteAtlasMorphismActions
       secondAction firstAction combined firstMap secondMap)
 
 -- ALIGN: ATLAS-COMPLETE-ACTION-PACKET.
+-- ALIGN: ATLAS-CHECKED-RAW-SYNTAX.
 {-@ reflect completeAtlasMorphismAction @-}
 {-@ completeAtlasMorphismAction :: syntax:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible syntax}
       -> {packet:CompleteAtlasMorphismAction sa ta ss ts sd td | completeMorphismSyntax packet == syntax} @-}

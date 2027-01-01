@@ -8336,6 +8336,7 @@ import DomanialInsertion.Core (DomanialInsertion (..), composeInsertions)
       -> {result:AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
            atlasMorphismSource result == atlasMorphismSource first
            && atlasMorphismTarget result == atlasMorphismTarget second
+           && atlasMorphismObjectMapWitness result == atlasObjectMap
            && mapAtlasMorphismActionObject result == compositeActionObject second first
            && mapAtlasMorphismActionComponent result == compositeActionComponent second first} @-}
 observedCompositeAction
@@ -8524,6 +8525,8 @@ COMPOSITE_ACTION_PUBLIC_GUARDS = {
     "complete composite action requires the actual middle owner": composite_action_guard(
         "observedCompositeAction",
         "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "complete composite action retains its map witness": composite_action_guard(
+        "observedCompositeAction", "== atlasObjectMap", "/= atlasObjectMap"),
     "complete composite action retains its source owner": composite_action_guard(
         "observedCompositeAction", "atlasMorphismSource result == atlasMorphismSource first",
         "atlasMorphismSource result /= atlasMorphismSource first"),
@@ -29815,7 +29818,10 @@ module PrimitiveMorphismPublicGuard where
 import Atlas (Atlas, atlasAcceptsDatum, atlasCoherenceIdempotent, atlasPageElements,
               mapAtlasData, normalizeAtlasElement)
 import Atlas.Morphism
-import qualified PageElements as Elements (pageElementTraceValid)
+import qualified PageElements as Elements (pageElementDomain, pageElementTraceValid)
+import PageElements (pageElementIndex)
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain,
+                              ownedPageElementLookup, pageElementLookupResult)
 import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage, insertionLeftInverse)
 import PageElements.Structure
   ( PageElement (..), PageElementArrow, SomePageElement (..), arrowSource, arrowTarget
@@ -29989,6 +29995,7 @@ observedIdentityRelated owner source target =
       -> {action:AtlasMorphismAction IdentityAtlasObjectMap a a s s d d o f o f |
            atlasMorphismSource action == owner
            && atlasMorphismTarget action == owner
+           && atlasMorphismObjectMapWitness action == identityAtlasObjectMap
            && mapAtlasMorphismActionObject action == identityAtlasMorphismObject owner
            && mapAtlasMorphismActionComponent action == identityAtlasMorphismComponent owner} @-}
 observedIdentityAction :: Atlas a s d o f
@@ -30004,6 +30011,33 @@ observedIdentityAction = identityAtlasMorphismAction
 observedIdentityComponent :: Atlas a s d o f -> PageElement s object
   -> DomanialInsertion (d object) (d (AtlasMappedObject IdentityAtlasObjectMap object))
 observedIdentityComponent = identityAtlasMorphismComponent
+
+{-@ opaque-reflect pageElementIndex @-}
+{-@ predicate NativeAt A X =
+      pageElementLookupResult (pageElementIndex (atlasPageElements A)
+        (pageElementPage X) (pageElementPosition X)) == Just (SomePageElement X) @-}
+{-@ observedNative :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> x:{OwnedPageElement ss object |
+            ownedPageElementDomain x == Elements.pageElementDomain (atlasPageElements (atlasMorphismSource action))}
+      -> y:{OwnedPageElement ts (AtlasMappedObject m object) |
+            ownedPageElementDomain y == Elements.pageElementDomain (atlasPageElements (atlasMorphismTarget action))
+            && ownedPageElement y == mapAtlasMorphismActionObject action (ownedPageElement x)}
+      -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject m object) |
+            ownedInsertionSourceOwner packet == atlasMorphismSource action
+            && ownedInsertionTargetOwner packet == atlasMorphismTarget action
+            && ownedInsertionSource packet == ownedPageElement x
+            && ownedInsertionTarget packet == mapAtlasMorphismActionObject action (ownedPageElement x)
+            && NativeAt (atlasMorphismSource action) (ownedInsertionSource packet)
+            && NativeAt (atlasMorphismTarget action) (ownedInsertionTarget packet)
+            && ownedInsertionMapping packet == mapAtlasMorphismActionComponent action (ownedPageElement x)} @-}
+observedNative :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> OwnedPageElement ss object -> OwnedPageElement ts (AtlasMappedObject m object)
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject m object)
+observedNative action x y =
+  ownedPageElementLookup (atlasPageElements (atlasMorphismSource action)) x `seq`
+  ownedPageElementLookup (atlasPageElements (atlasMorphismTarget action)) y `seq`
+  ownedAtlasInsertion (atlasMorphismSource action) (atlasMorphismTarget action)
+    (ownedPageElement x) (ownedPageElement y) (mapAtlasMorphismActionComponent action (ownedPageElement x))
 
 {-@ observedPacket :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
       -> source:PageElement ss source -> target:PageElement ts target
@@ -30313,6 +30347,8 @@ PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
 })
 
 PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
+    "complete identity action retains its map witness": public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedIdentityAction", "== identityAtlasObjectMap", "/= identityAtlasObjectMap"),
     "complete identity action retains its source owner": public_observation_guard(
         PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedIdentityAction", "atlasMorphismSource action == owner", "atlasMorphismSource action /= owner"),
     "complete identity action retains its target owner": public_observation_guard(
@@ -30327,6 +30363,23 @@ PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
         PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedIdentityComponent", "atlasAcceptsDatum owner (identityAtlasMorphismObject owner source) datum",
         "not (atlasAcceptsDatum owner (identityAtlasMorphismObject owner source) datum)"),
 })
+for field in ("SourceOwner", "TargetOwner", "Source", "Target", "Mapping"):
+    key = f"ownedInsertion{field} packet"
+    PRIMITIVE_MORPHISM_PUBLIC_GUARDS[f"primitive native retains {field}"] = public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative", key + " ==", key + " /=", delegate_postcondition=True)
+for side, selected in (("Source", "x"), ("Target", "y")):
+    owner = f"(atlasMorphism{side} action)"
+    hit = f"NativeAt {owner} (ownedInsertion{side} packet)"
+    PRIMITIVE_MORPHISM_PUBLIC_GUARDS[f"primitive native retains the {side.lower()} lookup"] = public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative", hit, f"not ({hit})", delegate_postcondition=True)
+    PRIMITIVE_MORPHISM_PUBLIC_GUARDS[f"primitive native requires the {side.lower()} domain"] = public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative",
+        f"ownedPageElementDomain {selected} == Elements.pageElementDomain (atlasPageElements {owner})", "True")
+PRIMITIVE_MORPHISM_PUBLIC_GUARDS["primitive native requires the mapped payload"] = public_observation_guard(
+    PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative",
+    "ownedPageElement y == mapAtlasMorphismActionObject action (ownedPageElement x)",
+    " && ".join(f"{f} (ownedPageElement y) == {f} (mapAtlasMorphismActionObject action (ownedPageElement x))"
+                for f in ("pageElementPage", "pageElementPosition", "pageElementTrace")))
 PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
     f"owned insertion {label}": public_observation_guard(
         PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedPacket", field + " ==", field + " /=")

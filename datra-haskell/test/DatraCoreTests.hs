@@ -2345,6 +2345,22 @@ testAtlas =
                       MorphismData.withCompositeAtlasMorphismDataActions shifting doubling $ \second first _ _ _ ->
                         checkCompleteImage
                           (MorphismData.mapAtlasMorphismActionData (composeAtlasMorphismActions second first) padded)
+                      -- Both stages double. Only their chosen inverses distinguish
+                      -- the actions. The outer decoder sends 53 to 19, then the
+                      -- inner decoder sends 19 to 7. Reversing them gives 19.
+                      let aliasDouble oddResult = atlasMorphism
+                            (atlasMorphismAction identityAtlasObjectMap valueAtlas valueAtlas id
+                              (const (doubleWithOddPreimage (Just oddResult)))
+                              (\_ _ -> ()) (\_ _ -> ()))
+                          aliasComposite = composeAtlasMorphisms (aliasDouble 19) (aliasDouble 7)
+                      withAtlasMorphismImage (mapAtlasMorphismData aliasComposite padded) $ \stored ->
+                        let component = ownedInsertionMapping stored in
+                        assert "normalized composition retains successful off-image preimages in reverse order"
+                          ( pageElementPage (ownedInsertionTarget stored) == 0
+                            && applyInsertion component (TestCellData 13) == TestCellData 52
+                            && preimage component (TestCellData 52) == Just (TestCellData 13)
+                            && preimage component (TestCellData 53) == Just (TestCellData 7)
+                          )
                       let inputImage = TransversalPayload.TransversalImage padded (TestCellData 17)
                           firstImage = MaterializedImage.mapMaterializedTransversalImage
                             valueAtlas targetAtlas doubling inputImage

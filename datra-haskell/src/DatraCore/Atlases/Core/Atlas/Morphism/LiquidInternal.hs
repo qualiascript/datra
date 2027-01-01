@@ -78,6 +78,11 @@ import PageElements.Structure
 
 {-@ predicate MorphismCellValid A X = Elements.pageElementTraceValid (atlasPageElements A) X @-}
 
+{-@ predicate PacksMorphismAction A W S T F C =
+      atlasMorphismObjectMapWitness A == W
+      && atlasMorphismSource A == S && atlasMorphismTarget A == T
+      && mapAtlasMorphismActionObject A == F && mapAtlasMorphismActionComponent A == C @-}
+
 -- | A canonical page functor and the components of its data natural
 -- transformation, checked relative to particular source and target Atlases.
 -- Keeping all type parameters explicit avoids losing the dependent object map
@@ -167,11 +172,13 @@ data IdentityAtlasObjectMap
 type instance AtlasMappedObject IdentityAtlasObjectMap sourceObject = sourceObject
 
 -- | Witness the built-in identity object map.
+{-@ reflect identityAtlasObjectMap @-}
 identityAtlasObjectMap :: AtlasObjectMap IdentityAtlasObjectMap
-identityAtlasObjectMap = AtlasObjectMap
+identityAtlasObjectMap = atlasObjectMap
 
 -- | Witness a user-defined object-map symbol after declaring its
 -- 'AtlasMappedObject' equations.
+{-@ reflect atlasObjectMap @-}
 atlasObjectMap :: AtlasObjectMap objectMap
 atlasObjectMap = AtlasObjectMap
 
@@ -195,6 +202,7 @@ atlasMorphismTarget (AtlasMorphismAction _ _ targetAtlas _ _ _ _) = targetAtlas
 
 {-@ measure mapAtlasMorphismActionObject @-}
 -- ALIGN: ATLAS-PRIMITIVE-OBJECT-VALIDITY.
+-- ALIGN: ATLAS-RAW-OBJECT-PAYLOAD.
 {-@ mapAtlasMorphismActionObject :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> (forall object. source:PageElement ss object
           -> {target:PageElement ts (AtlasMappedObject m object) |
@@ -212,6 +220,7 @@ mapAtlasMorphismActionObject (AtlasMorphismAction _ _ _ mapObject _ _ _) =
 
 -- ALIGN: ATLAS-PRIMITIVE-DATA-INTERPRETATION.
 -- ALIGN: ATLAS-PRIMITIVE-COMPONENT-MEMBERSHIP.
+-- ALIGN: ATLAS-OWNED-PRIMITIVE-COMPONENT.
 {-@ measure mapAtlasMorphismActionComponent @-}
 {-@ mapAtlasMorphismActionComponent :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> (forall object. source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
@@ -283,6 +292,7 @@ atlasMorphismActionPreservesArrow
 -- morphism action. Derived functors use this witness after applying a
 -- proof-transparent carrier wrapper, on valid owning arrows and accepted data.
 -- ALIGN: ATLAS-PRIMITIVE-STORED-NATURALITY.
+-- ALIGN: ATLAS-RAW-ARROW-TRANSPORT.
 {-@ atlasMorphismActionNaturality :: action:AtlasMorphismAction objectMap sa ta ss ts sd td so sf to tf
       -> sourceArrow:{PageElementArrow ss source target |
            MorphismCellValid (atlasMorphismSource action) (arrowSource sourceArrow)
@@ -392,16 +402,14 @@ atlasMorphismAction
        objectMap sourceAtlasScope targetAtlasScope sourceScope targetScope
        sourceCellData targetCellData
        sourceOrigin sourceFinal targetOrigin targetFinal |
-         atlasMorphismSource action == sourceAtlas
-         && atlasMorphismTarget action == targetAtlas
-         && atlasMorphismObjectMapWitness action == objectMapWitness
-         && mapAtlasMorphismActionObject action == mapObject
-         && mapAtlasMorphismActionComponent action == component}
+         PacksMorphismAction action objectMapWitness sourceAtlas targetAtlas mapObject component}
 @-}
 -- ALIGN: ATLAS-PRIMITIVE-PAGE-FUNCTOR.
+-- ALIGN: ATLAS-OWNED-PRIMITIVE-PAGE.
 -- ALIGN: ATLAS-PRIMITIVE-NATURALITY.
 -- ALIGN: ATLAS-PRIMITIVE-INTERPRETATION.
 -- ALIGN: ATLAS-PRIMITIVE-ASSEMBLY-RETENTION.
+-- ALIGN: ATLAS-OWNED-PRIMITIVE.
 atlasMorphismAction
   :: AtlasObjectMap objectMap
   -> Atlas sourceAtlasScope sourceScope sourceCellData sourceOrigin sourceFinal
@@ -511,14 +519,13 @@ normalizedActionElementAgrees action (SomePageElement source) =
 -- | Rebuild the action at normalized cells, retaining its owners and complete
 -- dependent insertions. Both stored laws are checked for these new callbacks.
 -- ALIGN: ATLAS-NORMALIZED-ACTION.
+-- ALIGN: ATLAS-OWNED-NORMALIZED-COMPONENT.
 {-@ opaque-reflect normalizeAtlasMorphismAction @-}
 {-@ normalizeAtlasMorphismAction :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> {result:AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
-           atlasMorphismSource result == atlasMorphismSource action
-           && atlasMorphismTarget result == atlasMorphismTarget action
-           && atlasMorphismObjectMapWitness result == atlasMorphismObjectMapWitness action
-           && mapAtlasMorphismActionObject result == normalizedActionObject action
-           && mapAtlasMorphismActionComponent result == normalizedActionComponent action} @-}
+           PacksMorphismAction result (atlasMorphismObjectMapWitness action)
+             (atlasMorphismSource action) (atlasMorphismTarget action)
+             (normalizedActionObject action) (normalizedActionComponent action)} @-}
 normalizeAtlasMorphismAction
   :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
@@ -621,13 +628,12 @@ identityAtlasMorphismPreservesArrow _ owner source@(SomePageElement left) target
 
 -- | Assemble the coherent identity using the owning accepted data carrier.
 -- ALIGN: ATLAS-PRIMITIVE-IDENTITY-ACTION.
+-- ALIGN: ATLAS-OWNED-IDENTITY-COMPONENT.
 {-@ opaque-reflect identityAtlasMorphismAction @-}
 {-@ identityAtlasMorphismAction :: owner:Atlas a s d o f
       -> {action:AtlasMorphismAction IdentityAtlasObjectMap a a s s d d o f o f |
-           atlasMorphismSource action == owner
-           && atlasMorphismTarget action == owner
-           && mapAtlasMorphismActionObject action == identityAtlasMorphismObject owner
-           && mapAtlasMorphismActionComponent action == identityAtlasMorphismComponent owner} @-}
+           PacksMorphismAction action identityAtlasObjectMap owner owner
+             (identityAtlasMorphismObject owner) (identityAtlasMorphismComponent owner)} @-}
 identityAtlasMorphismAction :: Atlas a s d o f
   -> AtlasMorphismAction IdentityAtlasObjectMap a a s s d d o f o f
 identityAtlasMorphismAction owner =
@@ -1404,15 +1410,15 @@ compositeActionNaturality second first arrow datum =
 
 -- | Assemble a complete action with the actual shared intermediate owner.
 -- ALIGN: ATLAS-COMPOSITE-ACTION.
+-- ALIGN: ATLAS-OWNED-COMPOSITE-COMPONENT.
 {-@ opaque-reflect composeAtlasMorphismActions @-}
 {-@ composeAtlasMorphismActions :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
       -> {result:AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
-           atlasMorphismSource result == atlasMorphismSource first
-           && atlasMorphismTarget result == atlasMorphismTarget second
-           && mapAtlasMorphismActionObject result == compositeActionObject second first
-           && mapAtlasMorphismActionComponent result == compositeActionComponent second first} @-}
+           PacksMorphismAction result atlasObjectMap
+             (atlasMorphismSource first) (atlasMorphismTarget second)
+             (compositeActionObject second first) (compositeActionComponent second first)} @-}
 composeAtlasMorphismActions
   :: forall n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
      AtlasMorphismAction n ma ta ms ts md td mo mf to tf

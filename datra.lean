@@ -39,6 +39,7 @@ import Executable.Atlas.CoveredApplication
 import Executable.Atlas.ImagePayload
 import Executable.Atlas.RawImageAction
 import Executable.Atlas.RawImageSyntax
+import Executable.Atlas.RawMorphism
 import Executable.Atlas.CoveredAction
 import Executable.Atlas.CoveredConsumer
 import Executable.Atlas.CoveredPath
