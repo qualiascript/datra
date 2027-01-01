@@ -1694,9 +1694,12 @@ for label, observer, equation in (
 
 CONFEDERATION_CANONICAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
 module ConfederationCanonicalPublicGuard where
 import Atlas (Atlas, AtlasObject, atlasWitness, atlasWitnessOwner)
 import AtlasConfederation
@@ -1715,7 +1718,8 @@ import StableAtlasTransversal.Core
              (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ()) |
              confederationCompatible h
           && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation source)))
-          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation target)))} @-}
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation target)))
+          && targetAtlasConfederationWitness (atlasConfederationWitness (singletonAtlasConfederation source)) h == atlasConfederationWitness (singletonAtlasConfederation target)} @-}
 observedSingletonArrow :: Atlas a s d o f -> Atlas b t e p g
   -> StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e)
   -> AtlasConfederationHom
@@ -1728,7 +1732,8 @@ observedSingletonArrow = singletonAtlasConfederationHom
              (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
              confederationCompatible h
           && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness left))
-          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))} @-}
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))
+          && targetAtlasConfederationWitness (atlasConfederationWitness left) h == atlasConfederationWitness (mergeAtlasConfederations left right)} @-}
 observedLeftArrow :: AtlasConfederation a i -> AtlasConfederation b j
   -> AtlasConfederationHom (AtlasConfederationObject a i)
        (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
@@ -1739,7 +1744,8 @@ observedLeftArrow = leftAtlasConfederationInclusion
              (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
              confederationCompatible h
           && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness right))
-          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))} @-}
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))
+          && targetAtlasConfederationWitness (atlasConfederationWitness right) h == atlasConfederationWitness (mergeAtlasConfederations left right)} @-}
 observedRightArrow :: AtlasConfederation a i -> AtlasConfederation b j
   -> AtlasConfederationHom (AtlasConfederationObject b j)
        (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
@@ -1760,7 +1766,8 @@ observedRightArrow = rightAtlasConfederationInclusion
              (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l)) |
              confederationCompatible h
           && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations ls rs)))
-          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations lt rt)))} @-}
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations lt rt)))
+          && targetAtlasConfederationWitness (atlasConfederationWitness (mergeAtlasConfederations ls rs)) h == atlasConfederationWitness (mergeAtlasConfederations lt rt)} @-}
 observedPairedArrow :: AtlasConfederation a i -> AtlasConfederation b j
   -> AtlasConfederation c k -> AtlasConfederation d l
   -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
@@ -1769,13 +1776,174 @@ observedPairedArrow :: AtlasConfederation a i -> AtlasConfederation b j
        (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
        (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l))
 observedPairedArrow = mergeAtlasConfederationHoms
+
+{-@ observedProjection :: s:AtlasConfederation a i -> t:AtlasConfederation b j
+      -> tags:(i -> j)
+      -> paths:(tag:i -> {p:AtlasConfederationComponentHom |
+           atlasConfederationComponentSource p == atlasConfederationComponent s tag
+        && atlasConfederationComponentTarget p == atlasConfederationComponent t (tags tag)})
+      -> tag:AtlasConfederationObjectIndex (AtlasConfederationObject a i)
+      -> {r:(AtlasConfederationObjectIndex (AtlasConfederationObject b j), AtlasConfederationComponentHom) |
+           PacksFamilyAction s t tags paths (atlasConfederationHom s t tags paths)
+        && StoredFamilyIndex s t tags paths tag (fst r)
+        && StoredFamilyPath s t tags paths tag (snd r)} @-}
+observedProjection :: AtlasConfederation a i -> AtlasConfederation b j
+  -> (i -> j) -> (i -> AtlasConfederationComponentHom)
+  -> AtlasConfederationObjectIndex (AtlasConfederationObject a i)
+  -> (AtlasConfederationObjectIndex (AtlasConfederationObject b j), AtlasConfederationComponentHom)
+observedProjection s t tags paths tag =
+  let w = atlasConfederationWitness s
+      h = atlasConfederationHom s t tags paths
+  in (mapAtlasConfederationIndex w h tag, mapAtlasConfederationComponent w h tag)
+
+{-@ targetIdentity :: w:AtlasConfederationWitness s -> {targetAtlasConfederationWitness w identityAtlasConfederationHom == w} @-}
+targetIdentity :: AtlasConfederationWitness s -> ()
+targetIdentity _ = ()
+
+{-@ observedMixedPair :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+             (AtlasConfederationObject
+               (MergedAtlasConfederationScope (MergedAtlasConfederationScope a b) b) (Either (Either i j) j)) |
+           confederationCompatible h} @-}
+observedMixedPair :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+       (AtlasConfederationObject
+         (MergedAtlasConfederationScope (MergedAtlasConfederationScope a b) b) (Either (Either i j) j))
+observedMixedPair left right =
+  targetIdentity (atlasConfederationWitness right) `seq`
+  mergeAtlasConfederationHoms left right (mergeAtlasConfederations left right) right
+    (leftAtlasConfederationInclusion left right) identityAtlasConfederationHom
+
+{-@ observedSingletonStep :: source:Atlas a s d o f -> target:Atlas b t e p g
+      -> {arrow:StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e) |
+            StableComponentOwners (atlasWitness source) (atlasWitness target) arrow}
+      -> tag:()
+      -> {next:() | next == tag}
+      -> {path:AtlasConfederationComponentHom |
+            path == atlasConfederationComponentHom (atlasWitness source) (atlasWitness target) arrow}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject a s d)) ())
+             (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ()) |
+          SingletonActionAt source target arrow h tag next path} @-}
+observedSingletonStep :: Atlas a s d o f -> Atlas b t e p g
+  -> StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e)
+  -> () -> () -> AtlasConfederationComponentHom
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject a s d)) ())
+       (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ())
+observedSingletonStep source target arrow _ _ _ =
+  singletonAtlasConfederationHom source target arrow
+
+{-@ observedLeftStep :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> tag:i
+      -> {next:Either i j | next == Left tag}
+      -> {path:AtlasConfederationComponentHom |
+            path == identityAtlasConfederationComponentHom (atlasConfederationComponent left tag)}
+      -> {h:AtlasConfederationHom (AtlasConfederationObject a i)
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
+          LeftActionAt left right h tag next path} @-}
+observedLeftStep :: AtlasConfederation a i -> AtlasConfederation b j
+  -> i -> (Either i j) -> AtlasConfederationComponentHom
+  -> AtlasConfederationHom (AtlasConfederationObject a i)
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+observedLeftStep left right _ _ _ =
+  leftAtlasConfederationInclusion left right
+
+{-@ observedRightStep :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> tag:j
+      -> {next:Either i j | next == Right tag}
+      -> {path:AtlasConfederationComponentHom |
+            path == identityAtlasConfederationComponentHom (atlasConfederationComponent right tag)}
+      -> {h:AtlasConfederationHom (AtlasConfederationObject b j)
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
+          RightActionAt left right h tag next path} @-}
+observedRightStep :: AtlasConfederation a i -> AtlasConfederation b j
+  -> j -> (Either i j) -> AtlasConfederationComponentHom
+  -> AtlasConfederationHom (AtlasConfederationObject b j)
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+observedRightStep left right _ _ _ =
+  rightAtlasConfederationInclusion left right
+
+{-@ observedPairedLeftStep :: ls:AtlasConfederation a i -> rs:AtlasConfederation b j
+      -> lt:AtlasConfederation c k -> rt:AtlasConfederation d l
+      -> {left:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k) |
+            FamilyBetween ls lt left}
+      -> {right:AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l) |
+            FamilyBetween rs rt right}
+      -> tag:i
+      -> {next:k | BranchTagIs ls lt left tag next}
+      -> {path:AtlasConfederationComponentHom |
+            BranchPathIs ls left tag path}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+             (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l)) |
+          PairedActionAt ls rs lt rt left right h (Left tag) (Left next) path} @-}
+observedPairedLeftStep :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation c k -> AtlasConfederation d l
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
+  -> AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l)
+  -> i -> k -> AtlasConfederationComponentHom
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+       (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l))
+observedPairedLeftStep ls rs lt rt left right _ _ _ =
+  mergeAtlasConfederationHoms ls rs lt rt left right
+
+{-@ observedPairedRightStep :: ls:AtlasConfederation a i -> rs:AtlasConfederation b j
+      -> lt:AtlasConfederation c k -> rt:AtlasConfederation d l
+      -> {left:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k) |
+            FamilyBetween ls lt left}
+      -> {right:AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l) |
+            FamilyBetween rs rt right}
+      -> tag:j
+      -> {next:l | BranchTagIs rs rt right tag next}
+      -> {path:AtlasConfederationComponentHom |
+            BranchPathIs rs right tag path}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+             (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l)) |
+          PairedActionAt ls rs lt rt left right h (Right tag) (Right next) path} @-}
+observedPairedRightStep :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation c k -> AtlasConfederation d l
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
+  -> AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l)
+  -> j -> l -> AtlasConfederationComponentHom
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+       (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l))
+observedPairedRightStep ls rs lt rt left right _ _ _ =
+  mergeAtlasConfederationHoms ls rs lt rt left right
 """
 CONFEDERATION_CANONICAL_GUARDS = {}
+for field, fact in (
+    ("primitive", "PacksFamilyAction s t tags paths (atlasConfederationHom s t tags paths)"),
+    ("index", "StoredFamilyIndex s t tags paths tag (fst r)"),
+    ("component", "StoredFamilyPath s t tags paths tag (snd r)"),
+):
+    CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation projects the stored {field}"] = public_observation_guard(
+        CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedProjection",
+        fact, f"not ({fact})", delegate_postcondition=True)
+for step, tag, path in (
+    ("Singleton", "next == tag", "path == atlasConfederationComponentHom (atlasWitness source) (atlasWitness target) arrow"),
+    ("Left", "next == Left tag", "path == identityAtlasConfederationComponentHom (atlasConfederationComponent left tag)"),
+    ("Right", "next == Right tag", "path == identityAtlasConfederationComponentHom (atlasConfederationComponent right tag)"),
+    ("PairedLeft", "BranchTagIs ls lt left tag next", "BranchPathIs ls left tag path"),
+    ("PairedRight", "BranchTagIs rs rt right tag next", "BranchPathIs rs right tag path"),
+):
+    label = re.sub(r"([a-z])([A-Z])", r"\1 \2", step).lower()
+    for field, premise in (("tag", tag), ("path", path)):
+        CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {label} selects the original {field}"] = public_observation_guard(
+            CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{step}Step", premise, "True")
 for kind in ("Singleton", "Left", "Right", "Paired"):
     for law, observation in (("source", "confederationSource h"), ("target", "confederationTarget h")):
         CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} keeps its {law}"] = public_observation_guard(
             CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
             observation + " ==", observation + " /=")
+    CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} returns its actual target witness"] = public_observation_guard(
+        CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
+        "h == atlasConfederationWitness", "h /= atlasConfederationWitness")
     CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} has a compatible path"] = public_observation_guard(
         CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
         "confederationCompatible h", "not (confederationCompatible h)")
@@ -1808,7 +1976,7 @@ CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
 module ConfederationArrowPublicGuard where
 import AtlasConfederation
 import Atlas (AtlasWitness, atlasWitnessOwner)
-import StableAtlasTransversal
+import StableAtlasTransversal.Core
   ( StableAtlasTransversal, identityStableAtlasTransversal
   , stableCoalitionSourceOwner, stableCoalitionTargetOwner )
 

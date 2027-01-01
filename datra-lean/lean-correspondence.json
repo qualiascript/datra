@@ -14538,7 +14538,7 @@
         "mergeAtlasConfederationHoms"
       ],
       "lean_target": "Datra.Executable.AtlasConfederation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [

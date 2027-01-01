@@ -534,6 +534,37 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_canonical_confederation_guard_preserves_each_selected_path_and_tag(self):
+        source = guards.CONFEDERATION_CANONICAL_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_CANONICAL_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 39))
+        self.assertIn("import AtlasConfederation\n", baseline.source)
+        self.assertNotIn("import AtlasConfederation.", baseline.source)
+        self.assertEqual(len(batch.spans), 39)
+        self.assertIn("targetIdentity (atlasConfederationWitness right)", baseline.source)
+        self.assertIn("(mapAtlasConfederationIndex w h tag, mapAtlasConfederationComponent w h tag)", baseline.source)
+        for field, fact in (("primitive", "PacksFamilyAction"), ("index", "StoredFamilyIndex"),
+                            ("component", "StoredFamilyPath")):
+            body = cases["canonical confederation projects the stored " + field]
+            self.assertIn("not (" + fact, body)
+            self.assertEqual(body.count("not ("), 1)
+        for name in ("singleton", "left", "right", "paired left", "paired right"):
+            title = "canonical confederation " + name + " selects the original "
+            tag, path = cases[title + "tag"], cases[title + "path"]
+            self.assertRegex(tag, r"next:[^|]+\| True\}")
+            self.assertNotRegex(path, r"next:[^|]+\| True\}")
+            self.assertRegex(path, r"path:AtlasConfederationComponentHom \|\s*True\}")
+            self.assertNotRegex(tag, r"path:AtlasConfederationComponentHom \|\s*True\}")
+            for body in (tag, path):
+                self.assertIn("ActionAt ", body)
+                self.assertNotIn("= observed", body)
+        for side, other in (("left", "right"), ("right", "left")):
+            weak = cases[f"canonical confederation pair requires {side} actual target"]
+            for branch in (side, other):
+                observation = f"targetAtlasConfederationWitness (atlasConfederationWitness {branch[0]}s) {branch} =="
+                self.assertEqual(observation in weak, branch == other)
+            self.assertIn("proofGuard = mergeAtlasConfederationHoms", weak)
+
     def test_merge_allocation_guards_vary_one_observation_at_a_time(self):
         source = guards.MERGE_ACTION_PUBLIC_SOURCE
         cases = list(guards.MERGE_ACTION_GUARDS.items())

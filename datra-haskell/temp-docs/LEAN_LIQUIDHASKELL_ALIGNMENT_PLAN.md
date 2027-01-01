@@ -26,11 +26,10 @@ operation whose supporting laws already pass and whose public observations
 can be checked together. Run `python3 scripts/audit_alignment.py --remaining`
 after closing a module. Count pending models separately.
 
-`AtlasConfederations` has 34 of 37 modules aligned. Start with the component
-owners of the four canonical arrows in `AtlasConfederation.Internal`.
-The two other open modules need models. All twelve `AtlasSequence`
-modules are aligned.
-Next come the four partial modules in `AtlasTransposals`. Its public ordered
+`AtlasConfederations` has 35 of 37 modules aligned. The two pending models
+cover horizontal sum coherence and federation separation. All twelve
+`AtlasSequence` modules are aligned.
+Start with the four partial modules in `AtlasTransposals`. Its public ordered
 wrapper depends on the internal pagination and arrow projections.
 `AtlasDerived` has all six modules aligned. `DataTransformations` has eleven
 pending models and no partial modules.
@@ -499,11 +498,11 @@ The inventory check passes with 1,895 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 229 are marked aligned,
-45 partial and 13 pending. Of the partial modules, 31 need proof or observation
-coverage, 13 need construction or contract work and one needs a representation
-change. The 13 pending modules all need executable models. Four of them also need changes to the representation,
-six need construction or contract work and three need proof coverage.
+Of 287 inventoried modules, 230 are marked aligned,
+44 partial and 13 pending. Of the partial modules, 31 need proof or observation
+coverage and 13 need construction or contract work. All 13 pending modules
+need executable models. Four also need representation changes, six need
+construction or contract work and three need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
@@ -1314,7 +1313,8 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasMerge` | 0 / 87 | — | 0 |
 | `AtlasConfederation.Presentation` | 0 / 42 | — | 0 |
 | `AtlasConfederation.Result` | 0 / 60 | — | 0 |
-| `AtlasConfederation.Internal` | 22 / 93 | 1,664 s | 0 |
+| `AtlasConfederation.Internal` | 0 / 93 | — | 0 |
+| `AtlasConfederation` | 0 / 109 | — | 0 |
 | `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 36 / 103 | 1,386 s | 15 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`. Its focused
@@ -1754,18 +1754,44 @@ This allows equalities across a hidden intermediate index without replacing
 the owner with a cardinality or a rank. A `FamilyIdentity` transports the
 witness and the tag together and preserves the selected component.
 
-`indexedFamily` and `indexedAction` preserve the actual family and action
-when the constructor exposes their associated indices. The primitive records
-both owners through `atlasConfederationWitness`. The family arrow module
-passes 56 constraints. One public client checks both modules in two compiler
-calls, one for the baseline and one for all 18 component and 17 family
-rejections. An unchanged replay needs no compiler calls. The canonical
-assemblies in `AtlasConfederation.Internal` are partial. The proposed
-`FamilyPrimitive` and `FamilyBetween` contracts and the 22 cases selected
-by `^canonical confederation ` still require full verification. The cached
-diagnostic has an incompatible `AtlasCellDominion` field count. Refresh
-the dependencies before running the full module check, then check the
-public baseline and rejection cases together with batch size 22.
+The primitive records both owners and the exact target witness.
+`indexedFamily` and `indexedAction` carry the family and action through
+the associated indices together. The family arrow module passes 58
+constraints. One client checks both modules in two compiler calls,
+one baseline and 18 component plus 17 family rejections.
+
+[The four canonical arrows](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs)
+pass 73 constraints. `FamilyPrimitive` retains compatibility, both owners
+and the target witness. The singleton keeps the supplied stable path.
+The injections select `Left i` and `Right j` and keep the identity at the
+original component. `FamilyBetween` requires each paired branch to be
+compatible, to start at the supplied source when it stores an owner and
+to return the supplied target witness even for an identity. This is a
+sufficient whole-family condition for the selected target law below.
+
+`indexedOccurrence` carries the source tag through the associated type.
+`concreteTag` preserves the selected component when the target index
+returns to its concrete type. `branchPath` uses `branchIndex` for its
+destination. `pairedPath` checks both endpoints against the presentations
+at the tag chosen by `pairedIndex`. The scope parameters of the singleton
+and merge names have kind `Type`, as do the families they identify.
+
+The [public client](../../scripts/check_proof_guards.py) checks the
+constructor and its two projections in separate equations. Before index
+conversion, `FamilyActionAt` checks each tag and path at the supplied
+occurrence. `PacksFamilyAction` identifies the primitive built from those
+same functions. At an arbitrary associated index, `observedProjection`
+compares the two public maps with `StoredFamilyIndex` and `StoredFamilyPath`.
+This avoids asking LiquidHaskell to reduce a type family cast in a
+higher-order application. The client imports the public
+`AtlasConfederation` facade and takes the stable input type and owner
+observations from `StableAtlasTransversal.Core`. Its positive baseline
+includes a mixed inclusion and identity. All 39 rejection cases fit in
+one additional compiler call. The [core test](../test/DatraCoreTests.hs)
+applies both maps to two occurrences of one Atlas and checks their
+nested tags and paths of length two and zero. Across the tree, result,
+component, family and canonical checks, 107 cases pass in ten compiler
+calls. An unchanged replay reuses all ten results in 0.4 seconds.
 
 [Canonical family arrows](../../datra-lean/Executable/Atlas/ConfederationArrows.lean)
 check the native path before interpreting it. `NativeHom.singleton_component`
@@ -2023,8 +2049,8 @@ operations. `Tagged.result_owner` uses fold fusion to identify the
 complete owner with the result of evaluating the same underlying tree.
 The Haskell callback for each of `withAtlasMergePresentationAtlas`,
 `withAtlasConfederationResultingAtlas` and `forgetAtlasConfederationTags`
-receives exactly the owner of `atlasMergePresentationResult`. Component
-paths in the four canonical arrows still need their own proofs.
+receives exactly the owner of `atlasMergePresentationResult`. The canonical
+arrows preserve the selected component paths independently of this fold.
 
 `AtlasConfederation.Result` passes 11 constraints. `withResultWitness`
 opens the witness and the Atlas under the same owner equality. The fold
@@ -2395,11 +2421,9 @@ motivate these questions. The local Lean proofs establish the Datra cases.
    [Sequence inclusion](../../datra-lean/Executable/Atlas/Sequence/InclusionInterpretation.lean) ·
    [Concat](../src/DatraTypes/MapOperators/ConcatOperator.hs)
 
-4. **Fix the endpoints of the canonical confederation arrows.** Eight
-   other unfinished modules transitively import `AtlasConfederation.Internal`.
-   Reject a wrong selected component, a mismatched middle in composition
-   and a family/tree mismatch. Accept duplicate Atlas values under distinct
-   tags. Then certify the Atlas horizontal sum on those components.
+4. **Certify the Atlas horizontal sum on the checked component paths.**
+   Use `AtlasConfederation.Internal` for singletons, injections and paired
+   branches. Test the actual composite paths on duplicate Atlas values.
    Haskell's `horizontalLemma` returns the merged object, and the isomorphism
    package stores a pair of arrows. Prove functoriality, inverse, naturality
    and coherence for their actual actions. Federation separation can proceed
@@ -3266,8 +3290,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 811
-  compiler calls across 3,179 guards. A batch size of eight schedules 967 calls.
+  clients. The default batch of 16 independent public cases schedules 812
+  compiler calls across 3,196 guards. A batch size of eight schedules 969 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3352,7 +3376,7 @@ python3 scripts/audit_alignment.py --remaining markdown
 python3 scripts/audit_alignment.py --remaining markdown --module Charter
 # List open workers in each family separately from the downstream impact.
 python3 scripts/audit_alignment.py --remaining --module DomanialInclusion --module Charter
-python3 scripts/audit_alignment.py --remaining --module AtlasConfederation.Internal
+python3 scripts/audit_alignment.py --remaining --module AtlasTransposal.Internal --module OrderedAtlasTransposal.Internal
 python3 scripts/audit_alignment.py CoalitionElement coalitionElement rechartCoalition coalitionFromCharted coalitionUnrankAt
 python3 scripts/audit_alignment.py normalizedRawPreimage --contracts --affected
 python3 scripts/audit_alignment.py dominionAdjunction --module DomanialInclusion.Hom --contracts
@@ -3592,14 +3616,10 @@ make -C datra-haskell verify-liquid-plan MODULES=Charter
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^unit ordered ' GUARD_BATCH_SIZE=25 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation.Result
-GHCRTS='-M48G -K1G -A32m' make verify-proof-guards \
-  GUARD_FILTER='^confederation (fusion|result) ' GUARD_BATCH_SIZE=16 \
-  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
-  GUARD_FILTER='^confederation (tree|component|hom) ' GUARD_BATCH_SIZE=35 \
-  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+GHCRTS='-M48G -K1G -A32m' make verify-proof-guards \
+  GUARD_FILTER='^canonical confederation |^confederation (tree|component|hom|fusion|result) ' \
+  GUARD_BATCH_SIZE=39 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^charted (object preimage |ordered construction |map witness )' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
@@ -3778,7 +3798,7 @@ selection unchanged.
 P means proof or observation coverage. C means construction, contract or
 dependent interpretation work. R means an interface admits mathematically
 invalid data or representatives. The 13 entries with M are pending and require
-executable models. The other 46 entries are partial. Each row describes the
+executable models. The other 44 entries are partial. Each row describes the
 remaining work for that module.
 
 | Module | Work | Closure condition |
@@ -3827,7 +3847,6 @@ remaining work for that module.
 | [Atlas.Materialization.Index](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs) | P | Complete declaration/interpretation review of genuine-index transport, whole-morphism identity and exact raw materialization. |
 | [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | Close facade observation coverage rather than bypassing it through LiquidInternal. |
 | [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Close all index-transport observations needed by dependent image assembly. |
-| [AtlasConfederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs) | R | Tie the singleton, inclusions and paired arrows to the selected owners, including the supplied targets of a merge. Preserve the selected tag and component path on each branch. |
 | [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R + M | Implement the premise of `Certifies.interpret` for the two actual component owners. Check page-order inequality or provide the corresponding cell, its ordinal and the singleton-map exclusion. Preserve that evidence through construction and observation. |
 | [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C + M | Require the exact retained federation/forgotten object and navigation-owner contracts after federation and Kan-extension repairs. |
 | [DataTransformationMap.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs) | C + M | Require the actual navigation owner and underlying presheaf action to agree, then prove the full-subcategory/expedition observations. |
