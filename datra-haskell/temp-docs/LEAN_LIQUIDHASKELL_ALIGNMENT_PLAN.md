@@ -51,8 +51,8 @@ Lean proofs, checked coalition and component laws, and runtime tests for
 off-image lookup. Transfer both component laws to the stable constructors
 at the actual retained targets. Check the coalition insertion, component
 decoder and resulting owners through the public constructors. The two
-roots share 133 modules. Their combined plan needs 37 fresh checks out
-of 146, with 109 reusable.
+roots share 133 modules. Their combined plan needs 29 fresh checks out
+of 146, with 117 reusable.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
 
@@ -544,7 +544,7 @@ for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,171 distinct qualified Lean names in the
-manifest and checks the axioms of 1,822 declarations. Its selection covers
+manifest and checks the axioms of 1,827 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -552,7 +552,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,668 use only
+Of these declarations, 154 require no axioms. The other 1,673 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -560,9 +560,9 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,822 roots and 657 other name checks. The
-shared run with five individual Dominion checks took 7.2 seconds,
-including 2.2 seconds of cooling.
+Both modes select the same 1,827 roots and 657 other name checks. The
+shared run with 14 individual Dominion checks took 9.2 seconds,
+including 3.3 seconds of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1553,14 +1553,14 @@ memory-constrained export. Resource settings alone do not force a check.
 | `StableAtlasTransversal.Core` | 2 / 88 | 288 s | 0 |
 | `StableAtlasTransversal` | 8 / 95 | 1,191 s | 0 |
 | `Coalition` | 10 / 97 | 1,460 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 24 / 117 | 2,684 s | 0 |
-| `DomanialInclusion.Internal` | 26 / 119 | 2,903 s | 0 |
-| `DomanialInclusion` | 34 / 127 | 4,218 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 17 / 117 | 2,173 s | 0 |
+| `DomanialInclusion.Internal` | 18 / 119 | 2,362 s | 0 |
+| `DomanialInclusion` | 26 / 127 | 3,677 s | 0 |
 | `Charter.Map.Witness` | 0 / 117 | — | 0 |
 | `Charter.Adjunction` | 0 / 160 | — | 0 |
 | `Charter.Internal` | 0 / 166 | — | 0 |
 | `Charter` | 0 / 167 | — | 0 |
-| `DomanialInclusion` + `Charter` | 34 / 208 | 4,218 s | 0 |
+| `DomanialInclusion` + `Charter` | 26 / 208 | 3,677 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 38 / 99 | 1,834 s | 0 |
 | `AtlasMerge` | 26 / 87 | 1,162 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
@@ -3304,12 +3304,19 @@ with zero compiler calls.
 ### Ranked and chained insertion traversals
 
 [The native constructions](../../datra-lean/Executable/Atlas/DominionTraversal.lean)
-use the target retained by each constructor. `PublicInsertion.ofOrigin`
-uses `witnessDatumAt` to transfer the component law at the retained Atlas
-to its public witness. The ranked constructor supplies
-`rankedComponentLeftInverse` at the origin. For the chained constructor,
-`chainedComponentLeftInverse` uses `chainedOriginImage` to recover the
-extent value after transport and then applies the insertion's inverse.
+use the same `OriginTraversal` for both constructors. It packages the
+raw insertion, its forward range, a decoder for each cell type and a
+left inverse at the owning origin. `traversalBackward` selects the datum
+type from the occurrence. `traversalLeftInverse` uses `witnessDatumAt`
+to transfer the original component law to the retained Atlas witness.
+`toPublic` supplies that law to the native arrow constructor.
+
+`dominionTraversal_insertion` recovers the complete insertion, including
+the inverse on arbitrary raw data. `dominionTraversal_component` recovers
+the target acceptance predicate and decoder at every valid source.
+The ranked case supplies `rankedComponentLeftInverse` at the origin.
+The chained case uses `chainedOriginImage` to show that transport
+preserves the extent value before applying the insertion's inverse.
 
 For any public insertion, `PublicInsertion.storedLeftInverse` recovers
 the source directly from the stored occurrence and datum of a forward
