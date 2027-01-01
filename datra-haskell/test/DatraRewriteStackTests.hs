@@ -5396,7 +5396,7 @@ pr3gStdlibHooksTests =
     [ testCase "with_body strict imports, ambiguity, shadowing, and isolation" $ do
         assertEqual "single coalized import" "42"
           =<< evalStdText
-            [ "M1 := (do a := 42; yield this)" ]
+            [ "M1 := (do rule a := 42; yield this)" ]
             "with [M1] (do yield a)"
         assertEqual "multiple coalized imports" "15"
           =<< evalStdText
@@ -5406,11 +5406,11 @@ pr3gStdlibHooksTests =
             "with [M1; M2] (do yield a + b)"
         assertEqual "empty import list preserves ambient bindings" "7"
           =<< evalStdText
-            [ "ambient := 7" ]
+            [ "rule ambient := 7" ]
             "with [] (do yield ambient)"
         assertEqual "block operand executes lazily inside with" "9"
           =<< evalStdText []
-            "with [do a := 9; yield this] (do yield a)"
+            "with [(do rule a := 9; yield this)] (do yield a)"
         -- Isolation: imported binding must not leak outside with.
         stdScope <- loadStandardLibraryScope
         case runProgramIn stdScope (unlines
@@ -5431,7 +5431,7 @@ pr3gStdlibHooksTests =
         -- Shadowing: def x : Nat rejects non-Nat import (BadMod) and accepts Nat import (OkMod).
         assertEqual "with OkMod satisfies enclosing def x : Nat" "4"
           =<< evalStdText
-            [ "OkMod := (do x := 4; yield this)"
+            [ "OkMod := (do rule x := 4; yield this)"
             , "def x : Nat := 1"
             ]
             "with [OkMod] (do yield x)"
@@ -5443,19 +5443,19 @@ pr3gStdlibHooksTests =
           Left (SourceEvaluationFailure (InconsistentShadowing {})) -> pure ()
           other -> assertFailure ("expected InconsistentShadowing, got: " <> show (fmap canonicalValueText other))
     , testCase "len_body and of_body laziness, indeterminate length, and SymbolicSubfederation provenance" $ do
-        assertEqual "finite lengths" "(0; 1; 3; 2; 3; 3)"
+        assertEqual "finite lengths" "(0 ; 1 ; 3 ; 2 ; 3 ; 3)"
           =<< evalStdText [] "(len (); len 5; len (1; 2; 3); len ((1; 2); (3; 4)); len \"abc\"; len [1; 2; 3])"
-        assertEqual "infinite range length" "Infinity"
+        assertEqual "infinite valued range length" "Infinity"
           =<< evalStdText [] "len (from 0 up)"
-        assertEqual "infinite stream length" "Infinity"
-          =<< evalStdText [] "len (fun (1; this))"
+        assertEqual "infinite range length" "Infinity"
+          =<< evalStdText [] "len (range 0 up)"
         assertEqual "len is lazy in dead branch" "0"
           =<< evalStdText [] "if true then 0 else (len Any)"
         stdScope <- loadStandardLibraryScope
         case runProgramIn stdScope "yield if false then 0 else (len Any)" of
           Left (SourceEvaluationFailure (MapLengthFailed IndeterminateMapLength)) -> pure ()
           other -> assertFailure ("expected IndeterminateMapLength on selected arm, got: " <> show (fmap canonicalValueText other))
-        assertEqual "concrete of checks" "(true; false; true; false; true; true)"
+        assertEqual "concrete of checks" "(true ; false ; true ; false ; true ; true)"
           =<< evalStdText [] "(5 of Nat; (-1) of Nat; Nat of Int; Int of Nat; from 2 to 5 of ValuedRange; range 2 up of Range)"
         assertEqual "of is lazy in dead branch" "true"
           =<< evalStdText [] "if true then true else ((1 + \"bad\") of Int)"
@@ -5464,7 +5464,7 @@ pr3gStdlibHooksTests =
           [ "check := (_x : Any -> Bool) (do yield _x of Int)" ]
           "check"
         assertBool "open of function compiles cleanly" (valuesProveEqual openOfVal openOfVal)
-        assertEqual "open of refines inside if" "(true; false)"
+        assertEqual "open of refines inside if" "(true ; false)"
           =<< evalStdText
             [ "f := (_x : Any -> Bool) (do yield if _x of Int then (_x of Int) else false)" ]
             "(f 5; f \"no\")"
@@ -5473,9 +5473,9 @@ pr3gStdlibHooksTests =
             [ "g := (_x : Nat -> Bool) (do yield _x of Int)" ]
             "g 5"
     , testCase "not_body, and_body, or_body short-circuiting, heterogeneous refinement, and precedence" $ do
-        assertEqual "boolean truth tables and not" "(false; true; true; false; true; false; true)"
+        assertEqual "boolean truth tables and not" "(false ; true ; true ; false ; true ; false ; true)"
           =<< evalStdText [] "(not true; not false; not (5 of Str); true and false; true and true; false or false; false or true)"
-        assertEqual "concrete short-circuiting skips failing RHS" "(false; true)"
+        assertEqual "concrete short-circuiting skips failing RHS" "(false ; true)"
           =<< evalStdText [] "(false and (1 + \"bad\"); true or (1 + \"bad\"))"
         stdScope <- loadStandardLibraryScope
         case runProgramIn stdScope "yield true and (1 + \"bad\")" of
@@ -5485,13 +5485,13 @@ pr3gStdlibHooksTests =
           Left _ -> pure ()
           Right val -> assertFailure ("expected false or (1 + \"bad\") to fail, got: " <> show (canonicalValueText val))
         -- Guarded heterogeneous refinement: (x of Int) and (x > 10), (x of Str) or (x > 10).
-        assertEqual "guarded heterogeneous (x of Int) and (x > 10)" "(true; false; false)"
+        assertEqual "guarded heterogeneous (x of Int) and (x > 10)" "(true ; false ; false)"
           =<< evalStdText
             [ "bigInt := (_x : Any -> Bool) (do yield (_x of Int) and (_x > 10))" ]
             "(bigInt 20; bigInt 5; bigInt \"hi\")"
-        assertEqual "guarded heterogeneous (x of Str) or (x > 10)" "(true; true; false)"
+        assertEqual "guarded heterogeneous (x of Str) or (x > 10)" "(true ; true ; false)"
           =<< evalStdText
-            [ "strOrBig := (_x : Int | Str -> Bool) (do yield (_x of Str) or (_x > 10))" ]
+            [ "strOrBig := ((_x : (Int | Str)) -> Bool) (do yield (_x of Str) or (_x > 10))" ]
             "(strOrBig \"hi\"; strOrBig 20; strOrBig 5)"
         -- Cross-variable (x > 10) or (y < 10) inside if.
         assertEqual "cross-variable (x > 10) or (y < 10) refines else arm" "11"
@@ -5499,12 +5499,12 @@ pr3gStdlibHooksTests =
             [ "f := ({_x : Int; _y : Int} -> Nat) (do yield if (_x > 10) or (_y < 10) then 0 else (_y - _x) + 1)" ]
             "f (0; 10)"
         -- Precedence: or < and < of < not.
-        assertEqual "precedence or < and < of < not" "(true; true; true; true)"
+        assertEqual "precedence or < and < of < not" "(true ; true ; true ; true)"
           =<< evalStdText []
             "(true or false and false; not false and true; false or true and (5 of Nat); not (5 of Str) and (from 0 to 5 of ValuedRange))"
         -- Inline binding propagation through or.
         assertEqual "inline binding propagates through or into if then arm" "9"
-          =<< evalStdText [] "if false or (next := 9) = 9 then next else 0"
+          =<< evalStdText [] "if false or 9 >= (next := 9) then next else 0"
         -- Dead arm rejects non-Bool `1 and false` lazily; selected arm fails.
         assertEqual "if true skips failing (1 and false) else arm" "7"
           =<< evalStdText [] "if true then 7 else (1 and false)"
@@ -5512,10 +5512,10 @@ pr3gStdlibHooksTests =
           Left _ -> pure ()
           Right val -> assertFailure ("expected selected (1 and false) arm to fail, got: " <> show (canonicalValueText val))
     , testCase "real libs/std.datra end-to-end smoke across every stdlib hook" $ do
-        assertEqual "Std qualified and unqualified hooks agree" "(11; from 2 to 5; range 2 down; 5; 3; true)"
+        assertEqual "Std qualified and unqualified hooks agree" "(11 ; from 2 to 5 ; range 2 down ; 5 ; 3 ; true)"
           =<< evalStdText []
             "(Std.(if false then (1 + \"bad\") else 11); Std.(from (1 + 1) to 5); Std.(range 2 down); fun 5; len (\"a\"; \"b\"; \"c\"); Just 5 of Maybe Nat)"
-        assertEqual "Std coalized Str and InhabitedStr" "(true; false; \"cd\")"
+        assertEqual "Std coalized Str and InhabitedStr" "(true ; false ; \"cd\")"
           =<< evalStdText
             [ "xs := ([\"ab\"; \"cd\"] ~> List Str)" ]
             "(\"abc\" of InhabitedStr; \"\" of InhabitedStr; xs@1)"

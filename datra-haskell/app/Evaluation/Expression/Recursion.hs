@@ -14,6 +14,7 @@ module Evaluation.Expression.Recursion
   ) where
 
 import Control.Monad (guard)
+import Data.Maybe (listToMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST
   ( BranchCapture (ExpressionBranchCapture)
@@ -122,11 +123,11 @@ staticDeclarationPrimitiveBodyKind = declPrimitiveKind Set.empty
 
     resolveStaticDecl visited env expr = case expr of
       IdentifierReference (SimpleIdentifierString name) ->
-        singleCandidate (scopeExactDeclarationCandidatesFor name env)
+        listToMaybe (scopeExactDeclarationCandidatesFor name env)
       ScopedExpression provider (IdentifierReference (SimpleIdentifierString name)) -> do
         providerVal <- staticEvaluatedValue visited env provider
         group <- scopedDeclarationGroupForValue providerVal
-        singleCandidate (declarationGroupExactNameCandidates name group)
+        listToMaybe (declarationGroupExactNameCandidates name group)
       _ -> Nothing
 
     staticEvaluatedValue visited env expr = do
@@ -137,9 +138,6 @@ staticDeclarationPrimitiveBodyKind = declPrimitiveKind Set.empty
         Just (InterpretedDependentDeclarationValue val) -> Just val
         _ -> scopedDependentDeclarationImpl decl >>=
           staticEvaluatedValue (Set.insert occ visited) (scopedDependentDeclarationScope decl)
-
-    singleCandidate [only] = Just only
-    singleCandidate _ = Nothing
 
 -- | Non-forcing lookup of the 'PrimitiveFunctionBodyKind' backing a static
 -- declaration branch reference.
