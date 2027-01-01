@@ -34,10 +34,10 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-Check the index adapters together. Verify preservation of the complete
-action under endpoint equality and recovery of the original morphism
-after materialization. These observations can share the existing indexed
-primitive client and are independent of generic payload construction.
+Start with the chained Dominion presentation. Review its two-page
+action and chosen inverse, then the retained owner, fixed recipe and
+coverage witness. Reuse the page and Atlas construction checks across
+these boundaries. The coalition construction has separate obligations.
 The native and ordered transposal projections can share a public check of
 the included pagination, element and arrow once their worker contracts
 are in place.
@@ -508,8 +508,8 @@ The inventory check passes with 1,895 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 232 are marked aligned,
-42 partial and 13 pending. Of the partial modules, 29 need proof or observation
+Of 287 inventoried modules, 234 are marked aligned,
+40 partial and 13 pending. Of the partial modules, 27 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -1227,7 +1227,7 @@ all four results in 0.215 seconds with zero compiler calls.
 | Raw coalition inverse | `DomanialInclusion.Coalition` owns the named raw-inverse boundary and passes its full check with 528 constraints. The public client passes its positive baseline and all eight rejection cases in two compiler calls. `coalitionInsertionPreimage` retains failed and successful lookups at every raw target and reconstructs the complete canonical source under the original owner. `coalitionInsertionLeftInverse` requires the actual forward image and recovers the entire canonical source. Both executable Lean counterparts build through the production Domanial target. The native callback consumes these contracts. |
 | Indexed and ordered transposals | The native action package and exact component packet pass the full `OrderedAtlasTransposal.Action` check (94 constraints) and interface export. The packet client passes its positive baseline and all 13 rejection cases, including the entire chosen inverse. Its indexed action client passes its positive baseline and all 27 rejection cases. The indexed native and ordered constructor clients pass their two baselines and reject 20 and seven weakened contracts respectively. The ordered data-image client has 13 cases. The Domanial ordered constructor additionally has 17 one-page/order/construction cases. Preserve the entire action and original inverse at every genuine target. |
 | Complete coalition image | `Coalition.Element.Data` passes 336 constraints, `Coalition.Action` 82, `Coalition.Element.Image` 43, and the public `Coalition.Element` facade 13. `coalitionTransversalImage` observes the complete input pair; the owning image elimination retains its actual target, materialized image and exact `mapCoalitionElement` result. Reconstruction requires a witness for that same normalized image. The complete-image client passes its baseline and 21 rejection cases, including the three owner checks. The coalition-action baseline and all 13 rejections pass. The focused driver schedules them in two compiler calls. `observedCoveredCoalition` permits conversion at another presentation only with equality to the retained target owner. Removing this equality fails, as does using one owner’s validity proof for another owner’s conversion. The native and indexed Domanial constructors and both public observation laws pass their full checks, and the indexed client passes its baseline plus 22 cases. The indexed client needs a rerun after the public facade is current. |
-| Indexed primitive materialization | `Atlas.Materialization.Primitive` passes its full check (eight constraints), its public client baseline and all three rejection cases. `indexedMorphismMaterialization` retains the complete primitive morphism across object indices. `materializeIndexedPrimitive` uses the actual symbolic hom's stored primitive to identify the entire raw materialization with the original action, including its component inverses. Both Lean counterparts build through the production Domanial target. Use this equality with `materializedApplicationImage` and the original coverage witness in the Domanial consumer. |
+| Indexed primitive materialization | `Atlas.Materialization.Primitive` passes its full check (eight constraints). The shared materialization client passes its baseline and all 16 rejection cases. `indexedMorphismMaterialization` retains the complete primitive morphism across object indices. `materializeIndexedPrimitive` uses the actual symbolic hom's stored primitive to identify the entire raw materialization with the original action, including its component inverses. Both Lean counterparts build through the production Domanial target. Use this equality with `materializedApplicationImage` and the original coverage witness in the Domanial consumer. |
 | Materialized covered application | `AtlasTransversal.Image.Materialized.Application` passes its full check (25 constraints), its public client baseline and all three rejection cases. `materializedApplicationImage` identifies the complete materialized occurrence/datum pair with `applicationImage` at the same certified input and retains its accepted-data validity. `coalitionForwardImage` consumes this equality with the original source datum and coverage witness. |
 | Canonical owner transfer | `coalitionFromCoveredOwners` in `Coalition.Element.Image` passes in the full 43-constraint module check; its public client baseline and all three rejection cases pass. Equality of complete Atlas owners retains both covered validity and the entire canonical result for the same covered record. The public `Coalition.Element` facade also passes its 13-constraint refresh. |
 | Actual coalition-map reconstruction | `Coalition.Action.Image` passes its full check (44 constraints), its public client baseline and all seven rejection cases in two client compiler calls. `mappedCoalitionFromImage` observes the actual public map and reconstructs the expected canonical result from a witness for its complete materialized image. Its contract requires the actual raw morphism, retained target owner, canonical source and expected result, full-image coverage and expected witness rank. `coalitionForwardImage` supplies the original Domanial component witness; its use in the complete native assembly passes the full 322-constraint check. |
@@ -2478,7 +2478,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 29 P-only rows alongside the constructor that consumes its
+Close each of the 27 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2565,6 +2565,40 @@ checks reject scope changes. LiquidHaskell warns about overlapping specification
 for the opaque selector `atlasDataPresentation`. The public client proves
 its pagination law and rejects its negation. An isolated class with the same
 opaque selector pattern rejects an instance that violates its method contract.
+
+### Endpoint transport and raw materialization
+
+[`Atlas.Morphism.Index`](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs)
+uses `atlasObjectEquality` to witness the actual object indices.
+[`indexEvidence` and `forIndices`](../../datra-lean/Executable/Atlas/MorphismIndex.lean)
+interpret the constructor and `atlasMorphismActionFor` by equality elimination.
+`forIndices_retains` and `forIndices_identity` preserve both owners, the object
+map witness and the entire action. `AtlasMorphismActionIdentity` hides the two
+indices in a dependent pair. Its agreement lemma recovers the object and
+component callbacks, including each chosen partial inverse at the same types.
+
+[`Atlas.Materialization.Index`](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs)
+uses the same construction on whole morphisms. `TransversalIndex.identity`
+and `identity_agrees` interpret `materializedMorphismIdentity` and its equality
+eliminator. [`Morphism.transport_retains`](../../datra-lean/Executable/Atlas/MaterializationIndex.lean)
+covers `transportMaterializedMorphism` and the reverse `indexMaterializedMorphism`.
+Transport preserves the entire tree, both owners, the identity case and
+compatibility. The round trip recovers the original morphism.
+`owners_do_not_determine_syntax` distinguishes the identity constructor from
+a primitive identity action with the same owners.
+
+`Hom.materialize_forIndices` interprets `materializeAtlasObjectHom` when the
+supplied witness denotes the actual source. This premise matters for an
+identity hom. The public raw contract checks the ownership equivalence against
+the supplied witness even before that premise is known.
+[`Hom.indexedPrimitive_owners` and `indexedPrimitive_materialize`](../../datra-lean/Executable/Atlas/Materialization.lean)
+interpret `atlasObjectHom` and `atlasObjectHomMaterializes`. They recover
+the entire morphism supplied to the constructor.
+
+The three public clients reject 33 false claims, including agreement from
+owners alone and ownership without the supplied witness. Run them with
+`GUARD_FILTER='^indexed (ordered (action|component)|primitive hom|materialization) '`
+and `GUARD_BATCH_SIZE=16`.
 
 ### Atlas witness declaration review
 
@@ -3332,7 +3366,7 @@ alone cannot establish ownership of an arbitrary payload.
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
   clients. The default batch of 16 independent public cases schedules 809
-  compiler calls across 3,199 guards. A batch size of eight schedules 966 calls.
+  compiler calls across 3,212 guards. A batch size of eight schedules 967 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3856,8 +3890,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Small | Close all index-transport observations needed by dependent image assembly. |
-| [Atlas.Materialization.Index](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs) | P | Small | Complete declaration/interpretation review of genuine-index transport, whole-morphism identity and exact raw materialization. |
 | [ChainedDominionAtlas.Presentation](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs) | P | Small | Close complete presentation/action correspondence. |
 | [ChainedDominionAtlas.Owner](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Owner.hs) | P | Small | Close exact constructor/observer correspondence. |
 | [ChainedDominionAtlas.Canonical](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Canonical.hs) | P | Small | Close their public observation and interpretation coverage. |

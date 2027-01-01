@@ -9323,10 +9323,16 @@ INDEXED_MATERIALIZATION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module IndexedMaterializationPublicGuard where
-import Atlas (AtlasMorphismAction, AtlasObjectEquality, AtlasWitness, AtlasHom, AtlasObject)
+import Atlas
+  ( AtlasMorphism, AtlasMorphismAction, AtlasObjectEquality, AtlasWitness, AtlasHom, AtlasObject
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasWitnessOwner )
 import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
-import Atlas.Materialization (atlasMorphism)
-import Atlas.Materialization.Index (materializeAtlasObjectHom, materializedMorphismIdentity)
+import Atlas.Materialization
+  ( atlasMorphism, materializeAtlasHom, homSourceOwner, homTargetOwner
+  , morphismSourceOwner, morphismTargetOwner )
+import Atlas.Materialization.Index
+  ( materializeAtlasObjectHom, materializedMorphismIdentity, materializedMorphismIdentityAgrees
+  , transportMaterializedMorphism )
 import Atlas.Materialization.Primitive (indexedMorphismMaterialization, materializeIndexedPrimitive)
 
 {-@ observedIndex :: sourceEquality:AtlasObjectEquality source sa ss sd
@@ -9350,18 +9356,84 @@ observedPrimitive :: AtlasWitness (AtlasObject sa ss sd)
   -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
 observedPrimitive = materializeIndexedPrimitive
+
+{-@ observedTransport :: AtlasObjectEquality source sa ss sd
+      -> AtlasObjectEquality target ta ts td
+      -> morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target)
+      -> {raw:AtlasMorphism sa ta ss ts sd td |
+           materializedMorphismIdentity raw == materializedMorphismIdentity morphism
+           && morphismSourceOwner raw == morphismSourceOwner morphism
+           && morphismTargetOwner raw == morphismTargetOwner morphism
+           && (morphismIsIdentity raw <=> morphismIsIdentity morphism)
+           && (morphismOwnersCompatible raw <=> morphismOwnersCompatible morphism)} @-}
+observedTransport :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target)
+  -> AtlasMorphism sa ta ss ts sd td
+observedTransport = transportMaterializedMorphism
+
+{-@ observedRaw :: witness:AtlasWitness (AtlasObject sa ss sd)
+      -> hom:AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> {raw:AtlasMorphism sa ta ss ts sd td |
+           materializedMorphismIdentity raw == materializedMorphismIdentity (materializeAtlasHom witness hom)
+           && morphismSourceOwner raw == homSourceOwner witness hom
+           && morphismTargetOwner raw == homTargetOwner witness hom
+           && (morphismIsIdentity raw <=> symbolicHomMaterializesIdentity hom)
+           && (SymbolicHomOwned witness hom <=> (morphismOwnersCompatible raw
+                && morphismSourceOwner raw == atlasWitnessOwner witness))} @-}
+observedRaw :: AtlasWitness (AtlasObject sa ss sd)
+  -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> AtlasMorphism sa ta ss ts sd td
+observedRaw = materializeAtlasObjectHom
+
+{-@ observedAgreement :: first:AtlasMorphism sa ta ss ts sd td
+      -> second:{AtlasMorphism sa ta ss ts sd td |
+           materializedMorphismIdentity second == materializedMorphismIdentity first}
+      -> {first == second} @-}
+observedAgreement :: AtlasMorphism sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td -> ()
+observedAgreement = materializedMorphismIdentityAgrees
 """
 
 INDEXED_MATERIALIZATION_PUBLIC_GUARDS = {
-    'indexed materialization retains the whole morphism': public_observation_guard(
-        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, 'observedIndex',
-        '== materializedMorphismIdentity (atlasMorphism action)', '/= materializedMorphismIdentity (atlasMorphism action)'),
-    'indexed materialization requires the actual stored primitive': public_observation_guard(
-        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, 'observedPrimitive',
-        'symbolicHomPrimitiveMorphism hom\n             == Just (atlasMorphism (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality action))', 'True'),
-    'indexed materialization returns the original raw morphism': public_observation_guard(
-        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, 'observedPrimitive',
-        'materializeAtlasObjectHom witness hom == atlasMorphism action', 'materializeAtlasObjectHom witness hom /= atlasMorphism action'),
+    f"indexed materialization {description}": public_observation_guard(
+        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, observation, old, new)
+    for description, observation, old, new in (
+        ("retains the whole morphism", "observedIndex",
+         "== materializedMorphismIdentity (atlasMorphism action)", "/= materializedMorphismIdentity (atlasMorphism action)"),
+        ("requires the actual stored primitive", "observedPrimitive",
+         "symbolicHomPrimitiveMorphism hom\n             == Just (atlasMorphism (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality action))", "True"),
+        ("returns the original raw morphism", "observedPrimitive",
+         "materializeAtlasObjectHom witness hom == atlasMorphism action", "materializeAtlasObjectHom witness hom /= atlasMorphism action"),
+        ("transport retains the complete morphism", "observedTransport",
+         "materializedMorphismIdentity raw ==", "materializedMorphismIdentity raw /="),
+        ("transport retains the source", "observedTransport",
+         "morphismSourceOwner raw ==", "morphismSourceOwner raw /="),
+        ("transport retains the target", "observedTransport",
+         "morphismTargetOwner raw ==", "morphismTargetOwner raw /="),
+        ("transport retains the identity case", "observedTransport",
+         "<=> morphismIsIdentity morphism", "<=> not (morphismIsIdentity morphism)"),
+        ("transport retains compatibility", "observedTransport",
+         "<=> morphismOwnersCompatible morphism", "<=> not (morphismOwnersCompatible morphism)"),
+        ("retains the entire symbolic result", "observedRaw",
+         "materializedMorphismIdentity raw ==", "materializedMorphismIdentity raw /="),
+        ("retains the recovered source", "observedRaw",
+         "== homSourceOwner witness hom", "/= homSourceOwner witness hom"),
+        ("retains the recovered target", "observedRaw",
+         "== homTargetOwner witness hom", "/= homTargetOwner witness hom"),
+        ("retains the symbolic identity case", "observedRaw",
+         "<=> symbolicHomMaterializesIdentity hom", "<=> not (symbolicHomMaterializesIdentity hom)"),
+        ("ownership requires compatible arrows", "observedRaw", "morphismOwnersCompatible raw", "True"),
+        ("ownership requires the supplied witness", "observedRaw",
+         "morphismSourceOwner raw == atlasWitnessOwner witness", "True"),
+        ("agreement recovers the original value", "observedAgreement", "first == second", "first /= second"),
+        ("agreement cannot use only the owners", "observedAgreement",
+         "materializedMorphismIdentity second == materializedMorphismIdentity first",
+         "morphismSourceOwner second == morphismSourceOwner first "
+         "&& morphismTargetOwner second == morphismTargetOwner first"),
+    )
 }
 
 

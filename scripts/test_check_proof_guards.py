@@ -534,6 +534,27 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_index_transport_requires_more_than_equal_owners(self):
+        source = guards.INDEXED_MATERIALIZATION_PUBLIC_SOURCE
+        cases = guards.INDEXED_MATERIALIZATION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 16)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("observedTransport = transportMaterializedMorphism", baseline.source)
+        self.assertIn("observedRaw = materializeAtlasObjectHom", baseline.source)
+        prefix = "indexed materialization "
+        owners = cases[prefix + "agreement cannot use only the owners"]
+        self.assertIn("morphismSourceOwner second == morphismSourceOwner first", owners)
+        self.assertIn("morphismTargetOwner second == morphismTargetOwner first", owners)
+        self.assertNotIn("materializedMorphismIdentity second", owners)
+        self.assertIn("proofGuard = materializedMorphismIdentityAgrees", owners)
+        compatible = cases[prefix + "ownership requires compatible arrows"]
+        witness = cases[prefix + "ownership requires the supplied witness"]
+        self.assertIn("atlasWitnessOwner witness", compatible)
+        self.assertNotIn("morphismOwnersCompatible raw", compatible)
+        self.assertNotIn("atlasWitnessOwner witness", witness)
+        self.assertIn("morphismOwnersCompatible raw", witness)
+
     def test_public_recipe_guards_check_both_sides_of_the_construction(self):
         source = guards.CONSTRUCTION_PUBLIC_SOURCE
         cases = guards.CONSTRUCTION_PUBLIC_GUARDS

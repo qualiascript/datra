@@ -18967,7 +18967,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
       "module": "Atlas.Morphism.Index",
       "lean_target": "Datra.Executable.PrimitiveAtlasMorphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "AtlasMorphismActionIdentity"
       ],
@@ -19928,7 +19928,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs",
       "module": "Atlas.Materialization.Index",
       "lean_target": "Datra.Executable.Atlas.Hom",
-      "coverage": "partial",
+      "coverage": "aligned",
       "variances": [],
       "types": [
         "MaterializedMorphismIdentity"

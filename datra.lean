@@ -2,6 +2,7 @@ import DatraTopology
 import Executable.Ordinal.Public
 import Executable.ChainSequence
 import Executable.Atlas.Materialization
+import Executable.Atlas.MaterializationIndex
 import Executable.OwnedPageElement
 import Executable.PageElements.OwnedLookup
 import Executable.Atlas.OwnedElement
