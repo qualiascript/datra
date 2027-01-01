@@ -1487,8 +1487,169 @@ proofGuard left right value = sumApply left right (Right value)
 """,
 }
 
-PAGE_TRACE_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/PageElements/TraceChain.hs"
+PAGE_TRACE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module TraceChainPublicGuard where
+import Chain (Chain, chainLookup, chainPosition, chainOrderType)
+import Consolidation.Ordered (OrderedConsolidation, orderedApply, orderedPreimage, orderedSource, orderedTarget)
+import DatraOrdinal (Ordinal)
+import Folio (Folio, folioLength, lastChain, folioPageOrderType)
+import Numeric.Natural (Natural)
+import PageElements (folioOriginTrace, folioTraceLookup, genuinePageElementTrace, prependCopies)
+import PageElements.Structure (traceStartsWith, traceSuffix)
+import PageElements.TraceChain
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ observedLookup :: pages:Folio o f -> page:Natural -> position:Ordinal
+      -> {result:Maybe [Ordinal] | result == folioTraceLookup pages page position} @-}
+observedLookup :: Folio o f -> Natural -> Ordinal -> Maybe [Ordinal]
+observedLookup pages page position =
+  pageTraceLookup pages page position `seq` chainLookup (pageTraceChain pages page) position
+
+{-@ observedRawLookup :: pages:Folio o f -> page:Natural -> position:Ordinal
+      -> {result:Maybe ({trace:[Ordinal] | pageTraceContains pages page trace
+           && traceHead trace == position}) | result == folioTraceLookup pages page position} @-}
+observedRawLookup :: Folio o f -> Natural -> Ordinal -> Maybe [Ordinal]
+observedRawLookup = pageTraceLookup
+
+{-@ observedTraceHeadMatches :: position:Ordinal -> positions:{[Ordinal] | traceStartsWith position positions}
+      -> {traceHead positions == position} @-}
+observedTraceHeadMatches :: Ordinal -> [Ordinal] -> ()
+observedTraceHeadMatches = traceHeadMatches
+
+{-@ observedPreviousTraceSuffix :: positions:[Ordinal] -> {traceSuffix positions (previousTrace positions)} @-}
+observedPreviousTraceSuffix :: [Ordinal] -> ()
+observedPreviousTraceSuffix = previousTraceSuffix
+
+{-@ observedPageTraceOrigin :: pages:Folio origin final
+      -> {positions:[Ordinal] | pageTraceContains pages 0 positions && positions == folioOriginTrace pages} @-}
+observedPageTraceOrigin :: Folio origin final -> [Ordinal]
+observedPageTraceOrigin = pageTraceOrigin
+
+{-@ observedPageTraceChain :: pages:Folio origin final -> page:Natural
+      -> {result:Chain {positions:[Ordinal] | pageTraceContains pages page positions} |
+           chainPosition result == traceHead && chainOrderType result == folioPageOrderType pages page
+           && chainLookup result == pageTraceLookup pages page} @-}
+observedPageTraceChain :: Folio origin final -> Natural -> Chain [Ordinal]
+observedPageTraceChain = pageTraceChain
+
+{-@ observedGenuineTraceHead :: pages:Folio origin final -> value:final
+      -> {traceHead (genuinePageElementTrace pages value) == chainPosition (lastChain pages) value} @-}
+observedGenuineTraceHead :: Folio origin final -> final -> ()
+observedGenuineTraceHead = genuineTraceHead
+
+{-@ observedFolioLookupPaddedStep :: pages:Folio origin final
+      -> page:{Natural | page >= folioLength pages} -> position:Ordinal
+      -> previous:{[Ordinal] | folioTraceLookup pages (page - 1) position == Just previous}
+      -> {folioTraceLookup pages page position == Just (prependCopies 1 position previous)} @-}
+observedFolioLookupPaddedStep :: Folio origin final -> Natural -> Ordinal -> [Ordinal] -> ()
+observedFolioLookupPaddedStep = folioLookupPaddedStep
+
+{-@ observedFolioLookupPaddedPrevious :: pages:Folio origin final
+      -> page:{Natural | page >= folioLength pages} -> position:Ordinal
+      -> positions:{[Ordinal] | folioTraceLookup pages page position == Just positions}
+      -> {folioTraceLookup pages (page - 1) position == Just (previousTrace positions)} @-}
+observedFolioLookupPaddedPrevious :: Folio origin final -> Natural -> Ordinal -> [Ordinal] -> ()
+observedFolioLookupPaddedPrevious = folioLookupPaddedPrevious
+
+{-@ observedFolioPageOrderTypePadded :: pages:Folio origin final
+      -> page:{Natural | page >= folioLength pages}
+      -> {folioPageOrderType pages page == folioPageOrderType pages (page - 1)} @-}
+observedFolioPageOrderTypePadded :: Folio origin final -> Natural -> ()
+observedFolioPageOrderTypePadded = folioPageOrderTypePadded
+
+{-@ observedPaddedPreviousHead :: pages:Folio origin final
+      -> page:{Natural | page >= folioLength pages}
+      -> positions:{[Ordinal] | pageTraceContains pages page positions}
+      -> {traceHead (previousTrace positions) == traceHead positions} @-}
+observedPaddedPreviousHead :: Folio origin final -> Natural -> [Ordinal] -> ()
+observedPaddedPreviousHead = paddedPreviousHead
+
+{-@ observedPageTracePreviousMonotone :: pages:Folio origin final -> page:Natural
+      -> first:{[Ordinal] | pageTraceContains pages (page + 1) first}
+      -> second:{[Ordinal] | pageTraceContains pages (page + 1) second && tracePrecedes first second}
+      -> {tracePrecedes (previousTrace first) (previousTrace second)} @-}
+observedPageTracePreviousMonotone :: Folio origin final -> Natural -> [Ordinal] -> [Ordinal] -> ()
+observedPageTracePreviousMonotone = pageTracePreviousMonotone
+
+{-@ observedPageTracePrevious :: pages:Folio origin final -> page:Natural
+      -> positions:{[Ordinal] | pageTraceContains pages (page + 1) positions}
+      -> {pageTraceContains pages page (previousTrace positions)} @-}
+observedPageTracePrevious :: Folio origin final -> Natural -> [Ordinal] -> ()
+observedPageTracePrevious = pageTracePrevious
+
+{-@ observedPageTraceNext :: pages:Folio origin final -> page:Natural
+      -> positions:{[Ordinal] | pageTraceContains pages page positions}
+      -> {result:[Ordinal] | pageTraceContains pages (page + 1) result
+            && previousTrace result == positions} @-}
+observedPageTraceNext :: Folio origin final -> Natural -> [Ordinal] -> [Ordinal]
+observedPageTraceNext = pageTraceNext
+
+{-@ observedPreviousPageTrace :: pages:Folio origin final -> page:Natural
+      -> positions:{[Ordinal] | pageTraceContains pages (page + 1) positions}
+      -> {result:[Ordinal] | pageTraceContains pages page result && result == previousTrace positions} @-}
+observedPreviousPageTrace :: Folio origin final -> Natural -> [Ordinal] -> [Ordinal]
+observedPreviousPageTrace = previousPageTrace
+
+{-@ observedPageTraceTransition :: pages:Folio origin final -> page:Natural
+      -> source:{Chain {positions:[Ordinal] | pageTraceContains pages (page + 1) positions} |
+           chainPosition source == traceHead}
+      -> target:{Chain {positions:[Ordinal] | pageTraceContains pages page positions} |
+           chainPosition target == traceHead}
+      -> {result:OrderedConsolidation
+           {positions:[Ordinal] | pageTraceContains pages (page + 1) positions}
+           {positions:[Ordinal] | pageTraceContains pages page positions} |
+             orderedSource result == source && orderedTarget result == target
+             && orderedApply result == previousPageTrace pages page
+             && orderedPreimage result == pageTraceNext pages page} @-}
+observedPageTraceTransition :: Folio origin final -> Natural -> Chain [Ordinal] -> Chain [Ordinal]
+  -> OrderedConsolidation [Ordinal] [Ordinal]
+observedPageTraceTransition = pageTraceTransition
+"""
+
 PAGE_TRACE_GUARDS = {
+    f"trace public {label}": public_observation_guard(
+        PAGE_TRACE_PUBLIC_SOURCE, "observed" + observation, field + " ==", field + " /=")
+    for label, observation, field in (
+        ("chain lookup at position", "Lookup", "result"),
+        ("native lookup", "RawLookup", "result"),
+        ("native lookup head", "RawLookup", "traceHead trace"),
+        ("head matches", "TraceHeadMatches", "traceHead positions"),
+        ("native origin", "PageTraceOrigin", "positions"),
+        ("chain position", "PageTraceChain", "chainPosition result"),
+        ("chain order", "PageTraceChain", "chainOrderType result"),
+        ("chain lookup function", "PageTraceChain", "chainLookup result"),
+        ("genuine head", "GenuineTraceHead", "traceHead (genuinePageElementTrace pages value)"),
+        ("padded step", "FolioLookupPaddedStep", "folioTraceLookup pages page position"),
+        ("padded predecessor", "FolioLookupPaddedPrevious", "folioTraceLookup pages (page - 1) position"),
+        ("padded order", "FolioPageOrderTypePadded", "folioPageOrderType pages page"),
+        ("padded head", "PaddedPreviousHead", "traceHead (previousTrace positions)"),
+        ("chosen inverse", "PageTraceNext", "previousTrace result"),
+        ("predecessor", "PreviousPageTrace", "result"),
+        ("source", "PageTraceTransition", "orderedSource result"),
+        ("target", "PageTraceTransition", "orderedTarget result"),
+        ("forward", "PageTraceTransition", "orderedApply result"),
+        ("preimage", "PageTraceTransition", "orderedPreimage result"),
+    )
+}
+PAGE_TRACE_GUARDS.update({
+    f"trace public {label}": public_observation_guard(
+        PAGE_TRACE_PUBLIC_SOURCE, "observed" + observation, expression, f"not ({expression})")
+    for label, observation, expression in (
+        ("membership", "RawLookup", "pageTraceContains pages page trace"),
+        ("suffix", "PreviousTraceSuffix", "traceSuffix positions (previousTrace positions)"),
+        ("origin membership", "PageTraceOrigin", "pageTraceContains pages 0 positions"),
+        ("monotonicity", "PageTracePreviousMonotone", "tracePrecedes (previousTrace first) (previousTrace second)"),
+        ("next membership", "PageTraceNext", "pageTraceContains pages (page + 1) result"),
+    )
+})
+PAGE_TRACE_GUARDS.update({
     "padded trace lookup requires a padded page": """
 {-@ proofGuard :: pages:Folio origin final -> page:Natural -> position:Ordinal
       -> previous:{[Ordinal] | folioTraceLookup pages (page - 1) position == Just previous}
@@ -1549,7 +1710,7 @@ proofGuard = pageTracePrevious
 proofGuard :: Folio origin final -> Natural -> Chain [Ordinal]
 proofGuard = pageTraceChain
 """,
-}
+})
 
 CELL_DOMINION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -30529,6 +30690,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CONSOLIDATION_CATEGORY_PUBLIC_SOURCE, CONSOLIDATION_CATEGORY_PUBLIC_GUARDS)
         check_group(FOLIO_PRESENTATION_PUBLIC_SOURCE, FOLIO_PRESENTATION_PUBLIC_GUARDS)
         check_group(FOLIO_PUBLIC_SOURCE, FOLIO_PUBLIC_GUARDS)
+        check_group(PAGE_TRACE_PUBLIC_SOURCE, PAGE_TRACE_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -30554,7 +30716,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (MERGE_TRANSPORT_SOURCE, MERGE_TRANSPORT_GUARDS),
                                     (SEQUENCE_PAGE_SOURCE, SEQUENCE_PAGE_GUARDS),
                                     (SEQUENCE_ASSEMBLY_SOURCE, SEQUENCE_ASSEMBLY_GUARDS),
-                                    (PAGE_TRACE_SOURCE, PAGE_TRACE_GUARDS),
                                     (STABLE_SOURCE, STABLE_GUARDS),
                                     (DOMINC_PRESENTATION_SOURCE, DOMINC_PRESENTATION_GUARDS),
                                     (COALITION_ELEMENT_SOURCE, COALITION_ELEMENT_GUARDS),

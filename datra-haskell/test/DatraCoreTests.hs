@@ -2785,7 +2785,17 @@ testNativeTraceConsolidation =
                 mapped = map (Ordered.orderedApply mapping) samples
             assert "native consolidation preserves page order"
               (and (zipWith TraceChain.tracePrecedes mapped (drop 1 mapped)))
-  in mapM_ check [(0, 0, 1), (1, 0, 0), (1, 1, 7), (2, 7, 7), (8, 7, 7)]
+      checkLookup page position = do
+        let expected = folioTraceLookup pages page position
+            traceChain = TraceChain.pageTraceChain pages page
+        assert "trace lookup and the stored chain agree with native hits and misses"
+          (TraceChain.pageTraceLookup pages page position == expected
+            && chainLookup traceChain position == expected
+            && chainOrderType traceChain == folioPageOrderType pages page)
+  in do
+    mapM_ check [(0, 0, 1), (1, 0, 0), (1, 1, 7), (2, 7, 7), (8, 7, 7)]
+    forM_ [0, 1, 2, 9] $ \page ->
+      mapM_ (checkLookup page) [finiteOrdinal 0, finiteOrdinal 1, finiteOrdinal 7, omega]
 
 testAtlasMergeChosenPreimages :: IO ()
 testAtlasMergeChosenPreimages =

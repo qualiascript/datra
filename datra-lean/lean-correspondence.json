@@ -4671,6 +4671,34 @@
       "lean_declaration": "traceTransitionBetween"
     },
     {
+      "id": "PE-TRACE-LOOKUP-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "pageTraceLookup",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "traceLookup_atHead"
+    },
+    {
+      "id": "PE-TRACE-CHAIN-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "pageTraceChain",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "traceChain_lookup"
+    },
+    {
+      "id": "PE-TRACE-NATIVE-NEXT-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "folioNextLookup",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "folioNextLookup_eq"
+    },
+    {
+      "id": "PE-TRACE-NEXT-COMPLETE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
+      "haskell_declaration": "pageTraceNext",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "traceNext_complete"
+    },
+    {
       "id": "ORDINAL-ADD-RIGHT-COMPARISON",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
       "haskell_declaration": "ordinalAddRightComparison",
@@ -16846,7 +16874,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
       "module": "PageElements.TraceChain",
       "lean_target": "Datra.Executable.FolioData.traceChain",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "traceHead",
         "pageTraceContains",
@@ -16855,6 +16883,10 @@
         "previousLookup",
         "previousLookupValid",
         "tracePrecedes",
+        "prefixNextLookup",
+        "genuineNextLookup",
+        "paddedNextLookup",
+        "folioNextLookup",
         "pageTraceNext",
         "previousPageTrace"
       ],
@@ -16873,8 +16905,6 @@
         "pageTracePositionInjective",
         "pageTracePositionSurjective",
         "pageTraceChain",
-        "boundedFolioTraceLookup",
-        "pageTraceChainAtOrder",
         "previousTraceSuffix",
         "previousTraceCons",
         "genuineTraceNative",

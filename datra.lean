@@ -6,6 +6,7 @@ import Executable.ChainSequence
 import Executable.ConsolidationTransport
 import Executable.Folio.Presentation
 import Executable.Folio.Lookup
+import Executable.Folio.TraceLookup
 import Executable.Atlas.Materialization
 import Executable.Atlas.MaterializationIndex
 import Executable.OwnedPageElement

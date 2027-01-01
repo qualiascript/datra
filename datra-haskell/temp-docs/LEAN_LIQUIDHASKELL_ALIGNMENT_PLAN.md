@@ -34,12 +34,12 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-All 45 `AtlasTransposals` modules are aligned. Check the scalar operations
-in `PageElements.TraceChain`, `PageElements.Structure` and `PageElements`
-next. They share the checked Folio lookup. The focused plan needs one
-more module for this group, compared with fourteen for `Atlas.Materialization`
-and `Atlas.Morphism` and twenty-seven for `AtlasMap`. Recheck these costs
-when the interfaces change. Keep the raw owning-payload review separate.
+All 45 `AtlasTransposals` modules are aligned. Check `PageElements.Structure`
+and `PageElements` next. Both can use the verified Folio and trace lookup
+interfaces. Cover the scalar operations and the fields returned by the
+public eliminators. Keep the review of arbitrary existential payloads
+in `PageElements.Internal` separate. Recheck the cost of the Atlas facade
+checks once the PageElements work is complete.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -503,12 +503,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,937 registered correspondences and zero
+The inventory check passes with 1,941 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 252 are marked aligned,
-22 partial and 13 pending. Of the partial modules, nine need proof or observation
+Of 287 inventoried modules, 253 are marked aligned,
+21 partial and 13 pending. Of the partial modules, eight need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -516,14 +516,14 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,915 distinct qualified Lean names in the
-manifest and checks the axioms of 1,012 declarations. Its selection covers
+The native audit resolves all 1,919 distinct qualified Lean names in the
+manifest and checks the axioms of 1,029 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
-interval lookup, page and Atlas construction,
+interval lookup, native trace chains, page and Atlas construction,
 materialization at fixed indices, chained Dominion Atlases and coalization.
-Of these declarations, 93 require no axioms. The other 919 use only
+Of these declarations, 94 require no axioms. The other 935 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -987,7 +987,9 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 61 selected tests take under a second after building the test executable. The Lean axiom
+A warm run of the 61 selected tests took 0.56 seconds in the test executable
+and 7.3 seconds end to end. Measure build and cooling time separately.
+The Lean axiom
 audit of 27 declarations covers both public insertion observations,
 `materialized_image`, both functor laws, both inverse and naturality laws,
 the malformed-rank counterexample, `dominionAdjunction` and `dominionLemma`.
@@ -2475,7 +2477,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the nine P-only rows alongside the constructor that consumes its
+Close each of the eight P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2686,6 +2688,32 @@ constraints. Two public clients cover 21 and 25 rejections, respectively.
 They include inconsistent cached lengths, missing order evidence, the
 chosen inverse and swapped endpoints. At batch size 16 the two baselines
 and four rejection batches are reusable with current interfaces.
+
+### Native trace lookup and the chosen successor
+
+[`PageElements.TraceChain`](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs)
+uses `pageTraceLookup` as the lookup function of `pageTraceChain`.
+It returns the same result as `folioTraceLookup`, including absence.
+Successful results belong to the requested page and start at the requested
+position. The proof of that head equation is lazy, so the caller pays for
+one native lookup.
+
+The [recursive lookup proof](../../datra-lean/Executable/Folio/TraceLookup.lean)
+matches the branches of `folioNextLookup`. Before the new edge, recurse
+on the preceding folio. At the new edge, use the stored preimage and
+build the complete trace. On padded pages, look up the same position
+on the next page. `folioNextLookup_eq` proves that this computation
+agrees with the chosen section of the interval on the infinite spine.
+`traceNext_complete` rules out the fallback for an accepted trace.
+`traceChainOrderIso`, `previous_encodeTrace` and `next_encodeTrace`
+relate both directions to the [original dependent page](../../datra-lean/Executable/Folio/TraceChain.lean).
+
+The implementation passes 276 LiquidHaskell constraints. Its public
+client checks 55 constraints and rejects 32 incorrect laws in two
+batches. `testNativeTraceConsolidation` compares both lookups with
+`folioTraceLookup` at four positions on each of pages 0, 1, 2 and 9.
+This covers scalar traces. The separate owning-payload question in
+`PageElements.Internal` remains open.
 
 ### Ordinal order, intervals and fixed-width lookup
 
@@ -3644,8 +3672,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 809
-  compiler calls across 3,356 guards. A batch size of eight schedules 979 calls.
+  clients. The default batch of 16 independent public cases schedules 804
+  compiler calls across 3,380 guards. A batch size of eight schedules 976 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3768,7 +3796,8 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module Atlas.Morphism.Index --module Atlas.Materialization.Index \
   --module AtlasTransposal --module OrderedAtlasTransposal \
   --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal \
-  --module Consolidation.Core --module Folio.Presentation --module Folio.Internal > /tmp/DatraAuditNames.lean
+  --module Consolidation.Core --module Folio.Presentation --module Folio.Internal \
+  --module PageElements.TraceChain > /tmp/DatraAuditNames.lean
 for name in Consolidation.identity_interpretation Coconsolidation.identity_interpretation \
     Consolidation.transport_does_not_determine_preimage \
     ConsolidationTransport.identity_comp ConsolidationTransport.comp_identity ConsolidationTransport.comp_assoc \
@@ -4054,8 +4083,8 @@ make -C datra-haskell verify-liquid-plan MODULES=DataTransformation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^presheaf hom ' GUARD_BATCH_SIZE=32 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements'
-make verify-proof-guards GUARD_FILTER='^(folio (presentation |public |steps |origins |append )|opaque folio accessors )' GUARD_BATCH_SIZE=16 \
+make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements PageElements.TraceChain'
+make verify-proof-guards GUARD_FILTER='(^(folio (presentation |public |steps |origins |append )|opaque folio accessors )|^(trace public |padded trace lookup |trace consolidations |trace monotonicity |trace preimages |trace predecessors |native trace chains ))' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell check-alignment \
   CORE_TEST_PATTERN='$$NF == "atlas" || $$NF == "folio" || /consolidation/ || /atlas cell membership/ || /atlas merge/ || /atlas sequence/ || /domanial inclusion/ || /ranked dominion/ || /chained dominion/ || /transposal action composition/ || /transposal target witness/ || /charter/ || /horizontal sum survey/ || /atlas federation/ || /data transformation map/ || /restricted data transformations/ || /coalition canonicalizes duplicate decoder codes/ || /atlas owned elements/ || /ordered atlas transposal/ || /atlas transversal/ || /stored folio occurrences and cardinality/ || /owned page elements/ || /owning transposal elements/ || /ordinal/ || /chain sum/ || /atlas confederation/ || /atlas map/ || /forget stable confederal data/'
@@ -4196,7 +4225,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [PageElements.TraceChain](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs) | P | Medium | Close the complete scalar-trace/lookup interpretation; this is not certification of an arbitrary existential cell payload. |
 | [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Medium | Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
 | [PageElements](../src/DatraCore/Atlases/Core/PageElements/PageElements.hs) | P | Medium | Close public-interface coverage and prove retained observations without exposing private constructors. |
 | [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | Medium | Close complete facade correspondence under compatibility and source-owner agreement. |

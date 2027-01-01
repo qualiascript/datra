@@ -534,6 +534,22 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_native_trace_guards_cover_both_lookup_paths_and_the_chosen_inverse(self):
+        source = guards.PAGE_TRACE_PUBLIC_SOURCE
+        cases = guards.PAGE_TRACE_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16])
+        self.assertIn("import PageElements.TraceChain", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("chainLookup (pageTraceChain pages page) position",
+                      cases["trace public chain lookup at position"])
+        self.assertIn("result /= folioTraceLookup pages page position", cases["trace public native lookup"])
+        self.assertIn("chainLookup result /= pageTraceLookup pages page",
+                      cases["trace public chain lookup function"])
+        self.assertIn("orderedPreimage result /= pageTraceNext pages page", cases["trace public preimage"])
+        self.assertIn("orderedApply result /= previousPageTrace pages page", cases["trace public forward"])
+        self.assertIn("native trace chains cannot widen their accepted carrier", cases)
+
     def test_folio_construction_and_lookup_guards_batch_through_public_modules(self):
         raw = guards.FOLIO_PRESENTATION_PUBLIC_GUARDS
         public = guards.FOLIO_PUBLIC_GUARDS
