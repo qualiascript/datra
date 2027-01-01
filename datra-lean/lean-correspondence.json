@@ -17606,7 +17606,7 @@
         "constructAtlas"
       ],
       "lean_target": "Datra.Executable.AtlasDataConstruction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17621,7 +17621,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Construction.hs",
       "module": "PageElements.Construction",
       "lean_target": "Datra.Executable.PageElementsConstruction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "PageElementsConstruction",
         "ConstructedPageElementsScope"

@@ -34,12 +34,10 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-Start with the fixed page and Atlas recipes. `constructPageElements`
-already has a checked folio equation. `constructAtlas` and
-`constructAtlasData` have presentation and pagination laws. Check that
-callers can observe these facts and that nominal scopes cannot be
-exchanged. The index adapters also have supporting proofs. They can be
-reviewed independently of the generic payload construction.
+Check the index adapters together. Verify preservation of the complete
+action under endpoint equality and recovery of the original morphism
+after materialization. These observations can share the existing indexed
+primitive client and are independent of generic payload construction.
 The native and ordered transposal projections can share a public check of
 the included pagination, element and arrow once their worker contracts
 are in place.
@@ -510,8 +508,8 @@ The inventory check passes with 1,895 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 230 are marked aligned,
-44 partial and 13 pending. Of the partial modules, 31 need proof or observation
+Of 287 inventoried modules, 232 are marked aligned,
+42 partial and 13 pending. Of the partial modules, 29 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -2480,7 +2478,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 31 P-only rows alongside the constructor that consumes its
+Close each of the 29 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2540,6 +2538,33 @@ associativity proof applies this equation to the stored raw inverses.
 The eight-constraint check and interface export took 1.6 seconds. The client
 checks both signatures and rejects replacing either the first callback or
 the original input. Run it with `GUARD_FILTER='^inverse associativity '`.
+
+### Page and Atlas recipes
+
+[`constructPageElements`](../src/DatraCore/Atlases/Core/PageElements/Construction.hs)
+takes its entire folio from `pageElementsRecipe`. The Lean
+[`constructPageElements_folio`](../../datra-lean/Executable/PageElements/Construction.lean)
+equation and `Pagination.fromPageElements_folio` preserve the selected
+occurrences through pagination. The interface fixes the recipe and both page
+indices in `ConstructedPageElementsScope`. Generative allocation instead
+passes the supplied folio to `withPageElements`.
+
+[`constructAtlas` and `constructAtlasData`](../src/DatraCore/Atlases/Core/Atlas/Construction.hs)
+allocate complete presentations, including the chosen actions. The Lean
+[`constructAtlas_eq` and `ofPresentations_construct`](../../datra-lean/Executable/Atlas/Construction.lean)
+equations identify the resulting Atlases. The fixed recipe determines the
+pagination. A derived recipe must preserve its source pagination, as in
+`Charter.Allocation.chartedPresentation`. `FixedAtlasScope` records every
+recipe index and `ConstructedAtlasScope` records the construction and source.
+Their nominal roles prevent changing these choices by coercion.
+
+The page and Atlas modules pass one and four LiquidHaskell constraints
+respectively. `ConstructionPublicGuard` checks the recipe, selector, allocation
+and pagination observations together and rejects eight mutations. Seven GHC
+checks reject scope changes. LiquidHaskell warns about overlapping specifications
+for the opaque selector `atlasDataPresentation`. The public client proves
+its pagination law and rejects its negation. An isolated class with the same
+opaque selector pattern rejects an instance that violates its method contract.
 
 ### Atlas witness declaration review
 
@@ -3306,8 +3331,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 812
-  compiler calls across 3,196 guards. A batch size of eight schedules 969 calls.
+  clients. The default batch of 16 independent public cases schedules 809
+  compiler calls across 3,199 guards. A batch size of eight schedules 966 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3831,8 +3856,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [PageElements.Construction](../src/DatraCore/Atlases/Core/PageElements/Construction.hs) | P | Small | Close the public allocation/retained-folio correspondence. |
-| [Atlas.Construction](../src/DatraCore/Atlases/Core/Atlas/Construction.hs) | P | Small | Close correspondence for the retained recipe/presentation and its consumers. |
 | [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Small | Close all index-transport observations needed by dependent image assembly. |
 | [Atlas.Materialization.Index](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs) | P | Small | Complete declaration/interpretation review of genuine-index transport, whole-morphism identity and exact raw materialization. |
 | [ChainedDominionAtlas.Presentation](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs) | P | Small | Close complete presentation/action correspondence. |

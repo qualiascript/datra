@@ -534,6 +534,26 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_public_recipe_guards_check_both_sides_of_the_construction(self):
+        source = guards.CONSTRUCTION_PUBLIC_SOURCE
+        cases = guards.CONSTRUCTION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 8))
+        self.assertEqual(len(batch.spans), 8)
+        self.assertIn("import PageElements.Construction", baseline.source)
+        self.assertIn("import Atlas.Construction", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("paginationFromPageElements (constructPageElements recipe)", baseline.source)
+        method = cases["stable construction method retains the original pagination"]
+        self.assertIn("atlasPresentationPagination presentation /= atlasPagination owner", method)
+        self.assertIn("proofGuard = atlasDataPresentation", method)
+        other = cases["stable construction retains the original pagination"]
+        self.assertIn("atlasPagination other /= atlasPagination owner", other)
+        self.assertIn("atlasPagination value == atlasPagination other", other)
+        for key in ("fixed Atlas", "stable"):
+            description = cases[f"{key} construction retains its complete presentation"]
+            self.assertIn("atlasDescription value /=", description)
+            self.assertIn("atlasPagination value ==", description)
+
     def test_canonical_confederation_guard_preserves_each_selected_path_and_tag(self):
         source = guards.CONFEDERATION_CANONICAL_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_CANONICAL_GUARDS

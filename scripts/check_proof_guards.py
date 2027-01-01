@@ -23720,17 +23720,90 @@ proofGuard = lookupRankRoundTrip
 }
 RANKED_DOMINION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs"
 
-PAGE_CONSTRUCTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/PageElements/Construction.hs"
-PAGE_CONSTRUCTION_GUARDS = {
-    "fixed page construction retains its recipe folio": """
-{-@ proofGuard :: PageElementsConstruction recipe origin final
+CONSTRUCTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE MultiParamTypeClasses #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module ConstructionPublicGuard where
+import Data.Proxy (Proxy)
+import Folio (Folio)
+import PageElements (PageElements, pageElementsFolio)
+import PageElements.Construction
+import Pagination (paginationFromPageElements, paginationPageElements)
+import Atlas (Atlas, AtlasPresentation, atlasDescription, atlasPagination, atlasPresentationPagination)
+import Atlas.Construction
+
+{-@ observedFolio :: PageElementsConstruction recipe origin final
       => recipe:Proxy recipe
-      -> {result:Folio origin final | result /= pageElementsRecipe recipe} @-}
-proofGuard :: PageElementsConstruction recipe origin final
+      -> {result:Folio origin final | result == pageElementsRecipe recipe} @-}
+observedFolio :: PageElementsConstruction recipe origin final
   => Proxy recipe -> Folio origin final
-proofGuard recipe = pageElementsFolio (constructPageElements recipe)
-""",
+observedFolio recipe = pageElementsFolio (constructPageElements recipe)
+
+{-@ observedPaginationFolio :: PageElementsConstruction recipe origin final
+      => recipe:Proxy recipe
+      -> {result:Folio origin final | result == pageElementsRecipe recipe} @-}
+observedPaginationFolio :: PageElementsConstruction recipe origin final
+  => Proxy recipe -> Folio origin final
+observedPaginationFolio recipe =
+  pageElementsFolio (paginationPageElements (paginationFromPageElements (constructPageElements recipe)))
+
+{-@ observedAtlas :: AtlasConstruction recipe scope cellData origin final
+      => recipe:Proxy recipe
+      -> {value:Atlas (FixedAtlasScope recipe scope cellData origin final) scope cellData origin final |
+           atlasDescription value == atlasConstructionPresentation recipe
+        && atlasPagination value == atlasPresentationPagination (atlasConstructionPresentation recipe)} @-}
+observedAtlas :: AtlasConstruction recipe scope cellData origin final
+  => Proxy recipe
+  -> Atlas (FixedAtlasScope recipe scope cellData origin final) scope cellData origin final
+observedAtlas = constructAtlas
+
+{-@ observedMethod :: AtlasDataConstruction construction
+      => owner:Atlas a s d o f
+      -> {presentation:AtlasPresentation s (construction a s d) o f |
+            atlasPresentationPagination presentation == atlasPagination owner} @-}
+observedMethod :: AtlasDataConstruction construction
+  => Atlas a s d o f -> AtlasPresentation s (construction a s d) o f
+observedMethod = atlasDataPresentation
+
+{-@ observedDerived :: AtlasDataConstruction construction
+      => owner:Atlas a s d o f
+      -> {value:Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f |
+           atlasDescription value == atlasDataPresentation owner
+        && atlasPagination value == atlasPagination owner} @-}
+observedDerived :: AtlasDataConstruction construction
+  => Atlas a s d o f
+  -> Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f
+observedDerived = constructAtlasData
+
+{-@ observedOther :: AtlasDataConstruction construction => owner:Atlas a s d o f
+      -> other:{Atlas a s d o f | atlasPagination other /= atlasPagination owner}
+      -> {value:Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f |
+           atlasPagination value /= atlasPagination other} @-}
+observedOther :: AtlasDataConstruction construction => Atlas a s d o f -> Atlas a s d o f
+  -> Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f
+observedOther owner _ = constructAtlasData owner
+"""
+CONSTRUCTION_PUBLIC_GUARDS = {
+    label: public_observation_guard(CONSTRUCTION_PUBLIC_SOURCE, name, expression + " ==", expression + " /=")
+    for label, name, expression in (
+        ("fixed page construction retains its recipe folio", "observedFolio", "result"),
+        ("fixed page construction retains its folio through pagination", "observedPaginationFolio", "result"),
+        ("fixed Atlas construction retains its complete presentation", "observedAtlas", "atlasDescription value"),
+        ("fixed Atlas construction retains its recipe pagination", "observedAtlas", "atlasPagination value"),
+        ("stable construction method retains the original pagination", "observedMethod",
+         "atlasPresentationPagination presentation"),
+        ("stable construction retains its complete presentation", "observedDerived", "atlasDescription value"),
+        ("stable construction retains its source pagination", "observedDerived", "atlasPagination value"),
+    )
 }
+CONSTRUCTION_PUBLIC_GUARDS["stable construction retains the original pagination"] = public_observation_guard(
+    CONSTRUCTION_PUBLIC_SOURCE, "observedOther", "atlasPagination value /=", "atlasPagination value =="
+)
+
 PAGINATION_API_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Pagination/Pagination.hs"
 PAGINATION_API_GUARDS = {
     "pagination assembly retains the supplied occurrence category": """
@@ -23876,35 +23949,9 @@ proofGuard _ _ = []
 
 
 ATLAS_CONSTRUCTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Atlas/Construction.hs"
+# Mirror the opaque class selector as well as its contract. A bad instance
+# must still fail when Liquid reports overlapping selector specifications.
 ATLAS_CONSTRUCTION_GUARDS = {
-    "stable construction retains its complete presentation": """
-{-@ proofGuard :: AtlasDataConstruction construction => owner:Atlas a s d o f
-      -> {value:Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f |
-           atlasDescription value /= atlasDataPresentation owner} @-}
-proofGuard :: AtlasDataConstruction construction => Atlas a s d o f
-  -> Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f
-proofGuard = constructAtlasData
-""",
-    "fixed Atlas construction retains its complete presentation": """
-{-@ proofGuard :: AtlasConstruction recipe scope cellData origin final
-      => recipe:Proxy recipe
-      -> {value:Atlas (FixedAtlasScope recipe scope cellData origin final) scope cellData origin final |
-           atlasDescription value /= atlasConstructionPresentation recipe} @-}
-proofGuard :: AtlasConstruction recipe scope cellData origin final
-  => Proxy recipe
-  -> Atlas (FixedAtlasScope recipe scope cellData origin final) scope cellData origin final
-proofGuard = constructAtlas
-""",
-    "fixed Atlas construction retains its recipe pagination": """
-{-@ proofGuard :: AtlasConstruction recipe scope cellData origin final
-      => recipe:Proxy recipe
-      -> {value:Atlas (FixedAtlasScope recipe scope cellData origin final) scope cellData origin final |
-           atlasPagination value /= atlasPresentationPagination (atlasConstructionPresentation recipe)} @-}
-proofGuard :: AtlasConstruction recipe scope cellData origin final
-  => Proxy recipe
-  -> Atlas (FixedAtlasScope recipe scope cellData origin final) scope cellData origin final
-proofGuard = constructAtlas
-""",
     "construction instances must satisfy their declared method contracts": """
 data ProofGuardConstruction a s (d :: Type -> Type) object
 
@@ -23915,17 +23962,9 @@ data ProofGuardConstruction a s (d :: Type -> Type) object
 class ProofGuardClass (construction :: Type -> Type -> (Type -> Type) -> Type -> Type) where
   proofGuardMethod :: forall a s d object. Maybe (construction a s d object) -> ()
 
+{-@ opaque-reflect proofGuardMethod @-}
 instance ProofGuardClass ProofGuardConstruction where
   proofGuardMethod _ = ()
-""",
-    "stable construction retains the original pagination": """
-{-@ proofGuard :: AtlasDataConstruction construction => owner:Atlas a s d o f
-      -> other:{Atlas a s d o f | atlasPagination other /= atlasPagination owner}
-      -> {value:Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f |
-           atlasPagination value == atlasPagination other} @-}
-proofGuard :: AtlasDataConstruction construction => Atlas a s d o f -> Atlas a s d o f
-  -> Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f
-proofGuard owner _ = constructAtlasData owner
 """,
 }
 
@@ -29654,7 +29693,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (PAGE_ARROW_SOURCE, PAGE_ARROW_GUARDS),
                                     (TERRITORY_SOURCE, TERRITORY_GUARDS),
                                     (PAGE_API_SOURCE, PAGE_API_GUARDS),
-                                    (PAGE_CONSTRUCTION_SOURCE, PAGE_CONSTRUCTION_GUARDS),
                                     (DOMINION_LOOKUP_SOURCE, DOMINION_LOOKUP_GUARDS),
                                     (PAGINATION_API_SOURCE, PAGINATION_API_GUARDS),
                                     (PAGE_INDEX_SOURCE, PAGE_INDEX_GUARDS),
@@ -29666,6 +29704,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (MERGE_CELL_SOURCE, MERGE_CELL_GUARDS)]:
             check_group(source_path.read_text(), guards)
 
+        check_group(CONSTRUCTION_PUBLIC_SOURCE, CONSTRUCTION_PUBLIC_GUARDS)
         check_group(DOMINION_TAGS_PUBLIC_SOURCE, DOMINION_TAGS_PUBLIC_GUARDS)
         check_group(COALITION_ELEMENT_PUBLIC_SOURCE, COALITION_ELEMENT_PUBLIC_GUARDS)
         check_group(COALITION_PUBLIC_SOURCE, COALITION_PUBLIC_GUARDS)
@@ -30008,11 +30047,11 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard :: DominionAtlas first value -> DominionAtlas second value\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            (ATLAS_CONSTRUCTION_SOURCE, "fixed Atlas construction cannot choose its output scope",
+            (CONSTRUCTION_PUBLIC_SOURCE, "fixed Atlas construction cannot choose its output scope",
              "proofGuard :: AtlasConstruction recipe s d o f => Proxy recipe -> Atlas chosen s d o f\n"
              "proofGuard = constructAtlas\n",
              ("Couldn't match type", "FixedAtlasScope")),
-            (ATLAS_CONSTRUCTION_SOURCE, "fixed Atlas construction retains its recipe identity",
+            (CONSTRUCTION_PUBLIC_SOURCE, "fixed Atlas construction retains its recipe identity",
              "proofGuard :: Atlas (FixedAtlasScope first s d o f) s d o f -> Atlas (FixedAtlasScope second s d o f) s d o f\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
@@ -30028,11 +30067,11 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard :: Folio o f -> Pagination s o f\n"
              "proofGuard pages = pagination pages (\\value -> value)\n",
              ("Couldn't match type", "pagination")),
-            (PAGE_CONSTRUCTION_SOURCE, "fixed page construction cannot choose its output scope",
+            (CONSTRUCTION_PUBLIC_SOURCE, "fixed page construction cannot choose its output scope",
              "proofGuard :: PageElementsConstruction recipe o f => Proxy recipe -> PageElements chosen o f\n"
              "proofGuard = constructPageElements\n",
              ("Couldn't match type", "ConstructedPageElementsScope")),
-            (PAGE_CONSTRUCTION_SOURCE, "fixed page construction retains its recipe identity",
+            (CONSTRUCTION_PUBLIC_SOURCE, "fixed page construction retains its recipe identity",
              "proofGuard :: PageElements (ConstructedPageElementsScope first o f) o f -> PageElements (ConstructedPageElementsScope second o f) o f\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
@@ -30040,15 +30079,15 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard :: PageElements source o f -> Pagination target o f\n"
              "proofGuard = paginationFromPageElements\n",
              ("Couldn't match type", "paginationFromPageElements")),
-            (ATLAS_CONSTRUCTION_SOURCE, "stable construction cannot choose its output scope",
+            (CONSTRUCTION_PUBLIC_SOURCE, "stable construction cannot choose its output scope",
              "proofGuard :: AtlasDataConstruction construction => Atlas a s d o f -> Atlas chosen s (construction a s d) o f\n"
              "proofGuard = constructAtlasData\n",
              ("Couldn't match type", "ConstructedAtlasScope")),
-            (ATLAS_CONSTRUCTION_SOURCE, "construction scope retains its recipe identity",
+            (CONSTRUCTION_PUBLIC_SOURCE, "construction scope retains its recipe identity",
              "proofGuard :: Atlas (ConstructedAtlasScope first a s d) s payload o f -> Atlas (ConstructedAtlasScope second a s d) s payload o f\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            (ATLAS_CONSTRUCTION_SOURCE, "construction scope retains its original owner",
+            (CONSTRUCTION_PUBLIC_SOURCE, "construction scope retains its original owner",
              "proofGuard :: Atlas (ConstructedAtlasScope recipe first s d) s payload o f -> Atlas (ConstructedAtlasScope recipe second s d) s payload o f\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
