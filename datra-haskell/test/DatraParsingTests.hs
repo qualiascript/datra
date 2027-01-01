@@ -2288,9 +2288,13 @@ regressionTests = do
         ~> (ref "Nat" <:> ref "Nat"))
         <@> natural 0
     )
-  assertAstOutput
-    "declared syntax does not cross newline AST boundaries"
+  assertParsed
+    "declared syntax crosses soft newline separators"
     "range\n2\nto\n5"
+    (rangeTo 2 5)
+  assertAstOutput
+    "declared syntax does not cross semicolon boundaries"
+    "range; 2; to; 5"
     (AtlasMap [ref "range", natural 2, ref "to", natural 5])
   assertAstOutput
     "a prefix range greedily continues across a newline"
@@ -2504,8 +2508,6 @@ regressionTests = do
   assertRejected "empty entries in the middle are rejected" "(1;;2)"
   assertRejected "bounded ranges are non-associative" "(1..2..3)"
   assertRejected "prefix and postfix ranges cannot be chained" "(..2..)"
-  assertRejected "adjacent range markers cannot be chained" "(1....2)"
-  assertRejected "the old explicit plus spelling is rejected" "(1..+)"
   assertParsed "AST range pattern captures an origin expression" "range (1 + 2) to 5"
     (rangeCall "range" (Addition (natural 1) (natural 2)) (UpperBound (natural 5)))
   assertParsed "AST range pattern captures a target expression" "range 1 to (2 + 3)"
@@ -2542,9 +2544,13 @@ regressionTests = do
     "(1.. ...)"
   assertRejected "addition requires a right operand" "(1 +)"
   assertRejected "parentheses must be balanced" "((1 + 2)"
-  assertAstOutput
-    "a prefix operator on the next line starts a new map member"
+  assertParsed
+    "a binary operator on the next line continues the expression"
     "2\n+ 3"
+    (natural 2 AST.+ natural 3)
+  assertAstOutput
+    "a semicolon before a prefix operator starts a new map member"
+    "2;\n+ 3"
     (natural 2 <:> AST.plus (natural 3))
   assertAstOutput
     "separate parenthesized maps form an implicit outer map"

@@ -190,7 +190,9 @@ sequenceExpression expressions = AtlasMap expressions
 
 sourceAtomicExpressionToken :: Parser Expression
 sourceAtomicExpressionToken = choice
-  [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
+  [ EllipsisLiteral <$ try
+      (chunk (Text.pack AST.ellipsisSymbol)
+        <* notFollowedBy (char (AST.sourceOperatorCharacter AST.ScopeAccessCharacterOperator)))
   , sourceStringTemplateToken
   ]
 
