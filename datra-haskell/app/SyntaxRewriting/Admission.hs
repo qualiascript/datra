@@ -8,7 +8,7 @@ module SyntaxRewriting.Admission
   , finalizeNodeEffects
   ) where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, void)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -16,7 +16,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
-  , Expression
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
   , stripOuterDeclarationModifier
@@ -65,7 +64,11 @@ import Evaluation.Scope.Frame
   , publishedDeclarations
   , tieFrameDeclarations
   )
-import SyntaxRewriting.Diagnostics (filterFallbackRejectionsAndBlocked)
+import SyntaxRewriting.Candidates (advanceCaptureContinuation)
+import SyntaxRewriting.Diagnostics
+  ( FallbackRejectionPolicy
+  , filterFallbackRejectionsAndBlocked
+  )
 import SyntaxRewriting.Observe (observeSemantic)
 import SyntaxRewriting.Types
   ( BlockedDeclarationPublication (..)
@@ -77,11 +80,14 @@ import SyntaxRewriting.Types
   , SelectedCandidate (..)
   , SemanticObservationOf (..)
   , SyntaxObservationRequest (ObserveExpression)
+  , candidateContinuationScope
   , completedCaptureExpected
+  , initialCandidateContinuation
   , outcomeDeclarationEffects
   , outcomeExactSelection
   , outcomeHasSelection
   , publishedDeclarationEffects
+  , walkSelectedCapturesContinuation
   )
 
 declarationEffectsForOutcome
@@ -169,17 +175,22 @@ admitCandidateBlockCaptures
   -> Scope
   -> SelectedCandidate
   -> Either SyntaxRewriteFailure ()
-admitCandidateBlockCaptures evaluate environment selected =
-  mapM_ admitCapture (selectedCaptures selected)
+admitCandidateBlockCaptures evaluate entryScope selected =
+  void $ walkSelectedCapturesContinuation admitCapture
+    (initialCandidateContinuation entryScope)
+    selected
   where
-    admitCapture capture = case pendingCaptureAdmission capture of
-      Just (PendingBlockCaptureAdmission effects) ->
-        let effectList = NonEmpty.toList effects
-            tied = publishedDeclarations (publishedDeclarationEffects effectList) environment
-        in admitRewrittenDeclarations evaluate environment tied effectList
-      Just (PendingSequenceCaptureAdmission effects) ->
-        admitBlockEffects evaluate environment (NonEmpty.toList effects)
-      Nothing -> Right ()
+    admitCapture beforeCont capture =
+      let afterCont = advanceCaptureContinuation capture beforeCont
+      in case pendingCaptureAdmission capture of
+           Just (PendingBlockCaptureAdmission effects) ->
+             let afterScope = candidateContinuationScope afterCont
+                 effectList = NonEmpty.toList effects
+                 tied = publishedDeclarations (publishedDeclarationEffects effectList) afterScope
+             in ((), afterCont) <$ admitRewrittenDeclarations evaluate afterScope tied effectList
+           Just (PendingSequenceCaptureAdmission effects) ->
+             ((), afterCont) <$ admitBlockEffects evaluate (candidateContinuationScope beforeCont) (NonEmpty.toList effects)
+           Nothing -> Right ((), afterCont)
 
 admitBlockEffects
   :: SyntaxEvaluator
@@ -193,13 +204,13 @@ admitBlockEffects evaluate baseScope allEffects =
 
 finalizeNodeEffects
   :: SyntaxEvaluator
+  -> FallbackRejectionPolicy
   -> Scope
-  -> Expression
   -> DeclarationOccurrence
   -> RewriteOutcome
   -> [CandidateRejection]
   -> (RewriteOutcome, [CandidateRejection])
-finalizeNodeEffects evaluate env origExpr occ outcome rejections =
+finalizeNodeEffects evaluate fallbackPolicy env occ outcome rejections =
   case declarationEffectsForOutcome occ outcome of
     firstEffect : restEffects ->
       ( outcome
@@ -211,7 +222,8 @@ finalizeNodeEffects evaluate env origExpr occ outcome rejections =
     [] -> case rejections of
       _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
         let fallbackObs = observeSemantic evaluate env (ObserveExpression (outcomeExpression outcome))
-            (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections
+            (filteredRejs, blocked) =
+              filterFallbackRejectionsAndBlocked fallbackPolicy fallbackObs rejections
             nextDecls = case NonEmpty.nonEmpty (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked) of
               Nothing -> outcomeDeclarations outcome
               Just nonEmptyEffects | not (null blocked) -> UnadmittedDeclarations nonEmptyEffects

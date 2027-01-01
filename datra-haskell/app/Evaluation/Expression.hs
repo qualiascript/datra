@@ -9,6 +9,7 @@
 module Evaluation.Expression
   ( runEval
   , evaluateExpressionInScope
+  , evaluateExpressionWithBindingsInScope
   , executeExpressionInScope
   , executeExpressionInScopeAt
   , evaluateWithExpression
@@ -17,6 +18,9 @@ module Evaluation.Expression
   , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
+  , evaluateFixedPointCall
+  , evaluateFixedPointTypeCall
+  , unseededDeclarationEvidencePolicy
   ) where
 
 import Control.Monad (foldM)
@@ -30,7 +34,7 @@ import DatraLanguage.AST
   , GenericPolarity (..)
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , functionTypeSignature
   , stringTemplateBodyFromSegments
   )
@@ -48,10 +52,14 @@ import Evaluation.Declaration
   ( applyDeclarationValue
   , attachDeclarationMemo
   , captureDeclarationArgument
+  , evaluateDeclarationDefinitionActive
   , evaluateDeclarationSchemaFor
   )
 import Evaluation.Declaration.Admission (declarationNameEvidenceFor, proveDeclarationNames)
-import Evaluation.Declaration.Canonical (attachDeclarationCanonicalEvidence)
+import Evaluation.Declaration.Canonical
+  ( attachDeclarationCanonicalEvidence
+  , buildDeclarationCanonicalEvidence
+  )
 import Evaluation.Declaration.Invoke
   ( captureSelectMember
   , evaluateSelectedDeclarationBranch
@@ -68,6 +76,7 @@ import Evaluation.Expression.StringTemplate
 import Evaluation.Expression.With qualified as With
 import Evaluation.Function
   ( createFunctionWithEvaluatedTypes
+  , createPrimitiveFunctionWithEvaluatedTypes
   , evaluateFunctionType
   , prepareFunctionSignature
   , seedCallableValue
@@ -77,12 +86,20 @@ import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
+import Evaluation.Scope.OpenFrame (contextualOpenFrame, decideOpenFrameDependency)
+import Evaluation.Scope.Internal
+  ( DeclarationEvidencePolicy
+  , DependentDeclarationBinding (EvaluatedDeclarationBinding, SourceDeclarationBinding)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  , applyDeclarationEvidencePolicy
+  , makeDeclarationEvidencePolicy
+  )
+import StringInterpolation (CaptureSlot)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
   , selectUnprotectedDeclaration
   )
 import Evaluation.Scope.Presentation (presentValueInScope)
-import Evaluation.Scope.Protection
 import Evaluation.Scope.Refinement (refineValueInScope)
 
 -- | Single private capability knot wiring expression evaluation, declaration
@@ -92,6 +109,47 @@ evalCapabilities = makeEvalCapabilities
   evalExpressionM
   admitDeclarationScopeWithinM
   withBlockThisM
+
+buildDeclarationEvidenceWith
+  :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
+  -> (ScopedDependentDeclaration -> DeclarationNameEvidence -> Maybe (Either InterpretingError DeclarationCanonicalEvidence))
+  -> (ScopedDependentDeclaration -> Maybe (Either InterpretingError InterpretedValue))
+  -> ScopedDependentDeclaration
+  -> DeclarationNameEvidence
+buildDeclarationEvidenceWith evalSchemaFor attachCanonical attachMemo scoped = finalized
+  where
+    raw = declarationNameEvidenceFor evalSchemaFor scoped
+    finalized = withDeclarationDerivedEvidence
+      (attachCanonical scoped finalized)
+      (attachMemo scoped)
+      raw
+
+-- | Opaque lazy evidence policy installed on root scopes ('DatraHost' and
+-- standalone families) and inherited automatically by all child scopes.
+unseededDeclarationEvidencePolicy :: DeclarationEvidencePolicy
+unseededDeclarationEvidencePolicy = makeDeclarationEvidencePolicy unseededEvidence
+  where
+    unseededEvidence scoped = case scopedDeclarationBinding scoped of
+      SourceDeclarationBinding {} -> Just (buildUnseeded scoped)
+      EvaluatedDeclarationBinding {} -> Just (buildUnseeded scoped)
+      _ -> Nothing
+    buildUnseeded scoped =
+      let occId = occurrenceEvaluationIdentity (scopedDeclarationOccurrence scoped)
+          evalSchemaFor decl slot expr =
+            runEval (occurrenceEvaluationIdentity (scopedDeclarationOccurrence decl))
+              (scopedDependentDeclarationFamilyScope decl)
+              (evaluateDeclarationSchemaFor decl slot expr)
+          attachCanonical decl evidence
+            | declarationIsCanonicalValue decl =
+                Just (runEval occId (scopedDependentDeclarationScope decl)
+                  (buildDeclarationCanonicalEvidence decl evidence))
+            | otherwise = Nothing
+          attachMemo decl = case scopedDependentDeclarationSource decl of
+            Just (_, impl) ->
+              Just (runEval occId (scopedDependentDeclarationScope decl)
+                (evaluateDeclarationDefinitionActive decl (scopedDependentDeclarationScope decl) impl))
+            Nothing -> Nothing
+      in buildDeclarationEvidenceWith evalSchemaFor attachCanonical attachMemo scoped
 
 -- | Run an 'EvalM' computation at a concrete identity and scope with a fresh
 -- 'ResolutionStack' and no active declaration owner.
@@ -108,6 +166,13 @@ evaluateExpressionInScope
   -> Either InterpretingError InterpretedValue
 evaluateExpressionInScope scope expr =
   runEval rootEvaluationIdentity scope (evalExpression expr)
+
+evaluateExpressionWithBindingsInScope
+  :: Scope
+  -> Expression
+  -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)])
+evaluateExpressionWithBindingsInScope scope expr =
+  runEval rootEvaluationIdentity scope (collectInlineBindingsM (evalExpression expr))
 
 executeExpressionInScope
   :: Scope
@@ -137,9 +202,11 @@ dependentDeclarationFamilyValueForBindings
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValueForBindings identity bindings =
-  runEval identity (isolatedScopeAt identity) $ do
+  let baseScope = withDeclarationEvidencePolicy unseededDeclarationEvidencePolicy
+        (isolatedScopeAt identity)
+  in runEval identity baseScope $ do
     buildFamily <- captureDeclarationFamily
-    let group = uncheckedDeclarationGroup identity bindings
+    let group = uncheckedDeclarationGroupIn baseScope bindings
     pure (dependentDeclarationFamilyValue group (buildFamily group))
 
 evalInContextualContinuationScopeM
@@ -174,6 +241,68 @@ evaluateWithExpression
 evaluateWithExpression scope withExpr =
   runEval rootEvaluationIdentity scope (With.evaluateWithExpressionM withExpr)
 
+-- | Shared evaluation of recursive list/stream functors without forcing tails.
+evaluateRecursiveCollectionM :: RecursiveCollection -> EvalM InterpretedValue
+evaluateRecursiveCollectionM collection = do
+  scope <- askScope
+  elementType <- evalExpression (recursiveCollectionElement collection)
+  liftEitherEval $ withProtected1 (scopeActivation scope) elementType $ \actualElement ->
+    pure $ case collection of
+      RecursiveList _ -> listTypeValue actualElement
+      RecursiveStream _ -> streamTypeValue actualElement
+
+-- | Shared fixed-point evaluator backing both core 'Fun' and @Datra.fun_body@:
+-- recognizes recursive list/stream functors without forcing their tails and
+-- ties all other fixed points lazily over local 'ContextualThis'.
+evaluateFixedPointM :: Expression -> EvalM InterpretedValue
+evaluateFixedPointM operand =
+  case recursiveCollection operand of
+    Just collection -> evaluateRecursiveCollectionM collection
+    Nothing ->
+      tieEvalKnot $ \recursive ->
+        evalInContextualContinuationScopeM ContextualThis recursive operand
+
+-- | Non-forcing result-type computation backing @Datra.fun_type@: preserves
+-- recursive collection types, attached function signatures (when independent
+-- of @this@), and explicit specification targets (when independent of @this@),
+-- falling back to @Any@ without double-evaluating bodies or diverging on
+-- infinite knots.
+evaluateFixedPointTypeM :: Expression -> EvalM InterpretedValue
+evaluateFixedPointTypeM operand
+  | Just collection <- recursiveCollection operand =
+      evaluateRecursiveCollectionM collection
+  | Just (domain, codomain) <- attachedFunctionSignature operand
+  , independentOfThis domain
+  , independentOfThis codomain =
+      evalExpression (FunctionTypeExpression domain codomain)
+  | MapSpecification _ target <- operand
+  , independentOfThis target =
+      evalExpression target
+  | otherwise = pure anyTypeValue
+  where
+    independentOfThis =
+      decisionRefuted . decideOpenFrameDependency (contextualOpenFrame ContextualThis)
+
+-- | Entry point for @Datra.fun_body@, unpacking a captured @Datra.Expr@ and
+-- evaluating its fixed point in its captured lexical origin scope.
+evaluateFixedPointCall :: InterpretedValue -> EvalM InterpretedValue
+evaluateFixedPointCall arg = case interpretedSyntaxExpression arg of
+  Just captured ->
+    withEvalScope (capturedSyntaxOrigin captured)
+      (evaluateFixedPointM (capturedSyntaxExpression captured))
+  Nothing -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
+-- | Entry point for @Datra.fun_type@: computes the non-forcing result type for
+-- a captured @Datra.Expr@ and returns @Any@ for abstract/open @Datra.Expr@.
+evaluateFixedPointTypeCall :: InterpretedValue -> EvalM InterpretedValue
+evaluateFixedPointTypeCall arg
+  | Just captured <- interpretedSyntaxExpression arg =
+      withEvalScope (capturedSyntaxOrigin captured)
+        (evaluateFixedPointTypeM (capturedSyntaxExpression captured))
+  | decisionProved (decideValueSubfederation arg (syntaxCategoryTypeValue ExpressionAST)) =
+      pure anyTypeValue
+  | otherwise = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
 evalExpressionM :: Expression -> EvalM InterpretedValue
 evalExpressionM expressionValue = do
   owner <- askOwner
@@ -197,7 +326,7 @@ evalExpressionM expressionValue = do
       binaryWith evaluateLeft evaluateRight operation left right = do
         leftValue <- evaluateLeft left
         rightValue <- evaluateRight right
-        liftEitherEval (runProtected2 protection leftValue rightValue operation)
+        liftEitherEval (withProtected2 protection leftValue rightValue operation)
       checkedUnary operation operand = do
         value <- evalExpression operand
         liftEitherEval (checkedProtectedUnary protection operation value)
@@ -211,7 +340,7 @@ evalExpressionM expressionValue = do
         pure (handoffScopeValue child value)
       interpretProtectedValues expressions operation = do
         values <- traverse evalExpression expressions
-        liftEitherEval (runProtectedOperation protection values operation)
+        liftEitherEval (withProtected protection values operation)
       interpretProtectedAtlasMap buildMap expressions =
         interpretProtectedValues expressions (Right . buildAtlasMapFromValues buildMap expressions)
       checkedNumerical operation =
@@ -248,7 +377,7 @@ evalExpressionM expressionValue = do
     OptionalType operand -> evalPreservingOwner operand >>= liftEitherEval . optionalValue
     MaybeThen optional branch -> do
       optionalResult <- evalExpression optional >>= liftEitherEval . unconsList
-      runProtected1M optionalResult $ \actualOptional ->
+      withProtectedScope1 optionalResult $ \actualOptional ->
         case justUnderlying actualOptional of
           Just payload -> do
             result <- evalInContextualContinuationScopeM ContextualIt (Right payload) branch
@@ -277,18 +406,7 @@ evalExpressionM expressionValue = do
       checkedBinary (\l r -> greaterThanValues l r >>= refineValueInScope scope) left right
     GreaterThanOrEqual left right ->
       checkedBinary (\l r -> greaterOrEqualValues l r >>= refineValueInScope scope) left right
-    Fun operand ->
-      case recursiveCollection operand of
-        Just collection -> do
-          let element = recursiveCollectionElement collection
-          elementType <- evalExpression element
-          liftEitherEval $ runProtected1 protection elementType $ \actualElement ->
-            pure $ case collection of
-              RecursiveList _ -> listTypeValue actualElement
-              RecursiveStream _ -> streamTypeValue actualElement
-        Nothing ->
-          tieEvalKnot $ \recursive ->
-            evalInContextualContinuationScopeM ContextualThis recursive operand
+    Fun operand -> evaluateFixedPointM operand
     GenericIntroductionExpression introduction -> do
       mWitness <- lookupActiveGenericM introduction
       case mWitness of
@@ -300,8 +418,10 @@ evalExpressionM expressionValue = do
               GenericSum -> AST.operatorPreferredSymbol AST.ExponentiationOperator))
     FunctionTypeExpression domain codomain -> do
       prepared <- withoutActiveGenericsM (prepareFunctionSignature domain codomain)
-      attach <- captureEval (constructFunction (domain, codomain) prepared)
-      liftEitherEval (evaluateFunctionType protection expressionValue prepared (Just attach))
+      attachBlock <- captureEval (constructFunction (domain, codomain) prepared)
+      attachPrim <- captureEval (createPrimitiveFunctionWithEvaluatedTypes codomain prepared)
+      liftEitherEval (evaluateFunctionType protection expressionValue prepared
+        (Just (FunctionSignatureAttachment attachBlock attachPrim)))
     FunctionApplication function argument
       | Just (domain, codomain) <- functionTypeSignature function -> do
           let seedAction = evalExpression argument >>= seedValue
@@ -312,9 +432,12 @@ evalExpressionM expressionValue = do
           argumentValue <- evalExpression argument
           case interpretedExpressionBlock argumentValue of
             Just block -> constructFunction (domain, codomain) prepared block
-            Nothing -> do
-              callable <- liftEitherEval (evaluateFunctionType protection function prepared Nothing)
-              applyDeclarationValue scope callable argumentValue
+            Nothing
+              | Just _ <- interpretedFunctionBodyValue argumentValue ->
+                  createPrimitiveFunctionWithEvaluatedTypes codomain prepared argumentValue
+              | otherwise -> do
+                  callable <- liftEitherEval (evaluateFunctionType protection function prepared Nothing)
+                  applyDeclarationValue scope callable argumentValue
     FunctionApplication function argument -> do
       supplied <- deferEval (evalExpression argument)
       callable <- evalExpression function
@@ -330,7 +453,8 @@ evalExpressionM expressionValue = do
         evaluateSelectedDeclarationBranch reference selected []
     DeclarationBranchApplication reference captures ->
       withReferencedDeclarationBranch reference $ \selected ->
-        invokeSelectedDeclarationApplication reference selected [] (map (SourceCapture . branchCaptureExpression) captures)
+        invokeSelectedDeclarationApplication reference selected []
+          (map SourceCapture (concatMap branchCaptureExpressions captures))
     DeclarationExpression declaration ->
       Identifier.evaluateStandaloneDeclaration
         (evalInContextualContinuationScopeM ContextualIt)
@@ -347,7 +471,7 @@ evalExpressionM expressionValue = do
     SafeOverload defaults supplied -> binary safeOverloadValues defaults supplied
     ScopedExpression operand body -> do
       source <- evalExpression operand
-      runProtected1M source (`enterOpenedScope` body)
+      withProtectedScope1 source (`enterOpenedScope` body)
     MapAccess mapOperand insertionOperand -> do
       selectMember <- captureSelectMember
       case lazyRecursivePrefix (selectUnprotectedDeclaration selectMember) scope mapOperand of
@@ -391,20 +515,22 @@ admitDeclarationScopeWithinM
   -> [BlockEntry Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitDeclarationScopeWithinM enclosing entries = do
+  unseeded <- isUnseededEval
   evalSchema <- captureEval (\(scoped, slot, expr) -> evaluateDeclarationSchemaFor scoped slot expr)
   attachCanonical <- captureEval (\(scoped, evidence) -> attachDeclarationCanonicalEvidence scoped evidence)
   attachMemo <- captureEval attachDeclarationMemo
   withThis <- captureBlockThis
   let evalSchemaFor scoped slot expr = evalSchema (scoped, slot, expr)
-      finalizeEvidence scoped =
-        let raw = declarationNameEvidenceFor evalSchemaFor scoped
-            finalized = raw
-              { declarationCanonicalEvidence =
-                  either (Just . Left) id (attachCanonical (scoped, finalized))
-              , declarationMemoizedImplementation =
-                  either (Just . Left) id (attachMemo scoped)
-              }
-        in finalized
+      finalizeEvidence scoped
+        | unseeded
+        , Just evidence <- applyDeclarationEvidencePolicy unseededDeclarationEvidencePolicy scoped =
+            evidence
+        | otherwise =
+            buildDeclarationEvidenceWith
+              evalSchemaFor
+              (\decl ev -> either (Just . Left) id (attachCanonical (decl, ev)))
+              (\decl -> either (Just . Left) id (attachMemo decl))
+              scoped
   liftEitherEval $ admitDeclarationFrame withThis
     (proveDeclarationNames evalSchemaFor)
     finalizeEvidence
@@ -425,15 +551,14 @@ withReferencedDeclarationBranch reference consume = do
   case declarationReferenceProvider reference of
     Just (CallerProvider provider) -> do
       value <- evalExpression provider
-      runProtected1M value (\actual ->
+      withProtectedScope1 value (\actual ->
         demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference))
     _ -> demand (resolveStaticDeclarationBranch reference scope)
 
 -- | Demand a retained singleton literal declaration directly through the recursive evaluator.
 evaluateSingletonDeclarationValue
   :: ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> Either InterpretingError (Maybe InterpretedValue)
-evaluateSingletonDeclarationValue scoped admitted =
+evaluateSingletonDeclarationValue scoped =
   runEval rootEvaluationIdentity (scopedDependentDeclarationScope scoped)
-    (DeclarationInvoke.evaluateSingletonDeclarationValue scoped admitted)
+    (DeclarationInvoke.evaluateSingletonDeclarationValue scoped)

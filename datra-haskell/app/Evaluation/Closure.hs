@@ -64,6 +64,7 @@ import Evaluation.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
+import Evaluation.Expression.Recursion (isFixedPointBranch)
 import Evaluation.Scope
   ( openedDeclarationProviderAt
   , resolveStaticDeclarationBranch
@@ -332,7 +333,11 @@ closeBranchApplication
   -> CloseM Expression
 closeBranchApplication reference captures = do
   closedRef <- closeBranchProvider reference
-  closedCaptures <- traverseScopedBranchCaptures closeScopedChild captures
+  scope <- asks envScope
+  closedCaptures <- case captures of
+    [ExpressionBranchCapture operand] | isFixedPointBranch reference scope ->
+      pure . ExpressionBranchCapture <$> withContextual ContextualThis (closeExpr operand)
+    _ -> traverseScopedBranchCaptures closeScopedChild captures
   pure (DeclarationBranchApplication closedRef closedCaptures)
 
 closeBranchProvider

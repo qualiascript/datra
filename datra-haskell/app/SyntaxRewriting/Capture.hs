@@ -11,7 +11,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , nonEmptyStringExpression
   )
-import DatraLanguage.AST.Surface (isTerminatedSequence)
+import DatraLanguage.AST.Surface (isBlockOnlySequence)
 import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
@@ -34,7 +34,7 @@ import Evaluation.Scope
   , extendDependentDeclarations
   , isCapturePlaceholderDeclaration
   )
-import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
+import Evaluation.Scope.Lookup (scopeNearestExactDeclaration)
 import SyntaxRewriting.Types (CapturePreparation (..))
 
 -- | Validate and normalize capture categories whose contracts are purely
@@ -53,12 +53,12 @@ prepareCapture scope extent kind expected captured
       _ -> CaptureSyntaxPrepared captured
   | otherwise = case kind of
       AnyExpressionCapture
-        | isTerminatedSequence captured -> CaptureNotApplicable
+        | isBlockOnlySequence captured -> CaptureNotApplicable
         | otherwise -> CaptureSyntaxPrepared captured
       TargetCapture {} -> case expected of
         Nothing -> CaptureRejected
         Just target
-          | isTerminatedSequence captured -> case prepareSyntaxCapture target captured of
+          | isBlockOnlySequence captured -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared
               SyntaxCaptureNotApplicable -> CaptureNotApplicable
               SyntaxCaptureRejected -> CaptureRejected
@@ -101,7 +101,7 @@ isDeclarationCaptureParameter :: Scope -> Expression -> Bool
 isDeclarationCaptureParameter scope expression = case expression of
   IdentifierReference (SimpleIdentifierString name) ->
     maybe False isCapturePlaceholderDeclaration
-      (scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) scope)
+      (scopeNearestExactDeclaration name scope)
   _ -> False
 
 forwardsCapturePublications :: Maybe InterpretedValue -> Bool

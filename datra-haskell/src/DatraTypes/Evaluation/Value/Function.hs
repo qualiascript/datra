@@ -7,6 +7,7 @@ module Evaluation.Value.Function
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
+  , functionPrimitiveBodyKind
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
@@ -17,10 +18,11 @@ module Evaluation.Value.Function
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , attachPrimitiveBodyToSignature
+  , primitiveFunctionBodyParts
   , refineFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentity
   , interpretedFunction
   , interpretedFunctionBody
   , interpretedFunctionBodyValue
@@ -40,7 +42,9 @@ module Evaluation.Value.Function
 
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression, normalizeExpression)
+import Control.Applicative ((<|>))
 import DatraLanguage.SlotIndex (zipExact)
+import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateResult
@@ -55,6 +59,7 @@ import Evaluation.Value.Semantics
   , ValueSemantics (..)
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
+  , functionBodyPrimitiveKind
   , makePrimitiveFunctionBodyIdentity
   , opaqueFunctionBodyIdentity
   )
@@ -100,6 +105,12 @@ functionBodyIdentity fn = case functionKind fn of
   PrimitiveFunctionBody bodyId _ _ -> Just bodyId
   _ -> Nothing
 
+functionPrimitiveBodyKind :: InterpretedValue -> Maybe PrimitiveFunctionBodyKind
+functionPrimitiveBodyKind value =
+  (interpretedFunction value <|> interpretedFunctionBody value)
+    >>= functionBodyIdentity
+    >>= functionBodyPrimitiveKind
+
 functionClosedBlock :: EvaluatedFunction -> Maybe (Expression, ExpressionBlock)
 functionClosedBlock fn = functionBodyIdentity fn >>= functionBodyClosedBlock
 
@@ -113,7 +124,7 @@ functionHasEqualityEvidence fn = case functionKind fn of
 
 functionSignatureAttach
   :: EvaluatedFunction
-  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> Maybe FunctionSignatureAttachment
 functionSignatureAttach fn = case functionKind fn of
   FunctionSignature _ _ attach -> attach
   _ -> Nothing
@@ -138,11 +149,11 @@ makeFunctionSignatureValue
   -> InterpretedValue
   -> (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
   -> Expression
-  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> Maybe FunctionSignatureAttachment
   -> InterpretedValue
-makeFunctionSignatureValue domain codomain prepare written attachBlock =
+makeFunctionSignatureValue domain codomain prepare written attach =
   makeFunctionValue (EvaluatedFunction domain codomain
-    (FunctionSignature written prepare attachBlock))
+    (FunctionSignature written prepare attach))
 
 makeCallableFunctionValue
   :: InterpretedValue
@@ -172,29 +183,19 @@ makeTemplateCallableValue domain codomain syntax prepare written invoke inv =
   makeFunctionValue (EvaluatedFunction domain codomain
     (DeclarationTemplateCallable syntax prepare written invoke inv))
 
--- | Attach a primitive function body to a function signature without exposing
--- raw 'EvaluatedFunction' or 'FunctionKind' constructors outside 'DatraTypes'.
-attachPrimitiveBodyToSignature
-  :: EvaluatedFunction
-  -> InterpretedValue
-  -> Maybe InterpretedValue
-attachPrimitiveBodyToSignature sig bodyValue = do
-  FunctionSignature _ sigPrepare Nothing <- pure (functionKind sig)
+-- | Opaque projection of a primitive function body's identity, invoker, and
+-- optional inverse proof without exposing raw 'FunctionKind' constructors.
+primitiveFunctionBodyParts
+  :: InterpretedValue
+  -> Maybe
+      ( FunctionBodyIdentity
+      , FunctionInvoker
+      , Maybe (Either InterpretingError FunctionInverseProof)
+      )
+primitiveFunctionBodyParts bodyValue = do
   body <- interpretedFunctionBody bodyValue
   PrimitiveFunctionBody bodyId bodyInvoke bodyInverse <- pure (functionKind body)
-  pure $ makeFunctionValue EvaluatedFunction
-    { functionDomain = functionDomain sig
-    , functionCodomain = functionCodomain sig
-    , functionKind = CallableFunction
-        Nothing
-        (Just sigPrepare)
-        bodyId
-        []
-        bodyInvoke
-        EnforceStaticCodomain
-        Nothing
-        bodyInverse
-    }
+  pure (bodyId, bodyInvoke, bodyInverse)
 
 interpretedFunctionBodyValue :: InterpretedValue -> Maybe InterpretedValue
 interpretedFunctionBodyValue = fmap makeFunctionValue . interpretedFunctionBody
@@ -328,6 +329,14 @@ makePrimitiveFunctionBody
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makePrimitiveFunctionBody kind inverseProof body =
+  makePrimitiveFunctionBodyWithIdentity kind inverseProof (\_ _ -> body)
+
+makePrimitiveFunctionBodyWithIdentity
+  :: PrimitiveFunctionBodyKind
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+  -> (EvaluationIdentity -> ScopeActivation -> InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makePrimitiveFunctionBodyWithIdentity kind inverseProof body =
   buildValue
     (FunctionForm implementation)
     (TotalMapCarrier NoInsertion emptyInterpretedMap IndeterminateInterpretedMapLength Nothing)
@@ -338,8 +347,8 @@ makePrimitiveFunctionBody kind inverseProof body =
       , functionCodomain = anyTypeValue
       , functionKind = PrimitiveFunctionBody
           (makePrimitiveFunctionBodyIdentity kind)
-          (\_ _ prepared -> do
-            value <- body (functionPreparedArgument prepared)
+          (\callId activation prepared -> do
+            value <- body callId activation (functionPreparedArgument prepared)
             pure (EvaluatedFunctionInvocation value Nothing))
           inverseProof
       }
@@ -446,14 +455,16 @@ collectionDependentSumView :: InterpretedValue -> Maybe CollectionDependentSum
 collectionDependentSumView value =
   case exactValueForm value of
     Just (DependentSumForm dependent) -> Just dependent
+    Just (CoalizationForm inner) -> collectionDependentSumView inner
     _ -> Nothing
 
 dependentSumView :: InterpretedValue -> Maybe DependentSumView
 dependentSumView value =
-  case exactValueForm value of
-    Just (DependentSumForm dependent) -> Just (CollectionSumView dependent)
-    Just (FunctionForm function) -> ExistentialSumView <$> functionExistentialView function
-    _ -> Nothing
+  case collectionDependentSumView value of
+    Just dependent -> Just (CollectionSumView dependent)
+    Nothing -> case exactValueForm value of
+      Just (FunctionForm function) -> ExistentialSumView <$> functionExistentialView function
+      _ -> Nothing
 
 dependentSumElementType :: InterpretedValue -> Maybe InterpretedValue
 dependentSumElementType value =
@@ -502,4 +513,6 @@ mapCollectionDependentSumAccess access value =
   case exactValueForm value of
     Just (DependentSumForm dependent) ->
       updateValueForm (DependentSumForm (dependent { collectionAccess = access })) value
+    Just (CoalizationForm inner) ->
+      updateValueForm (CoalizationForm (mapCollectionDependentSumAccess access inner)) value
     _ -> value

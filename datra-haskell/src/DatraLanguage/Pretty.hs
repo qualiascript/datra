@@ -29,7 +29,11 @@ import DatraLanguage.AST.CanonicalForm
   )
 import DatraLanguage.AST.Operator
   ( Operator (..)
-  , SourceCharacterOperator (IdentifierExpressionCharacterOperator)
+  , SourceCharacterOperator
+      ( EitherCharacterOperator
+      , IdentifierExpressionCharacterOperator
+      , OptionalCharacterOperator
+      )
   , ellipsisSymbol
   , operatorCanonicalSymbol
   , operatorPreferredSymbol
@@ -43,11 +47,13 @@ import DatraLanguage.AST.Surface
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
   , commentCharacter
+  , delimiterCharacter
   , delimiterText
   , escapeCharacter
   , interpolationCharacter
   , lineFeedEscapeCharacter
   , literalTemplateDelimiterCharacter
+  , semicolonCharacter
   , sourceLineFeedCharacter
   , sourceSpace
   , stringQuoteCharacter
@@ -107,6 +113,9 @@ prettyExpression (LiteralTemplate part) =
     prettyLiteralTemplatePart (LiteralTemplateSequence parts) =
       prettyFormFor SequentialOperator
         (map prettyLiteralTemplatePart (NonEmpty.toList parts))
+    prettyLiteralTemplatePart (LiteralTemplateCoalizedGroup members) =
+      prettyCanonicalForm CoalizedMapForm
+        (map prettyLiteralTemplatePart (NonEmpty.toList members))
     prettyLiteralTemplatePart (LiteralTemplateEither left right) =
       prettyFormFor EitherOperator
         [prettyLiteralTemplatePart left, prettyLiteralTemplatePart right]
@@ -193,6 +202,9 @@ prettyExpression (DeclarationBranchApplication reference captures) =
     prettyBranchCapture (ExpressionBranchCapture expr) = prettyExpression expr
     prettyBranchCapture (BlockBranchCapture expr) =
       prettyCanonicalForm BlockCaptureForm [prettyExpression expr]
+    prettyBranchCapture (GroupedBranchCaptures members) =
+      prettyCanonicalForm CaptureGroupForm
+        (map (parens . hsep . map prettyBranchCapture) (NonEmpty.toList members))
 prettyExpression (IdentifierReference (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderNonEmptyIdentifierWithPrefix
@@ -400,6 +412,10 @@ renderLiteralTemplateSource renderExpr part =
       LiteralTemplateSequence parts ->
         wrapTemplate precedence tplSequencePrec
           (intercalate sourceSpace (map (renderPart tplAtomPrec) (NonEmpty.toList parts)))
+      LiteralTemplateCoalizedGroup members ->
+        renderDelimited OpenBracket CloseBracket
+          (intercalate (semicolonCharacter : sourceSpace)
+            (map (renderPart tplEitherPrec) (NonEmpty.toList members)))
       LiteralTemplateEither left right ->
         wrapTemplate precedence tplEitherPrec
           (renderPart tplEitherPrec left <> renderSpacedOperator EitherOperator <> renderPart tplEitherPrec right)
@@ -409,7 +425,20 @@ renderLiteralTemplateSource renderExpr part =
       | outer > inner = renderParenthesized text
       | otherwise = text
     escapeTemplateChar c
-      | c `elem` [literalTemplateDelimiterCharacter, escapeCharacter, interpolationCharacter, stringQuoteCharacter, commentCharacter] =
+      | c `elem`
+          [ literalTemplateDelimiterCharacter
+          , escapeCharacter
+          , interpolationCharacter
+          , stringQuoteCharacter
+          , commentCharacter
+          , delimiterCharacter OpenParenthesis
+          , delimiterCharacter CloseParenthesis
+          , delimiterCharacter OpenBracket
+          , delimiterCharacter CloseBracket
+          , semicolonCharacter
+          , sourceOperatorCharacter OptionalCharacterOperator
+          , sourceOperatorCharacter EitherCharacterOperator
+          ] =
           [escapeCharacter, c]
       | otherwise = [c]
 

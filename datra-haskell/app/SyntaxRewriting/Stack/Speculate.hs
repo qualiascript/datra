@@ -20,9 +20,9 @@ import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope (declarationAcceptsName)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
-  , CandidateState (..)
   , SelectedRefreshMode (RefreshForVerify)
   , TargetResolution (TargetDeferred)
+  , candidateStateHasDeferredCapture
   , rebaseCandidateState
   , refreshSelectedCandidate
   )
@@ -48,6 +48,8 @@ import SyntaxRewriting.Stack.Suspend
   , rebaseParentFrame
   , rootScopeOf
   , subtreeMatchesWake
+  , tryAdvanceHeldCandidate
+  , tryAdvanceHeldScopeOpen
   , unzipSuspendedSubtree
   )
 import SyntaxRewriting.Stack.Types
@@ -85,7 +87,6 @@ import SyntaxRewriting.Types
   , MissingDeclaration (..)
   , RewriteOutcome (outcomeExpression)
   , SelectedCandidate (..)
-  , candidateContinuationScope
   , missingDeclarationError
   )
 
@@ -98,13 +99,16 @@ data SpeculationOutcome
   = SpeculationPartial [ContainerSlot] [VerifiedDeferredWork]
   | SpeculationComplete [ReadySlot] [VerifiedDeferredWork]
 
--- | Settle a blocked suspended root: first attempt transactional defer-and-verify
--- on innermost speculatable containers, then fall back to leftmost rejection.
+-- | Settle a blocked suspended root: first resume any leaf unblocked by a
+-- rebased enclosing frame (e.g. an @ApplyArgFrame@ whose signature now binds
+-- its parameter), then attempt transactional defer-and-verify on innermost
+-- speculatable containers, and finally fall back to leftmost rejection.
 settleBlocked :: SuspendedNode -> StackM (StackResume, [ParentFrame])
 settleBlocked rootSusp = do
   let suspRootScope = rootScopeOf rootSusp
   settled <- runMaybeT $ asum
-    [ MaybeT (trySpeculateSubtree suspRootScope rootSusp)
+    [ MaybeT (unzipLeftmostLeafM tryRebasedLeaf suspRootScope rootSusp)
+    , MaybeT (trySpeculateSubtree suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchCandidate True) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchPhrase True) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchScopeOpen True) suspRootScope rootSusp)
@@ -114,13 +118,21 @@ settleBlocked rootSusp = do
     ]
   maybe throwExhausted pure settled
   where
-    unzipLeftmostLeaf matchLeaf = unzipSuspendedSubtree SubtreeUnzipPolicy
+    unzipLeftmostLeafM matchLeaf = unzipSuspendedSubtree SubtreeUnzipPolicy
       { policyFilterChild = const True
       , policyOverrideFrame = \_ _ -> Nothing
-      , policyMatchLeaf = \inSpec env expr occ kind -> pure (matchLeaf inSpec env expr occ kind)
+      , policyMatchLeaf = matchLeaf
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
       , policyContainerPendingWakes = \_ -> []
       }
+
+    unzipLeftmostLeaf matchLeaf =
+      unzipLeftmostLeafM (\inSpec env expr occ kind -> pure (matchLeaf inSpec env expr occ kind))
+
+    tryRebasedLeaf _ env expr occ kind = case kind of
+      LeafHeldCandidate held -> tryAdvanceHeldCandidate env expr occ held
+      LeafHeldScopeOpen held -> tryAdvanceHeldScopeOpen env occ held
+      LeafHeldPhrase _ -> pure Nothing
 
     matchCandidate onlySpec inSpec env expr occ (LeafHeldCandidate held)
       | not onlySpec || inSpec = Just (ResumeRejectHeld env expr occ held)
@@ -160,13 +172,13 @@ nodeHasDeferredCapture :: SuspendedNode -> Bool
 nodeHasDeferredCapture susp = case susp of
   SuspendedLeaf _ _ _ (LeafHeldCandidate held) -> case heldCandidateStage held of
     HoldingCaptureTarget blocked ->
-      any captureIsDeferred (csCompleted (bctState blocked))
+      candidateStateHasDeferredCapture (bctState blocked)
     HoldingPreparedCandidate selected _ ->
       any captureIsDeferred (selectedCaptures selected)
   SuspendedLeaf _ _ _ (LeafHeldPhrase _) -> False
   SuspendedLeaf _ _ _ (LeafHeldScopeOpen _) -> False
   SuspendedWrap (CaptureFrame _ _ _ _ _ _ cstate) child ->
-    any captureIsDeferred (csCompleted cstate) || nodeHasDeferredCapture child
+    candidateStateHasDeferredCapture cstate || nodeHasDeferredCapture child
   SuspendedWrap _ child -> nodeHasDeferredCapture child
   SuspendedContainer _ _ _ _ slots -> any slotHasDeferredCapture slots
   where
@@ -260,18 +272,20 @@ trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots =
     deferPolicy blockerSatisfied = SubtreeUnzipPolicy
       { policyFilterChild = const True
       , policyOverrideFrame = \_ _ -> Nothing
-      , policyMatchLeaf = \_ newEnv expr leafOcc leafKind -> pure $ case leafKind of
-          LeafHeldCandidate held
-            | any blockerSatisfied (NonEmpty.toList (heldCandidateBlockers held)) ->
-                case heldCandidateStage held of
-                  HoldingCaptureTarget blocked ->
-                    let missing = NonEmpty.head (heldCandidateBlockers held)
-                        rebasedState = rebaseCandidateState newEnv (bctState blocked)
-                        nextStep = runCandidateM (bctContinue blocked (TargetDeferred missing)) rebasedState
-                    in Just (ResumeCapture newEnv expr leafOcc (heldCandidate held) (heldCandidateRest held) nextStep, Nothing)
-                  HoldingPreparedCandidate selected _ ->
-                    Just (ResumeDeferredCommit newEnv expr leafOcc (heldCandidateRest held) selected, Just selected)
-          _ -> Nothing
+      , policyMatchLeaf = \_ newEnv expr leafOcc leafKind -> do
+          eval <- askEvaluator
+          pure $ case leafKind of
+            LeafHeldCandidate held
+              | any blockerSatisfied (NonEmpty.toList (heldCandidateBlockers held)) ->
+                  case heldCandidateStage held of
+                    HoldingCaptureTarget blocked ->
+                      let missing = NonEmpty.head (heldCandidateBlockers held)
+                          rebasedState = rebaseCandidateState eval (heldCandidate held) newEnv (bctState blocked)
+                          nextStep = runCandidateM (bctContinue blocked (TargetDeferred missing)) rebasedState
+                      in Just (ResumeCapture newEnv expr leafOcc (heldCandidate held) (heldCandidateRest held) nextStep, Nothing)
+                    HoldingPreparedCandidate selected _ ->
+                      Just (ResumeDeferredCommit newEnv expr leafOcc (heldCandidateRest held) selected, Just selected)
+            _ -> Nothing
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
       , policyContainerPendingWakes = \_ -> []
       }
@@ -302,9 +316,8 @@ verifyDeferredSlots baseScope spec speculation synthOcc finalSlots = runMaybeT $
         eval <- lift askEvaluator
         (_, verifiedSelected) <- MaybeT (pure (refreshSelectedCandidate RefreshForVerify eval leafEnv selected))
         guard (case decideCandidate verifiedSelected of CandidateAccepted -> True; _ -> False)
-        let rebasedEnv = candidateContinuationScope (selectedContinuation verifiedSelected)
-            topLevel = if null innerFrames then Just verifiedSelected else Nothing
-        pure (topLevel, VerifiedDeferredWork rebasedEnv (DeferredCandidate innerFrames verifiedSelected))
+        let topLevel = if null innerFrames then Just verifiedSelected else Nothing
+        pure (topLevel, VerifiedDeferredWork leafEnv (DeferredCandidate innerFrames verifiedSelected))
       DeferredSequenceAdmission innerFrames effects -> do
         seqScope <- rebaseInner slotScope innerFrames
         pure (Nothing, VerifiedDeferredWork seqScope (DeferredSequenceAdmission innerFrames effects))

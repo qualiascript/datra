@@ -6,21 +6,26 @@ module Evaluation.Declaration.Branch
   ( prepareDependentSlotWith
   , prepareDependentDeclarationBranchWith
   , prepareDependentDeclarationBranchWithSlots
+  , buildPreparedBranchCache
   ) where
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
   ( Expression
   , StringTemplateInterpolation (..)
   )
-import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots, nextSlot, zeroSlot)
 import DatraTypes
   ( InterpretedValue
   , InterpretingError (AmbiguousStringTemplate)
+  , PreparedBranchCache
   , PreparedDependentDeclaration (..)
   , PreparedDependentSlot
+  , makePreparedBranchCache
   , preparedDependentSlotPositionalDomain
   , preparedDependentSlotTarget
   , SlotBinding (UnnamedSlot)
@@ -83,3 +88,22 @@ prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
       pure (Strings.TemplateCapturePiece
         (preparedDependentSlotTarget capture)
         (preparedDependentSlotPositionalDomain capture))
+
+-- | Build an individually-lazy per-slot and whole-branch preparation cache.
+-- Demanding slot @i@ evaluates only slot @i@'s target; demanding the whole
+-- branch reuses those exact slot thunks without re-evaluating any target.
+buildPreparedBranchCache
+  :: (CaptureSlot -> Interpreter)
+  -> NonEmpty (StringTemplateInterpolation Expression)
+  -> PreparedBranchCache
+buildPreparedBranchCache evaluateTarget parts =
+  let slotExprs = [expr | TemplateInterpolation expr <- NonEmpty.toList parts]
+      slotThunks =
+        [ prepareDependentSlotWith (evaluateTarget slot) expr
+        | (slot, expr) <- indexedSlots slotExprs
+        ]
+      prepared = prepareDependentDeclarationBranchWithSlots
+        (\slot expr -> fromMaybe (prepareDependentSlotWith (evaluateTarget slot) expr)
+          (atSlot slot slotThunks))
+        parts
+  in makePreparedBranchCache slotThunks prepared

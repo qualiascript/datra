@@ -66,6 +66,10 @@ data RenderedBranch
   = AtomicBranch !String
   | PhraseBranch !SourcePrecedence !String
 
+data LeafBranchCapture
+  = LeafExpressionCapture !Expression
+  | LeafBlockCapture !Expression
+
 renderSourceExpression :: Expression -> String
 renderSourceExpression = sourceExpression precLowest . lowerExpression
 
@@ -130,7 +134,9 @@ sourceExpression context expression =
     ScopedExpression operand (IdentifierReference (SimpleIdentifierString name)) ->
       wrapped precPostfix
         (source precPostfix operand <> op AST.ScopeAccessOperator
-          <> nonEmptyStringToText name)
+          <> if isIdentifierValue name
+               then nonEmptyStringToText name
+               else op AST.IdentifierExpressionOperator <> renderStaticIdentifierSource (Just name))
     ScopedExpression operand (IdentifierExpression selector) ->
       wrapped precPostfix
         (source precPostfix operand <> op AST.ScopeAccessOperator
@@ -192,6 +198,8 @@ sourceExpression context expression =
       _ -> renderParenthesized (source precLowest body)
     accessSelectorSource selector = case selector of
       IdentifierReference {} -> source precLowest selector
+      IdentifierExpression (LiteralTemplate {}) -> scopeBody selector
+      IdentifierExpression {} -> source precLowest selector
       StringTemplate {} -> source precLowest selector
       ArgumentativeMap {} -> source precLowest selector
       CoalizedMap {} -> source precLowest selector
@@ -240,7 +248,7 @@ sourceExpression context expression =
       template <- atSlot (declarationReferenceBranch reference)
         (identifierExpressionBranches (declarationReferenceHead reference))
       let tokenHead = isTokenTemplateHead (declarationReferenceHead reference)
-      phrase <- renderTemplateSegments tokenHead (NonEmpty.toList template) captures
+      phrase <- renderTemplateSegments tokenHead (NonEmpty.toList template) (flattenLeaves captures)
       pure $ case declarationReferenceProvider reference of
         Just (CallerProvider provider) ->
           PhraseBranch precPostfix
@@ -261,14 +269,21 @@ sourceExpression context expression =
           (renderCapture tokenHead capture <>) <$> go rest remaining
         go (TemplateInterpolation _ : _) [] = Nothing
 
-    renderCapture True (ExpressionBranchCapture (StringTemplate body))
+    flattenLeaves = concatMap goLeaf
+      where
+        goLeaf (ExpressionBranchCapture expr) = [LeafExpressionCapture expr]
+        goLeaf (BlockBranchCapture expr) = [LeafBlockCapture expr]
+        goLeaf (GroupedBranchCaptures members) = concatMap flattenLeaves members
+
+    renderCapture True (LeafExpressionCapture (StringTemplate body))
       | Just (Just text) <- staticStringTemplate body = nonEmptyStringToText text
-    renderCapture True capture = source precAtom (branchCaptureExpression capture)
-    renderCapture False (BlockBranchCapture blockExpr) = case blockExpr of
+    renderCapture True (LeafExpressionCapture expr) = source precAtom expr
+    renderCapture True (LeafBlockCapture expr) = source precAtom expr
+    renderCapture False (LeafBlockCapture blockExpr) = case blockExpr of
       AtlasMap [] -> mempty
       AtlasMap items -> intercalate (renderSpacedOperator AST.SequentialOperator) (map (source precLowest) items)
       other -> source precLowest other
-    renderCapture False (ExpressionBranchCapture expr) = source precPostfix expr
+    renderCapture False (LeafExpressionCapture expr) = source precPostfix expr
 
     isTokenTemplateHead headExpr = case headExpr of
       IdentifierExpression inner -> isTokenTemplateHead inner

@@ -17,7 +17,7 @@ import Control.Monad.Combinators.Expr
 import Data.Bifunctor qualified as Bifunctor
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -62,16 +62,18 @@ import DatraLanguage.AST
       , FunctionTypeExpression
       , IdentifierReference
       , Lookup
+      , StringTemplate
       )
   , pattern FunctionType
   , literalIdentifierExpression
   , nonEmptyStringExpression
+  , staticStringTemplate
   )
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
   , groupSyntax
-  , openSyntaxGroup
-  , openUnresolvedSequence
+  , isOpenSequenceExpression
+  , unwrapSyntaxGroups
   , unresolvedApplicationFrom
   , unresolvedSequence
   , pattern AccessExpression
@@ -188,7 +190,9 @@ sequenceExpression expressions = AtlasMap expressions
 
 sourceAtomicExpressionToken :: Parser Expression
 sourceAtomicExpressionToken = choice
-  [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
+  [ EllipsisLiteral <$ try
+      (chunk (Text.pack AST.ellipsisSymbol)
+        <* notFollowedBy (char (AST.sourceOperatorCharacter AST.ScopeAccessCharacterOperator)))
   , sourceStringTemplateToken
   ]
 
@@ -585,7 +589,10 @@ symbolicSyntaxLiteral = try $ do
 -- every unambiguous expression position, but multiplication requires explicit
 -- grouping on each skip side: @(*) * 7@ and @7 * (*)@.
 bareSkip :: Parser Expression
-bareSkip = Skip <$ operatorToken AST.MultiplicationOperator
+bareSkip = try $ do
+  _ <- operatorToken AST.MultiplicationOperator
+  notFollowedBy (continuedOperator AST.MultiplicationOperator)
+  pure Skip
 
 identifierReference :: Parser Expression
 identifierReference = try (IdentifierReference <$> bareSimpleIdentifier)
@@ -644,6 +651,7 @@ accessOperand = choice
   [ parenthesizedContent
   , argumentativeMap
   , coalizedMap
+  , dollarIdentifierExpression
   , sourceStringTemplateToken
   , identifierReference
   ]
@@ -653,6 +661,11 @@ scopeAccessSuffix = choice
   [ do
       name <- bareSimpleIdentifier
       pure (\source -> ScopedExpression source (IdentifierReference name))
+  , try $ do
+      _ <- sourceOperatorToken AST.IdentifierExpressionOperator
+      StringTemplate body <- sourceStringTemplateToken
+      Just (Just name) <- pure (staticStringTemplate body)
+      pure (\source -> ScopedExpression source (IdentifierReference (SimpleIdentifierString name)))
   , do
       body <- parenthesizedContent
       pure (\source -> ScopedExpression source body)
@@ -735,10 +748,9 @@ dollarIdentifierExpression = try $ do
     ]
 
 isAtlasIdentifierOperand :: Expression -> Bool
-isAtlasIdentifierOperand expressionValue = case expressionValue of
+isAtlasIdentifierOperand expressionValue = case unwrapSyntaxGroups expressionValue of
   AtlasMap {} -> True
-  _ -> isJust (openUnresolvedSequence expressionValue)
-    || maybe False isAtlasIdentifierOperand (openSyntaxGroup expressionValue)
+  inner -> isOpenSequenceExpression inner
 
 -- An ungrouped arrow in the final member owns the complete semicolon domain.
 -- Explicit parentheses around that final function retain it as a sequence
@@ -770,7 +782,9 @@ tightArithmeticOperatorTable =
   , [ Prefix (constructor <$ operatorToken operator)
     | (operator, constructor) <- arithmeticPrefixOperators
     ]
-  , [InfixL (Multiplication <$ continuedOperator AST.MultiplicationOperator)]
+  , [ InfixL (Multiplication <$
+        try (continuedOperator AST.MultiplicationOperator <* notFollowedBy bareSkip))
+    ]
   ]
 
 arithmeticOperatorTable :: [[Operator Parser Expression]]
@@ -877,10 +891,12 @@ sourceOperatorToken operator = try $ do
       run <- some (satisfy isSymbolicSourceCharacter)
       guard (run == source)
       pure (Text.pack run)
-    else do
-      token <- chunk (Text.pack source)
-      notFollowedBy (satisfy isIdentifierCharacter)
-      pure token
+    else if all isIdentifierCharacter source
+      then do
+        token <- chunk (Text.pack source)
+        notFollowedBy (satisfy isIdentifierCharacter)
+        pure token
+      else chunk (Text.pack source)
 
 sourceDelimiter :: StructuralDelimiter -> Parser Char
 sourceDelimiter = char . delimiterCharacter

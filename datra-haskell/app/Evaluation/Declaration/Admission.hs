@@ -15,23 +15,27 @@ import DatraLanguage.AST
   , StringTemplateInterpolation
   , stringTemplateExpression
   )
-import DatraLanguage.SlotIndex (indexedSlots)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots)
 import DatraTypes
-  ( DeclarationNameEvidence (..)
+  ( DeclarationNameEvidence
   , DeclarationNameSelector
   , DeclarationSourceWitness (..)
   , Decision (..)
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
+  , PreparedBranchCache
   , PreparedDependentDeclaration (..)
   , checkDistinctPairs
+  , declarationBranchCaches
+  , makeDeclarationNameEvidence
+  , preparedBranchCacheValue
   , requireDisjointNameOverlap
   )
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (DeclarationRole (..), ScopedDependentDeclaration)
+import DatraTypes.Scope (DeclarationRole (..), ScopedDependentDeclaration, scopedDeclarationEvidence)
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
+import Evaluation.Declaration.Branch (buildPreparedBranchCache)
 import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Scope
   ( declarationBranchSkeletonLang
@@ -49,7 +53,7 @@ data DeclarationNameAlternatives
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
   , nameAlternativeSkeleton :: Strings.StringLang
-  , preparedNameBranch :: Either InterpretingError PreparedDependentDeclaration
+  , preparedNameCache :: PreparedBranchCache
   , preparedNameLang :: Either InterpretingError Strings.NonEmptyStringLang
   , matchNameCandidate
       :: Strings.NonEmptyDatraString
@@ -58,15 +62,22 @@ data DeclarationNameAlternative = DeclarationNameAlternative
 
 declarationNameAlternatives
   :: DeclarationRole
+  -> Maybe [PreparedBranchCache]
   -> (CaptureSlot -> Interpreter)
   -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> DeclarationNameAlternatives
-declarationNameAlternatives role evaluate =
-  DeclarationNameAlternatives role . map alternative
+declarationNameAlternatives role mCached evaluate branches =
+  DeclarationNameAlternatives role
+    [ alternative (mCached >>= atSlot branchIdx) parts
+    | (branchIdx, parts) <- indexedSlots branches
+    ]
   where
-    alternative parts =
+    alternative cached parts =
       let partList = NonEmpty.toList parts
-          prepared = prepareDependentDeclarationBranchWith evaluate parts
+          cache = case cached of
+            Just existing | Right _ <- preparedBranchCacheValue existing -> existing
+            _ -> buildPreparedBranchCache evaluate parts
+          prepared = preparedBranchCacheValue cache
           (nameLang, matchCandidate) = case prepared of
             Left failure -> (Left failure, const (Left failure))
             Right (LiteralDeclarationBranch literal) ->
@@ -81,7 +92,7 @@ declarationNameAlternatives role evaluate =
       in DeclarationNameAlternative
         (stringTemplateExpression partList)
         (declarationBranchSkeletonLang partList)
-        prepared
+        cache
         nameLang
         matchCandidate
 
@@ -92,11 +103,12 @@ declarationNameAlternativesFor
 declarationNameAlternativesFor evaluate declaration =
   declarationNameAlternatives
     (declarationRole declaration)
+    (declarationBranchCaches <$> scopedDeclarationEvidence declaration)
     (evaluate declaration)
     (scopedIdentifierBranches declaration)
 
--- | Verify frame-wide name disjointness for ordinary declarations without
--- retaining per-declaration evidence built over provisional scopes.
+-- | Verify frame-wide name disjointness for ordinary declarations, reusing any
+-- per-branch caches already attached to the provisional declarations.
 proveDeclarationNames
   :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> [ScopedDependentDeclaration]
@@ -108,13 +120,18 @@ proveDeclarationNames evaluate declarations =
     , declarationRole declaration == ValueDeclaration
     ]
 
--- | Build lazy per-branch name evidence bound to a finalized declaration.
+-- | Build lazy per-branch name evidence bound to a declaration.
 declarationNameEvidenceFor
   :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> ScopedDependentDeclaration
   -> DeclarationNameEvidence
-declarationNameEvidenceFor evaluate =
-  admittedDeclarationNameEvidence . declarationNameAlternativesFor evaluate
+declarationNameEvidenceFor evaluate declaration =
+  admittedDeclarationNameEvidence $
+    declarationNameAlternatives
+      (declarationRole declaration)
+      Nothing
+      (evaluate declaration)
+      (scopedIdentifierBranches declaration)
 
 -- | Admit a single unchecked declaration and build its lazy name evidence.
 admitSingleDeclaration
@@ -125,6 +142,7 @@ admitSingleDeclaration evaluate declaration = do
   let role = declarationRole declaration
       alternatives = declarationNameAlternatives
         role
+        Nothing
         evaluate
         (scopedIdentifierBranches declaration)
   case role of
@@ -134,10 +152,9 @@ admitSingleDeclaration evaluate declaration = do
 
 admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
 admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives _ branches) =
-  DeclarationNameEvidence (selectAdmittedDeclarationName declaration)
-    (map preparedNameBranch branches)
-    Nothing
-    Nothing
+  makeDeclarationNameEvidence
+    (selectAdmittedDeclarationName declaration)
+    (map preparedNameCache branches)
 
 requireDisjointAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
 requireDisjointAlternatives declarations =
@@ -190,7 +207,7 @@ checkNameAlternatives left right =
 -- | Concrete string lookup over a declaration's alternatives.
 -- Empty keys are rejected immediately because declaration names are strictly nonempty.
 selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
-selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
+selectAdmittedDeclarationName (DeclarationNameAlternatives _ branches) key =
   case Strings.nonEmptyFromText key of
     Just candidate -> recover candidate Nothing Nothing (indexedSlots branches)
     Nothing -> Right Nothing
@@ -204,16 +221,13 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
       | otherwise = do
           matched <- matchNameCandidate alternative candidate
           case matched of
-            DecisionProved values -> case (kind, selected, undecidable) of
-              (_, Just (_, firstWritten), _) ->
+            DecisionProved values -> case (selected, undecidable) of
+              (Just (_, firstWritten), _) ->
                 overlap firstWritten (writtenNameAlternative alternative)
-              (SyntaxRuleDeclaration, Nothing, Just earlierWritten) ->
+              (Nothing, Just earlierWritten) ->
                 overlap earlierWritten (writtenNameAlternative alternative)
-              (ValueDeclaration, Nothing, _) -> do
-                branch <- preparedNameBranch alternative
-                pure (Just (DeclarationSourceWitness branchSlot branch values))
-              (SyntaxRuleDeclaration, Nothing, Nothing) -> do
-                branch <- preparedNameBranch alternative
+              (Nothing, Nothing) -> do
+                branch <- preparedBranchCacheValue (preparedNameCache alternative)
                 let witness = DeclarationSourceWitness branchSlot branch values
                 recover candidate (Just (witness, writtenNameAlternative alternative)) undecidable remaining
             DecisionRefuted -> recover candidate selected undecidable remaining

@@ -44,7 +44,7 @@ module DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , BranchCapture (..)
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , Expression (..)
   , SurfaceSyntax
   , applicationFrom

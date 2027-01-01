@@ -16,6 +16,7 @@ module SyntaxRewriting.Types
   , structuralCandidateContinuation
   , isWholeCaptureCandidate
   , SelectedCandidate (..)
+  , walkSelectedCapturesContinuation
   , CandidateDecision (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
@@ -23,6 +24,14 @@ module SyntaxRewriting.Types
   , SemanticObservationOf (..)
   , SemanticObservation
   , observationAdvanced
+  , RewriteBinding
+  , concreteRewriteBinding
+  , openInhabitantRewriteBinding
+  , ObservedCapture
+  , observedCapture
+  , pureObservedCapture
+  , observedCaptureResult
+  , observedCaptureInlineBindings
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
@@ -30,6 +39,7 @@ module SyntaxRewriting.Types
   , rebaseCandidateContinuation
   , extendNamedBindings
   , CompletedCaptureState (..)
+  , completedCaptureObserved
   , CompletedCandidateCapture (..)
   , completedCaptureSlot
   , completedCaptureExpected
@@ -52,12 +62,14 @@ module SyntaxRewriting.Types
   , recordCandidateRejection
   ) where
 
+import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (DeclarationModifier, Expression)
+import DatraLanguage.DependentDeclaration (traverseBranchCaptures)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
@@ -74,8 +86,9 @@ import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
-  , bindParameterSlot
-  , extendDependentDeclarations
+  , bindOpenInhabitant
+  , extendParameterBindings
+  , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
@@ -183,6 +196,27 @@ data SelectedCandidate = SelectedCandidate
   , selectedInvocationIdentity :: EvaluationIdentity
   }
 
+-- | Shared continuation transition over a selected candidate's captures:
+-- linear left-to-right within each member, resetting to the saved group entry
+-- before each sibling member and upon exiting every coalized capture group.
+walkSelectedCapturesContinuation
+  :: Monad m
+  => (CandidateContinuation -> CompletedCandidateCapture -> m (b, CandidateContinuation))
+  -> CandidateContinuation
+  -> SelectedCandidate
+  -> m ([b], CandidateContinuation)
+walkSelectedCapturesContinuation step initCont selected =
+  runStateT
+    (traverseBranchCaptures stepItem runGroup branch (selectedCaptures selected))
+    initCont
+  where
+    branch = scopedDependentDeclarationBranchValue
+      (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
+    stepItem capture = StateT (`step` capture)
+    runGroup members = StateT $ \entryCont -> do
+      results <- traverse (\member -> fst <$> runStateT member entryCont) members
+      pure (concat results, entryCont)
+
 data CandidateDecision
   = CandidateAccepted
   | CandidateHeld (NonEmpty MissingDeclaration) CandidateRejectionDetails
@@ -225,12 +259,52 @@ data CandidateContinuation = CandidateContinuation
   , candidateContinuationEffects :: Seq CandidateContinuationEffect
   }
 
+-- | Named binding propagated across Stage-3 rewrite continuations:
+-- concrete value bindings (such as @next := 2@) bind directly via
+-- 'bindParameterSlot', while non-singleton typed parameters (such as @x : Nat@
+-- on a function signature) bind as open inhabitants via 'bindOpenInhabitant'
+-- so path-sensitive comparisons and branch refinement work uniformly in Stage 3.
+data RewriteBinding
+  = ConcreteRewriteBinding !BinderName !InterpretedValue
+  | OpenInhabitantRewriteBinding !BinderName !InterpretedValue
+
+concreteRewriteBinding :: BinderName -> InterpretedValue -> RewriteBinding
+concreteRewriteBinding = ConcreteRewriteBinding
+
+openInhabitantRewriteBinding :: BinderName -> InterpretedValue -> RewriteBinding
+openInhabitantRewriteBinding = OpenInhabitantRewriteBinding
+
+-- | Opaque lazy result of observing one capture expression: pairs its
+-- 'SemanticObservation' with any dynamically evaluated inline 'RewriteBinding's
+-- without forcing either field until demanded.
+data ObservedCapture = ObservedCapture SemanticObservation [RewriteBinding]
+
+observedCapture :: SemanticObservation -> [RewriteBinding] -> ObservedCapture
+observedCapture = ObservedCapture
+
+pureObservedCapture :: SemanticObservation -> ObservedCapture
+pureObservedCapture obs = ObservedCapture obs []
+
+observedCaptureResult :: ObservedCapture -> SemanticObservation
+observedCaptureResult (ObservedCapture obs _) = obs
+
+observedCaptureInlineBindings :: ObservedCapture -> [RewriteBinding]
+observedCaptureInlineBindings (ObservedCapture _ bindings) = bindings
+
 data CandidateContinuationEffect
   = CandidateBlockPublications [DeclarationPublication]
-  | CandidateNamedBindings [(BinderName, InterpretedValue)]
+  | CandidateNamedBindings [RewriteBinding]
 
-extendNamedBindings :: [(BinderName, InterpretedValue)] -> Scope -> Scope
-extendNamedBindings = extendDependentDeclarations . map (uncurry bindParameterSlot)
+extendNamedBindings :: [RewriteBinding] -> Scope -> Scope
+extendNamedBindings = flip (foldl' applyBinding)
+  where
+    applyBinding scope binding = case binding of
+      ConcreteRewriteBinding name value ->
+        extendParameterBindings [(name, value)] scope
+      OpenInhabitantRewriteBinding name bound ->
+        case bindOpenInhabitant name bound scope of
+          Right (scope', _) -> scope'
+          Left _ -> extendParameterBindings [(name, bound)] scope
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
 initialCandidateContinuation environment = CandidateContinuation environment Seq.empty
@@ -244,7 +318,7 @@ applyCandidateContinuationEffect environment effect = case effect of
 
 completeCandidateContinuation
   :: [DeclarationPublication]
-  -> [(BinderName, InterpretedValue)]
+  -> [RewriteBinding]
   -> CandidateContinuation
   -> CandidateContinuation
 completeCandidateContinuation publications bindings continuation =
@@ -274,8 +348,13 @@ rebaseCandidateContinuation environment continuation = continuation
 -- (such as a deferred target paired with a structural capture).
 data CompletedCaptureState
   = CaptureStructural (Maybe (PreparedDependentSlot, InterpretedValue))
-  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) SemanticObservation
-  | CaptureDeferredTarget MissingDeclaration SemanticObservation
+  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) ObservedCapture
+  | CaptureDeferredTarget MissingDeclaration ObservedCapture
+
+completedCaptureObserved :: CompletedCaptureState -> Maybe ObservedCapture
+completedCaptureObserved (CaptureStructural _) = Nothing
+completedCaptureObserved (CaptureSemantic _ obs) = Just obs
+completedCaptureObserved (CaptureDeferredTarget _ obs) = Just obs
 
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: !(MatchedCapture DeclarativeCapture)
@@ -305,7 +384,8 @@ completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, Int
 completedCaptureInputValues captures =
   [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
   | capture <- captures
-  , CaptureSemantic _ (SemanticProved actual) <- [completedCaptureState capture]
+  , CaptureSemantic _ obs <- [completedCaptureState capture]
+  , SemanticProved actual <- [observedCaptureResult obs]
   ]
 
 data CandidateRejectionDetails = CandidateRejectionDetails

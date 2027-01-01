@@ -48,8 +48,6 @@ standardLibraryTypeExamples =
   , canonical "IdenStr" "IdenStr"
   , canonical "Bool" "Bool"
   , canonical "private Expr primitive" "Datra.Expr"
-  , canonical "private dependent-argument primitive"
-      "Datra.Argument"
   , canonical "private declaration primitive"
       "Datra.DeclarationExpression"
   , canonical "private Block primitive" "Datra.Block"

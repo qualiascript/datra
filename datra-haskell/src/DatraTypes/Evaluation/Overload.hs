@@ -19,8 +19,15 @@ module Evaluation.Overload
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , PreparedDependentSlotCapture
+  , preparedCaptureSlot
+  , preparedCaptureRawValue
+  , preparedCaptureSlotValue
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
+  , prepareDependentSlotCapture
+  , prepareDependentSlotWitness
+  , prepareDependentSlotWitnessCaptures
   , prepareDependentSlotWitnesses
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
@@ -59,7 +66,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST (Expression)
-import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
+import DatraLanguage.SlotIndex (nextSlot, zeroSlot, zipExact)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , GenericBinderIndex
@@ -479,7 +486,8 @@ positionalInput acceptsName input =
 positionalContents :: (NonEmptyStringLang -> Bool) -> InterpretedValue -> Maybe InterpretedValue
 positionalContents acceptsName value =
   case exactValueForm value of
-    Just (CoalizationForm operand) -> positionalContents acceptsName operand
+    Just (CoalizationForm operand) ->
+      coalizeValue <$> positionalContents acceptsName operand
     Just (ArgumentativeMapForm members _) ->
       makeFlatAtlasMap <$> traverse (positionalInput acceptsName) members
     Just (SequentialMapForm members) ->
@@ -700,8 +708,8 @@ argumentSchemaFromValueWithExpression topExpr value =
       pure (ArgumentSlotSchema index (OrdinarySlot UnnamedSlot expr Nothing) current)
     fromProjected current
       | isEmptyMap current = pure EmptyArgumentSchema
-      | Just (CoalizationForm operand) <- exactValueForm current = fromValue Nothing operand
       | hasDependentArgumentFamily current = pure (ProjectedArgumentSchema current)
+      | Just (CoalizationForm operand) <- exactValueForm current = fromValue Nothing operand
       | otherwise = fromValue Nothing current
     directSlot current = maybe (positionalSlot Nothing current) id (namedSlotFromValue current)
 
@@ -830,6 +838,57 @@ prepareDependentSlotApplication captures supplied = do
   completed <- traverse (completeSlot replacements) slots
   pure (finishDependentSlotApplication normalized slots completed)
 
+-- | Opaque validated capture pairing one 'PreparedDependentSlot' with its
+-- unwrapped payload and slot-wrapped value. Constructed solely by
+-- 'prepareDependentSlotCapture' and 'prepareDependentSlotWitness'.
+data PreparedDependentSlotCapture = PreparedDependentSlotCapture
+  { preparedCaptureSlot :: !PreparedDependentSlot
+  , preparedCaptureRawValue :: !InterpretedValue
+  , preparedCaptureSlotValue :: !InterpretedValue
+  }
+
+-- | Validate and prepare a single already-aligned capture argument against
+-- its slot (accepting matching optional/required names as well as positional
+-- values).
+prepareDependentSlotCapture
+  :: PreparedDependentSlot
+  -> InterpretedValue
+  -> Either InterpretingError PreparedDependentSlotCapture
+prepareDependentSlotCapture capture supplied = do
+  prepared <- prepareDependentSlotApplication [capture] supplied
+  case (preparedDependentSlotRawValues prepared, preparedDependentSlotValues prepared) of
+    ([rawVal], [slotVal]) -> Right (PreparedDependentSlotCapture capture rawVal slotVal)
+    _ -> Left (OverloadError OverloadNoMatch)
+
+requireSlotMatch :: Slot -> InterpretedValue -> Either InterpretingError InterpretedValue
+requireSlotMatch slot supplied = case matchSlotValue slot supplied of
+  SlotMatched prepared -> Right prepared
+  SlotMismatch -> Left (OverloadError OverloadNoMatch)
+  SlotHardFailure err -> Left err
+
+-- | Validate and wrap a single already-unwrapped witness payload against its
+-- slot (for inverse/ordinal witness replay and family-function dispatch).
+prepareDependentSlotWitness
+  :: PreparedDependentSlot
+  -> InterpretedValue
+  -> Either InterpretingError PreparedDependentSlotCapture
+prepareDependentSlotWitness capture supplied =
+  case templateSlots (preparedDependentSlotArgumentSchema capture) of
+    [slot] -> do
+      prepared <- requireSlotMatch slot supplied
+      Right (PreparedDependentSlotCapture capture prepared (namedSlotValue slot prepared))
+    _ -> Left (OverloadError OverloadNoMatch)
+
+-- | Validate and wrap an aligned list of witness payloads against their slots.
+prepareDependentSlotWitnessCaptures
+  :: [PreparedDependentSlot]
+  -> [InterpretedValue]
+  -> Either InterpretingError [PreparedDependentSlotCapture]
+prepareDependentSlotWitnessCaptures captures supplied =
+  case zipExact captures supplied of
+    Nothing -> Left (OverloadError OverloadNoMatch)
+    Just pairs -> traverse (uncurry prepareDependentSlotWitness) pairs
+
 -- | An inverse or ordinal projection has already selected which value belongs
 -- to each slot. Prepare those values for the written targets in that order.
 prepareDependentSlotWitnesses
@@ -839,15 +898,11 @@ prepareDependentSlotWitnesses
 prepareDependentSlotWitnesses captures supplied = do
   let normalized = normalizeArgumentSchema (preparedDependentSlotsArgumentSchema captures)
       slots = templateSlots normalized
-  completed <- align slots supplied
-  pure (finishDependentSlotApplication normalized slots completed)
-  where
-    align [] [] = Right []
-    align (slot : slots) (value : values) = case matchSlotValue slot value of
-      SlotMatched prepared -> (prepared :) <$> align slots values
-      SlotMismatch -> Left (OverloadError OverloadNoMatch)
-      SlotHardFailure err -> Left err
-    align _ _ = Left (OverloadError OverloadNoMatch)
+  case zipExact slots supplied of
+    Nothing -> Left (OverloadError OverloadNoMatch)
+    Just pairs ->
+      finishDependentSlotApplication normalized slots
+        <$> traverse (uncurry requireSlotMatch) pairs
 
 genericArgumentSlotSchema
   :: GenericArgumentBinder

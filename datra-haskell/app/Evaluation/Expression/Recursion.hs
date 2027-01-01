@@ -4,6 +4,9 @@
 module Evaluation.Expression.Recursion
   ( RecursivePrefix (..)
   , RecursiveCollection (..)
+  , staticDeclarationPrimitiveBodyKind
+  , staticBranchPrimitiveBodyKind
+  , isFixedPointBranch
   , lazyRecursivePrefix
   , accessRepeatedPrefix
   , recursiveCollection
@@ -11,10 +14,14 @@ module Evaluation.Expression.Recursion
   ) where
 
 import Control.Monad (guard)
+import Data.Maybe (listToMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( Expression (..)
-  , SimpleIdentifierString
+  ( BranchCapture (ExpressionBranchCapture)
+  , DeclarationBranchReference
+  , Expression (..)
+  , SimpleIdentifierString (..)
+  , attachedFunctionSignature
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis)
@@ -30,10 +37,16 @@ import DatraTypes.Scope
   , scopedDeclarationOccurrence
   )
 import Evaluation.Scope
-  ( scopedDeclarationHasNoCaptures
+  ( resolveStaticDeclarationBranch
+  , scopeExactDeclarationCandidatesFor
+  , scopedDeclarationGroupForValue
+  , scopedDeclarationHasNoCaptures
+  , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   )
+import Evaluation.Scope.Internal (declarationGroupExactNameCandidates)
 import Numeric.Natural (Natural)
 
 data RecursivePrefix
@@ -83,25 +96,92 @@ resolvesToOccurrence findDeclaration startScope targetOccurrence =
                      Nothing -> False
       _ -> False
 
+-- | Non-forcing structural lookup of the 'PrimitiveFunctionBodyKind' backing a
+-- declaration (following static alias chains without forcing user bodies or
+-- matching surface rule names by string).
+staticDeclarationPrimitiveBodyKind
+  :: ScopedDependentDeclaration
+  -> Maybe PrimitiveFunctionBodyKind
+staticDeclarationPrimitiveBodyKind = declPrimitiveKind Set.empty
+  where
+    declPrimitiveKind visited decl
+      | Set.member occ visited = Nothing
+      | otherwise = case scopedDependentDeclarationEvaluatedImplementation decl of
+          Just (InterpretedDependentDeclarationValue val) ->
+            functionPrimitiveBodyKind val
+          _ -> scopedDependentDeclarationImpl decl >>= \impl ->
+            resolveStaticDecl (Set.insert occ visited)
+              (scopedDependentDeclarationScope decl) (bodyOf impl)
+              >>= declPrimitiveKind (Set.insert occ visited)
+      where
+        occ = scopedDeclarationOccurrence decl
+
+    bodyOf expr = case expr of
+      FunctionApplication _ body | Just _ <- attachedFunctionSignature expr -> body
+      MapSpecification body _ | Just _ <- attachedFunctionSignature expr -> body
+      _ -> expr
+
+    resolveStaticDecl visited env expr = case expr of
+      IdentifierReference (SimpleIdentifierString name) ->
+        listToMaybe (scopeExactDeclarationCandidatesFor name env)
+      ScopedExpression provider (IdentifierReference (SimpleIdentifierString name)) -> do
+        providerVal <- staticEvaluatedValue visited env provider
+        group <- scopedDeclarationGroupForValue providerVal
+        listToMaybe (declarationGroupExactNameCandidates name group)
+      _ -> Nothing
+
+    staticEvaluatedValue visited env expr = do
+      decl <- resolveStaticDecl visited env expr
+      let occ = scopedDeclarationOccurrence decl
+      guard (not (Set.member occ visited))
+      case scopedDependentDeclarationEvaluatedImplementation decl of
+        Just (InterpretedDependentDeclarationValue val) -> Just val
+        _ -> scopedDependentDeclarationImpl decl >>=
+          staticEvaluatedValue (Set.insert occ visited) (scopedDependentDeclarationScope decl)
+
+-- | Non-forcing lookup of the 'PrimitiveFunctionBodyKind' backing a static
+-- declaration branch reference.
+staticBranchPrimitiveBodyKind
+  :: DeclarationBranchReference Expression
+  -> Scope
+  -> Maybe PrimitiveFunctionBodyKind
+staticBranchPrimitiveBodyKind reference scope =
+  resolveStaticDeclarationBranch reference scope
+    >>= staticDeclarationPrimitiveBodyKind . scopedDependentDeclarationBranchDeclaration
+
+-- | Non-forcing structural check whether a static declaration branch reference
+-- resolves to a rule backed by @Datra.fun_body@ ('FixedPointBody').
+isFixedPointBranch :: DeclarationBranchReference Expression -> Scope -> Bool
+isFixedPointBranch reference scope =
+  staticBranchPrimitiveBodyKind reference scope == Just FixedPointBody
+
+fixedPointOperandIn :: Scope -> Expression -> Maybe Expression
+fixedPointOperandIn scope expression = case expression of
+  Fun value -> Just value
+  DeclarationBranchApplication reference [ExpressionBranchCapture value]
+    | isFixedPointBranch reference scope -> Just value
+  _ -> Nothing
+
 -- | A finite access into a productive recursive map only needs finitely many
 -- unfoldings. Both comma concatenation and semicolon sequencing delegate back
 -- to their ordinary evaluators after the recursive tail has been removed.
 lazyRecursivePrefix :: FindDeclaration -> Scope -> Expression -> Maybe (Scope, RecursivePrefix)
-lazyRecursivePrefix findDeclaration scope expression = case expression of
-  Fun value -> (scope,) <$> recursivePrefixFor isDirectFunThis value
-  IdentifierReference name -> do
-    scoped <- findDeclaration scope name
-    -- A captured slot can affect the implementation and the tail it reaches.
-    -- The ordinary evaluator prepares those slots before evaluating the body.
-    guard (scopedDeclarationHasNoCaptures scoped)
-    implementation <- scopedDependentDeclarationImpl scoped
-    let captured = scopedDependentDeclarationScope scoped
-        isSelfOcc = resolvesToOccurrence findDeclaration captured (scopedDeclarationOccurrence scoped)
-    prefix <- case implementation of
-      Fun value -> recursivePrefixFor (\e -> isDirectFunThis e || isSelfOcc e) value
-      value -> recursivePrefixFor isSelfOcc value
-    pure (captured, prefix)
-  _ -> Nothing
+lazyRecursivePrefix findDeclaration scope expression
+  | Just value <- fixedPointOperandIn scope expression =
+      (scope,) <$> recursivePrefixFor isDirectFunThis value
+  | IdentifierReference name <- expression = do
+      scoped <- findDeclaration scope name
+      -- A captured slot can affect the implementation and the tail it reaches.
+      -- The ordinary evaluator prepares those slots before evaluating the body.
+      guard (scopedDeclarationHasNoCaptures scoped)
+      implementation <- scopedDependentDeclarationImpl scoped
+      let captured = scopedDependentDeclarationScope scoped
+          isSelfOcc = resolvesToOccurrence findDeclaration captured (scopedDeclarationOccurrence scoped)
+      prefix <- case fixedPointOperandIn captured implementation of
+        Just value -> recursivePrefixFor (\e -> isDirectFunThis e || isSelfOcc e) value
+        Nothing -> recursivePrefixFor isSelfOcc implementation
+      pure (captured, prefix)
+  | otherwise = Nothing
 
 recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix
 recursivePrefixFor isSelf expression = case expression of

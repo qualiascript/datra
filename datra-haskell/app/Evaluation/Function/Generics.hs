@@ -69,7 +69,6 @@ import Evaluation.Scope
   , handoffScopeValue
   , withDetachedActivation
   )
-import Evaluation.Scope.Protection (authorizeProtectedValue, protectWithOriginsOf)
 
 validateGenericFunctionType
   :: Interpreter
@@ -224,11 +223,11 @@ walkDomainTelescope mode generics ordinarySlots supplied = do
                 () <$ liftEitherEval (specifyValues (matchedSlotValue binding) target)
                 pure binding
               Just ds -> do
-                let activation = scopeActivation ds
-                    authTarget = either id id (authorizeProtectedValue activation target)
-                    authValue = either id id (authorizeProtectedValue activation (matchedSlotValue binding))
-                () <$ liftEitherEval (specifyValues authValue authTarget)
-                pure (binding { matchedSlotValue = protectWithOriginsOf [target] (matchedSlotValue binding) })
+                protectedVal <- liftEitherEval $
+                  withProtected2 (scopeActivation ds) (matchedSlotValue binding) target $ \authVal authTarget -> do
+                    _ <- specifyValues authVal authTarget
+                    pure authVal
+                pure (binding { matchedSlotValue = protectedVal })
           Nothing -> pure binding
         walkSlots preparedGenerics (Map.insert slotIdx nextBinding prepared) remaining
 
@@ -339,10 +338,9 @@ validateExistentialPackage existentialId activation schema prepare evaluateBody 
     validatePackageRow rowId prefix fibreMembers = do
       preparedCall <- first callPreparationError (prepare (makeFlatAtlasMap prefix))
       (bodyScope, protectedFibre, _) <- evaluateBody rowId activation preparedCall
-      fibre <- case authorizeProtectedValue (scopeActivation bodyScope) protectedFibre of
-        Right actual -> Right actual
-        Left _ -> Left (OverloadError OverloadNoMatch)
-      _ <- specifyValues (makeFlatAtlasMap fibreMembers) fibre
+      verifyProtected (scopeActivation bodyScope) protectedFibre
+        (OverloadError OverloadNoMatch)
+        (\fibre -> () <$ specifyValues (makeFlatAtlasMap fibreMembers) fibre)
       pure source
 
 -- | Strictly lazy existential reservation target: neither @prepareWith@ nor
@@ -366,8 +364,7 @@ makeExistentialReservationTarget generics result upperBounds prepareWith evaluat
         Right preparedCall -> do
           (bodyScope, value, _) <- evaluateBodyWithM envelopeResult
             (scopeActivation captured) preparedCall
-          pure (either (const Nothing) Just
-            (authorizeProtectedValue (scopeActivation bodyScope) value))
+          pure (if valueAccessibleIn (scopeActivation bodyScope) value then Just value else Nothing)
   pure (either (const Nothing) id deferred)
 
 -- | A leading ordinal-indexed generic gives a function an ordinary lazy Atlas

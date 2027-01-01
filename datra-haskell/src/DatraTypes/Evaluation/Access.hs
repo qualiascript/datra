@@ -238,6 +238,10 @@ accessSingleValue mapValue insertionValue =
     ExactValue form -> case form of
       DependentSumForm dependent ->
         collectionAccess dependent insertionValue
+      CoalizationForm inner
+        | Just dependent <- collectionDependentSumView inner -> do
+            selected <- collectionAccess dependent insertionValue
+            pure (if valuesProveEqual selected inner then mapValue else selected)
       EitherForm alternatives ->
         let members =
               [ evaluatedEitherLeft alternatives

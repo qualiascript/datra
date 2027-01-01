@@ -352,14 +352,3 @@ accessStringValue text insertion
 -- | Controlled boundary projection for surface presentation only.
 stringToSourceLiteral :: NonEmptyDatraString -> Expression
 stringToSourceLiteral = nonEmptyStringExpression
-
--- | O(1)-lazy skeleton 'StringLang' for unevaluated template declaration heads:
--- literal chunks are exact while capture holes remain @Σ*@.
-declarationSkeletonLang :: [Either NonEmptyDatraString ()] -> StringLang
-declarationSkeletonLang pieces =
-  langConcat
-    [ case piece of
-        Left literal -> langLiteral literal
-        Right () -> langStr
-    | piece <- pieces
-    ]

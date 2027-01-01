@@ -485,6 +485,7 @@ library
         Evaluation.Presentation
         Evaluation.DatraType
         Evaluation.Range
+        Evaluation.Protection
         Evaluation.Specification
         Evaluation.Specification.ArgumentativeMap
         Evaluation.Specification.Composition
@@ -624,7 +625,6 @@ library datra-runtime
         Evaluation.Scope.Lookup
         Evaluation.Scope.OpenFrame
         Evaluation.Scope.Presentation
-        Evaluation.Scope.Protection
         Evaluation.Scope.Refinement
         LibraryFiles
         Parsing

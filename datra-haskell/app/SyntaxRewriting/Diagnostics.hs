@@ -1,14 +1,12 @@
-{-# LANGUAGE PatternSynonyms #-}
-
 module SyntaxRewriting.Diagnostics
-  ( candidateRejectionAt
+  ( FallbackRejectionPolicy (..)
+  , candidateRejectionAt
   , syntaxRejectionFailure
   , rejectQualifiedSource
   , filterFallbackRejectionsAndBlocked
   ) where
 
 import DatraLanguage.AST (Expression)
-import DatraLanguage.AST.Surface (pattern UnresolvedApplication)
 import DatraLanguage.Diagnostics
   ( DatraError (..)
   , SourceSpan
@@ -98,22 +96,31 @@ flattenCandidateRejections = concatMap flatten
     flatten rejection = rejection :
       flattenCandidateRejections (candidateRejectionChildren rejection)
 
+-- | Whether rejected syntax candidates fell back to an unresolved phrase/leaf
+-- or to a core AST operator/container whose children were rewritten directly.
+-- Core forms defer Stage-4 evaluation errors (e.g. 'RedundantConcatenation' or
+-- specification failures inside an operand of @<~@) to evaluation instead of
+-- attributing them to a greedy outer syntax candidate.
+data FallbackRejectionPolicy
+  = FallbackPhraseOrLeaf
+  | FallbackCoreForm
+  deriving (Eq, Show)
+
 filterFallbackRejectionsAndBlocked
-  :: Expression
+  :: FallbackRejectionPolicy
   -> SemanticObservation
   -> [CandidateRejection]
   -> ([CandidateRejection], [RewriteDeclarationEffect])
-filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections =
+filterFallbackRejectionsAndBlocked policy fallbackObs rejections =
   (filteredRejs, blocked)
   where
-    filteredRejs = case origExpr of
-      UnresolvedApplication (_ : _ : _) -> case fallbackObs of
-        SemanticPublicationBlocked missing ->
-          causedBy (missingDeclarationError missing) rejections
-        SemanticRefuted failure ->
-          causedBy failure rejections
-        _ -> []
-      _ -> rejections
+    filteredRejs = case fallbackObs of
+      SemanticPublicationBlocked missing ->
+        causedBy (missingDeclarationError missing) rejections
+      SemanticRefuted failure
+        | FallbackPhraseOrLeaf <- policy ->
+            causedBy failure rejections
+      _ -> []
     blocked =
       [ DeclarationPublicationBlocked pub
       | rejection <- filteredRejs

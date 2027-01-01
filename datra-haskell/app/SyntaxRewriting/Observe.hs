@@ -5,24 +5,27 @@ module SyntaxRewriting.Observe
   , selectCandidate
   , bindingsFromObservation
   , namedBindingsFor
+  , expressionMayProduceNamedBindings
+  , applicationArgumentBindings
   , expectedHole
   , decideCandidate
-  , settleHeldRejection
+  , HeldSettlement (..)
+  , settleHeldCandidate
   , observeSemantic
   , observeOutcome
+  , observeOutcomeWithBindings
+  , observeExpressionWithBindings
   , AccessReceiverDecision (..)
   , classifyAccessReceiver
   , accessReceiverAdvanced
   , tryOpenFinalizedIsolatedSource
   , classifyScopeOpenObservation
   , openFinalizedIsolatedSource
-  , finalizeOrdinary
-  , finalizeOrdinaryWith
   ) where
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST
   ( BranchCapture (BlockBranchCapture, ExpressionBranchCapture)
   , DeclarationBranchProvider (CallerProvider, EnclosingProvider)
@@ -30,27 +33,38 @@ import DatraLanguage.AST
   , Expression (..)
   , SimpleIdentifierString (..)
   )
-import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualThis))
+import DatraLanguage.DependentDeclaration
+  ( dependentDeclaration
+  , groupBranchCaptures
+  )
+import DatraLanguage.Scoping (genericBinders)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
-  , SyntaxRewriteFailure (AmbiguousBareSkipApplication, ScopedSourceOpenFailed)
+  , SyntaxRewriteFailure (ScopedSourceOpenFailed)
   )
 import DatraTypes
-  ( BinderName
-  , Decision (..)
+  ( Decision (..)
   , EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
   , EvaluationIdentity
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
-  , InterpretingError (FunctionEvaluationFailed, UnknownIdentifier)
+  , InterpretingError (FunctionEvaluationFailed, OverloadError, UnknownIdentifier)
   , PreparedDependentSlot
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideCaptureSlotSubfederation
+  , decisionRefuted
   , functionCodomain
+  , functionDomain
+  , functionSignatureAttach
   , interpretedFunction
+  , interpretedValueHasTotalMap
   , isBlockCaptureTarget
+  , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   , preparedDependentSlotExpectedType
+  , valueContainsOpenInhabitant
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation
@@ -58,11 +72,13 @@ import DatraTypes.Evaluation
   , SyntaxEvaluator
   , invokeSyntaxBranch
   , observeSyntaxExpression
-  , observeSyntaxTarget
+  , observeSyntaxExpressionWithBindings
+  , observeSyntaxSlotWith
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
-import Evaluation.Expression.Recursion (lazyRecursivePrefix)
+import Evaluation.Expression.Recursion (isFixedPointBranch, lazyRecursivePrefix)
+import Evaluation.Scope.OpenFrame (contextualOpenFrame, decideOpenFrameDependency)
 import Evaluation.Scope
   ( AccessReceiverView (..)
   , accessReceiverView
@@ -76,10 +92,11 @@ import Evaluation.Scope
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationImpl
   )
-import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
+import Evaluation.Scope.Lookup (scopeNearestExactDeclaration)
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
-  ( DeclarativeCapture (..)
+  ( CaptureSlot
+  , DeclarativeCapture (..)
   , declarationBranchApplication
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
@@ -99,8 +116,9 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , CompletedCaptureState (..)
   , MissingDeclaration (..)
-  , OutcomeDeclarations (NoDeclarations)
-  , OutcomeSelection (ExactSelection, NoSelection)
+  , ObservedCapture
+  , OutcomeSelection (ExactSelection)
+  , RewriteBinding
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation
@@ -111,12 +129,17 @@ import SyntaxRewriting.Types
   , candidateRejectionDetails
   , completedCaptureInputValues
   , completedCaptureExpected
+  , completedCaptureObserved
   , completedCaptureSlot
   , completedCaptureType
+  , concreteRewriteBinding
   , finalizeHeldRejectionDetails
   , isWholeCaptureCandidate
   , missingDeclarationError
-  , ordinaryOutcome
+  , observedCapture
+  , observedCaptureResult
+  , openInhabitantRewriteBinding
+  , pureObservedCapture
   , structuralCandidateContinuation
   , structuralCandidateSource
   )
@@ -131,13 +154,14 @@ candidateApplication
   -> StructuralCandidate
   -> [CompletedCandidateCapture]
   -> Expression
-candidateApplication purpose candidate =
-  apply (scopedDependentDeclarationBranchValue branch) . map captureArg
+candidateApplication purpose candidate completed =
+  apply branchValue (groupBranchCaptures branchValue (map captureArg completed))
   where
     branch = structuralCandidateDeclarationBranch candidate
-    captureArg completed =
-      let expr = outcomeExpression (completedCaptureOutcome completed)
-      in case completedCaptureExpected completed of
+    branchValue = scopedDependentDeclarationBranchValue branch
+    captureArg completedCapture =
+      let expr = outcomeExpression (completedCaptureOutcome completedCapture)
+      in case completedCaptureExpected completedCapture of
           Just expected | isBlockCaptureTarget expected -> BlockBranchCapture expr
           _ -> ExpressionBranchCapture expr
     apply = case purpose of
@@ -154,9 +178,17 @@ classifyInterpretingError failure@(UnknownIdentifier name) =
     Nothing -> SemanticRefuted failure
 classifyInterpretingError failure = SemanticRefuted failure
 
-bindingsFromObservation :: SemanticObservation -> [(BinderName, InterpretedValue)]
+rewriteBindingsFromValue :: InterpretedValue -> [RewriteBinding]
+rewriteBindingsFromValue observed =
+  [ if interpretedValueHasTotalMap annotation
+      then concreteRewriteBinding name annotation
+      else openInhabitantRewriteBinding name annotation
+  | (name, annotation) <- argumentSchemaBindings (argumentSchemaFromValue observed)
+  ]
+
+bindingsFromObservation :: SemanticObservation -> [RewriteBinding]
 bindingsFromObservation observation = case observation of
-  SemanticProved observed -> argumentSchemaBindings (argumentSchemaFromValue observed)
+  SemanticProved observed -> rewriteBindingsFromValue observed
   _ -> []
 
 expectedHole
@@ -170,11 +202,8 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
     let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
           (structuralCandidateDeclarationBranch candidate)
         outcome = do
-          prepared <- prepareDependentSlotWith
-            (observeSyntaxTarget evaluate
-              (scopedDependentDeclarationBranchDeclaration liveBranch)
-              slot)
-            dependentSlot
+          prepared <- observeSyntaxSlotWith evaluate liveBranch slot
+            (\evalTarget -> prepareDependentSlotWith evalTarget dependentSlot)
           expectedType <- preparedDependentSlotExpectedType prepared
           pure (prepared, expectedType)
     in either classifyInterpretingError SemanticProved outcome
@@ -193,35 +222,133 @@ blockedPublicationFor selected
         (missingDeclarationError missing))
   | otherwise = Nothing
 
--- | Settle a held candidate that never became unblocked. Whole-capture
--- candidates whose capture never proved are treated as non-applicable (no
--- rejection); structured candidates and whole-capture body failures produce
--- finalized rejection details with causes and blocked-publication attribution.
-settleHeldRejection
+-- | Outcome of settling a held candidate when no further block publication can
+-- unblock it.
+data HeldSettlement
+  = HeldSettleAccept !SelectedCandidate
+  | HeldSettleNotApplicable
+  | HeldSettleReject !CandidateRejectionDetails
+
+hasLazySyntaxCapture :: [CompletedCandidateCapture] -> Bool
+hasLazySyntaxCapture = any (maybe False isLazySyntaxCaptureTarget . completedCaptureExpected)
+
+hasBlockCapture :: [CompletedCandidateCapture] -> Bool
+hasBlockCapture = any (maybe False isBlockCaptureTarget . completedCaptureExpected)
+
+branchDeclaredCodomain :: Scope -> StructuralCandidate -> Maybe InterpretedValue
+branchDeclaredCodomain selectedEnvironment candidate =
+  let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
+        (structuralCandidateDeclarationBranch candidate)
+  in case scopedDependentDeclarationEvaluatedImplementation
+      (scopedDependentDeclarationBranchDeclaration liveBranch) of
+    Just (InterpretedDependentDeclarationValue val) ->
+      functionCodomain <$> interpretedFunction val
+    _ -> Nothing
+
+isDispatchRejectionError :: InterpretingError -> Bool
+isDispatchRejectionError (FunctionEvaluationFailed NoApplicableFunctionAlternative) = True
+isDispatchRejectionError (OverloadError _) = True
+isDispatchRejectionError _ = False
+
+-- | Single capture-validation authority shared by 'decideCandidate' and
+-- 'settleHeldCandidate'.
+checkCandidateCapture
   :: StructuralCandidate
+  -> [(CaptureSlot, InterpretedValue)]
+  -> Maybe BlockedDeclarationPublication
+  -> CompletedCandidateCapture
+  -> Either (Maybe CandidateRejectionDetails) CaptureCheck
+checkCandidateCapture candidate inputs blocked capture =
+  case completedCaptureState capture of
+    CaptureStructural _ -> Right CaptureProved
+    CaptureDeferredTarget _ obs -> checkSemantic Nothing (observedCaptureResult obs)
+    CaptureSemantic _ obs -> checkSemantic (completedCaptureType capture) (observedCaptureResult obs)
+  where
+    checkSemantic expectedType actual = case (actual, expectedType) of
+      (SemanticProved actualValue, Just expected) ->
+        checkSubfederation actualValue expected
+      (SemanticRequiresInvocation (Just codomain), Just expected) ->
+        checkSubfederation codomain expected
+      (SemanticRefuted failure, _) -> refuteCapture
+        (rejectionDetails expectedType Nothing [failure])
+      _ -> Right CapturePending
+    checkSubfederation actualValue expected =
+      case decideCaptureSlotSubfederation actualValue expected of
+        DecisionProved () -> Right CaptureProved
+        DecisionRefuted -> refuteCapture
+          (rejectionDetails (Just expected) (Just actualValue) [])
+        DecisionUndecidable -> Right CapturePending
+    matched = completedCaptureDescriptor capture
+    slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
+    captureSource = matchedCaptureExpression matched
+    refuteCapture details = case matchedCaptureExtent matched of
+      WholeCaptureExtent -> Left Nothing
+      _ -> Left (Just details)
+    rejectionDetails expected actual causes =
+      candidateRejectionDetails
+        (structuralCandidateDeclarationBranch candidate)
+        slot captureSource expected actual inputs TypedHoleMismatch causes blocked
+
+-- | Settle a held candidate that never became unblocked.
+--
+-- * A candidate with a lazy syntax capture (@Datra.Expr@ / @Datra.Block@)
+--   whose captures are all already proved and whose only remaining blocker is
+--   a body-evaluation @UnknownIdentifier@ (e.g. a recursive self-reference
+--   @factorial@ or @fun@'s @this@) settles cleanly to 'HeldSettleAccept' with
+--   'SemanticRequiresInvocation'.
+-- * Whole-capture candidates whose capture never proved are non-applicable.
+-- * All other held candidates produce finalized rejection details.
+settleHeldCandidate
+  :: Scope
+  -> StructuralCandidate
   -> Maybe SelectedCandidate
   -> NonEmpty MissingDeclaration
   -> CandidateRejectionDetails
-  -> Maybe CandidateRejectionDetails
-settleHeldRejection candidate maybeSelected blockers fallback
+  -> HeldSettlement
+settleHeldCandidate env candidate maybeSelected blockers fallback
+  | Just selected <- maybeSelected
+  , hasLazySyntaxCapture (selectedCaptures selected)
+  , not (hasBlockCapture (selectedCaptures selected))
+  , isNothing (blockedPublicationFor selected)
+  , selectedHasOnlyReturnBlocker selected =
+      HeldSettleAccept selected
+        { selectedReturnObservation =
+            SemanticRequiresInvocation (branchDeclaredCodomain env candidate)
+        }
   | isWholeCaptureCandidate candidate
-  , not bodyFailed = Nothing
+  , not bodyFailed = HeldSettleNotApplicable
   | otherwise =
-      Just (finalizeHeldRejectionDetails blockers (maybeSelected >>= blockedPublicationFor) fallback)
+      HeldSettleReject
+        (finalizeHeldRejectionDetails blockers (maybeSelected >>= blockedPublicationFor) fallback)
   where
     bodyFailed = case selectedReturnObservation <$> maybeSelected of
       Just SemanticPublicationBlocked {} -> True
       Just SemanticRefuted {} -> True
       _ -> False
 
+selectedHasOnlyReturnBlocker :: SelectedCandidate -> Bool
+selectedHasOnlyReturnBlocker selected =
+  case selectedReturnObservation selected of
+    SemanticPublicationBlocked _ ->
+      case traverse (checkCandidateCapture candidate inputs blocked) captures of
+        Right checks -> all (== CaptureProved) checks
+        Left _ -> False
+    _ -> False
+  where
+    candidate = selectedStructuralCandidate selected
+    captures = selectedCaptures selected
+    inputs = completedCaptureInputValues captures
+    blocked = blockedPublicationFor selected
+
 decideCandidate :: SelectedCandidate -> CandidateDecision
 decideCandidate selected =
-  case traverse checkCapture captures of
+  case traverse (checkCandidateCapture candidate inputs blocked) captures of
     Left Nothing -> CandidateNotApplicable
     Left (Just rejectedDetails) -> CandidateRefuted rejectedDetails
     Right checks -> case returnObservation of
-      SemanticRefuted failure ->
-        CandidateRefuted (fallback [failure] blocked)
+      SemanticRefuted failure
+        | isIdentifierApplication -> CandidateNotApplicable
+        | otherwise -> CandidateRefuted (fallback [failure] blocked)
       _ -> case NonEmpty.nonEmpty blockers of
         Just missing -> CandidateHeld missing (fallback [] Nothing)
         Nothing -> case returnObservation of
@@ -231,47 +358,23 @@ decideCandidate selected =
   where
     candidate = selectedStructuralCandidate selected
     captures = selectedCaptures selected
+    isIdentifierApplication = case captures of
+      [capture]
+        | AnyExpressionCapture <- matchedCaptureDescriptor (completedCaptureDescriptor capture) ->
+            True
+      _ -> False
     inputs = completedCaptureInputValues captures
     blocked = blockedPublicationFor selected
-
-    checkCapture capture = case completedCaptureState capture of
-      CaptureStructural _ -> Right CaptureProved
-      CaptureDeferredTarget _ actual -> checkSemantic Nothing actual
-      CaptureSemantic _ actual -> checkSemantic (completedCaptureType capture) actual
-      where
-        checkSemantic expectedType actual = case (actual, expectedType) of
-          (SemanticProved actualValue, Just expected) ->
-            checkSubfederation actualValue expected
-          (SemanticRequiresInvocation (Just codomain), Just expected) ->
-            checkSubfederation codomain expected
-          (SemanticRefuted failure, _) -> refuteCapture
-            (rejectionDetails slot captureSource
-              expectedType Nothing TypedHoleMismatch [failure] blocked)
-          _ -> Right CapturePending
-        checkSubfederation actualValue expected =
-          case decideCaptureSlotSubfederation actualValue expected of
-            DecisionProved () -> Right CaptureProved
-            DecisionRefuted -> refuteCapture
-              (rejectionDetails slot captureSource
-                (Just expected) (Just actualValue) TypedHoleMismatch [] blocked)
-            DecisionUndecidable -> Right CapturePending
-        matched = completedCaptureDescriptor capture
-        slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
-        captureSource = matchedCaptureExpression matched
-        refuteCapture details = case matchedCaptureExtent matched of
-          WholeCaptureExtent -> Left Nothing
-          _ -> Left (Just details)
 
     captureBlockers =
       [ missing
       | capture <- captures
       , missing <- case completedCaptureState capture of
           CaptureStructural _ -> []
-          CaptureSemantic _ (SemanticPublicationBlocked m) -> [m]
-          CaptureSemantic _ _ -> []
-          CaptureDeferredTarget targetMissing (SemanticPublicationBlocked actualMissing) ->
-            [targetMissing, actualMissing]
-          CaptureDeferredTarget targetMissing _ -> [targetMissing]
+          CaptureSemantic _ obs ->
+            [m | SemanticPublicationBlocked m <- [observedCaptureResult obs]]
+          CaptureDeferredTarget targetMissing obs ->
+            targetMissing : [actualMissing | SemanticPublicationBlocked actualMissing <- [observedCaptureResult obs]]
       ]
     returnObservation = selectedReturnObservation selected
     returnBlockers = case returnObservation of
@@ -279,13 +382,10 @@ decideCandidate selected =
       _ -> []
     blockers = captureBlockers <> returnBlockers
 
-    fallback causes blockedPub = rejectionDetails zeroSlot
-      (structuralCandidateSource candidate)
-      Nothing Nothing TypedHoleMismatch causes blockedPub
-    rejectionDetails slot captureSource expected actual reason causes blockedPub =
-      candidateRejectionDetails
-        (structuralCandidateDeclarationBranch candidate)
-        slot captureSource expected actual inputs reason causes blockedPub
+    fallback causes blockedPub = candidateRejectionDetails
+      (structuralCandidateDeclarationBranch candidate)
+      zeroSlot (structuralCandidateSource candidate)
+      Nothing Nothing inputs TypedHoleMismatch causes blockedPub
 
 observeSelectedBranch
   :: SyntaxEvaluator
@@ -295,23 +395,32 @@ observeSelectedBranch
   -> Expression
   -> [CompletedCandidateCapture]
   -> SemanticObservation
-observeSelectedBranch _ selectedEnvironment _ candidate _ captures
+observeSelectedBranch _ selectedEnvironment _ candidate selectedExpr captures
   | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
       captures =
-      let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
-            (structuralCandidateDeclarationBranch candidate)
-          maybeCodomain = case scopedDependentDeclarationEvaluatedImplementation
-              (scopedDependentDeclarationBranchDeclaration liveBranch) of
-            Just (InterpretedDependentDeclarationValue val) ->
-              functionCodomain <$> interpretedFunction val
-            _ -> Nothing
-      in SemanticRequiresInvocation maybeCodomain
+      SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
+  | DeclarationBranchApplication reference [ExpressionBranchCapture operand] <- selectedExpr
+  , isFixedPointBranch reference selectedEnvironment
+  , not (decisionRefuted (decideOpenFrameDependency (contextualOpenFrame ContextualThis) operand)) =
+      SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
 observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate selectedExpr captures =
   let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
         (structuralCandidateDeclarationBranch candidate)
-  in either classifyInterpretingError SemanticProved
-      (invokeSyntaxBranch evaluate invocationIdentity selectedEnvironment liveBranch
-        selectedExpr (map branchCapture captures))
+  in case invokeSyntaxBranch evaluate invocationIdentity selectedEnvironment liveBranch
+      selectedExpr (map branchCapture captures) of
+    Right value -> SemanticProved value
+    Left failure@(UnknownIdentifier _) -> classifyInterpretingError failure
+    Left failure
+      | hasLazySyntaxCapture captures
+      , not (hasBlockCapture captures)
+      , not (isDispatchRejectionError failure) || any captureHasOpenInhabitant captures ->
+          SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
+      | otherwise -> classifyInterpretingError failure
+  where
+    captureHasOpenInhabitant capture =
+      case observedCaptureResult <$> completedCaptureObserved (completedCaptureState capture) of
+        Just (SemanticProved value) -> valueContainsOpenInhabitant value
+        _ -> False
 
 -- | Atomically construct a 'SelectedCandidate' together with its return
 -- observation so no uninitialized placeholder observation ever exists.
@@ -358,9 +467,8 @@ branchCapture completed =
   (completedCaptureSlot completed, capture)
   where
     captureExpression = outcomeExpression (completedCaptureOutcome completed)
-    capture = case completedCaptureState completed of
-      CaptureSemantic _ (SemanticProved value) -> ValueCapture captureExpression value
-      CaptureDeferredTarget _ (SemanticProved value) -> ValueCapture captureExpression value
+    capture = case observedCaptureResult <$> completedCaptureObserved (completedCaptureState completed) of
+      Just (SemanticProved value) -> ValueCapture captureExpression value
       _ -> SourceCapture captureExpression
 
 observeOutcome
@@ -372,9 +480,53 @@ observeOutcome evaluate environment outcome = case outcomeSelection outcome of
   ExactSelection selected -> selectedReturnObservation selected
   _ -> observeSemantic evaluate environment (ObserveExpression (outcomeExpression outcome))
 
-namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)]
-namedBindingsFor evaluate environment outcome =
-  bindingsFromObservation (observeOutcome evaluate environment outcome)
+observeExpressionWithBindings
+  :: SyntaxEvaluator
+  -> Scope
+  -> Expression
+  -> ObservedCapture
+observeExpressionWithBindings evaluate environment expressionValue =
+  case observeSyntaxExpressionWithBindings evaluate environment expressionValue of
+    Left failure -> pureObservedCapture (classifyInterpretingError failure)
+    Right (value, bindings) ->
+      observedCapture (SemanticProved value) (map (uncurry concreteRewriteBinding) bindings)
+
+observeOutcomeWithBindings
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> ObservedCapture
+observeOutcomeWithBindings evaluate environment outcome = case outcomeSelection outcome of
+  ExactSelection selected -> pureObservedCapture (selectedReturnObservation selected)
+  _ -> observeExpressionWithBindings evaluate environment (outcomeExpression outcome)
+
+signatureDomainBindings :: SemanticObservation -> [RewriteBinding]
+signatureDomainBindings (SemanticProved observed)
+  | Just fn <- interpretedFunction observed
+  , isJust (functionSignatureAttach fn) =
+      rewriteBindingsFromValue (functionDomain fn)
+signatureDomainBindings _ = []
+
+namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
+namedBindingsFor evaluate environment outcome
+  | let expr = outcomeExpression outcome
+  , not (null (genericBinders expr)) =
+      signatureDomainBindings
+        (observeSemantic evaluate environment
+          (ObserveExpression (FunctionTypeExpression expr (AtlasMap []))))
+  | otherwise =
+      bindingsFromObservation (observeOutcome evaluate environment outcome)
+
+-- | Extract bindings visible to the argument/body of a function application:
+-- when the head is a function signature @(x : Nat -> Any)@, bind its domain
+-- parameters (as open inhabitants for non-singleton types); otherwise fall
+-- back to any bindings on the head value itself.
+applicationArgumentBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
+applicationArgumentBindings evaluate environment fnOutcome =
+  let observation = observeOutcome evaluate environment fnOutcome
+  in case signatureDomainBindings observation of
+       [] -> bindingsFromObservation observation
+       bindings -> bindings
 
 tryObserveFinalizedSource
   :: SyntaxEvaluator
@@ -455,7 +607,7 @@ classifyAccessReceiver evaluate environment outcome =
       | otherwise = Nothing
 
     findVisibleDecl env (SimpleIdentifierString name) =
-      scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) env
+      scopeNearestExactDeclaration name env
 
 -- | Positive whitelist of core expression forms that can produce or preserve a
 -- lexical provider 'DeclarationGroup'. Every other core form (literals, maps,
@@ -471,6 +623,26 @@ expressionMayProduceProvider expr = case expr of
   DeclarationBranchApplication {} -> True
   MapSpecification {} -> True
   _ -> False
+
+-- | Positive whitelist of core expression forms that can evaluate to a value
+-- carrying named argument-schema bindings (reusing 'expressionMayProduceProvider'
+-- for dynamic/reference forms plus map, declaration, union, and overload forms).
+expressionMayProduceNamedBindings :: Expression -> Bool
+expressionMayProduceNamedBindings expr
+  | expressionMayProduceProvider expr = True
+  | otherwise = case expr of
+      DeclarationExpression {} -> True
+      GenericIntroductionExpression {} -> True
+      AtlasMap {} -> True
+      ArgumentativeMap {} -> True
+      CoalizedMap {} -> True
+      MapConcatenation {} -> True
+      Overload {} -> True
+      SafeOverload {} -> True
+      MaybeThen {} -> True
+      EitherType {} -> True
+      OptionalType {} -> True
+      _ -> False
 
 -- | Classify a 'SemanticObservationOf Scope' into either a hard
 -- 'SyntaxRewriteFailure', a suspendable 'MissingDeclaration', or the opened
@@ -501,15 +673,3 @@ openFinalizedIsolatedSource evaluate environment outcome =
     Left (Right failure) -> Left failure
     Left (Left missing) ->
       Left (ScopedSourceOpenFailed (outcomeExpression outcome) (missingDeclarationError missing))
-
-finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
-finalizeOrdinary = finalizeOrdinaryWith NoDeclarations NoSelection
-
-finalizeOrdinaryWith
-  :: OutcomeDeclarations
-  -> OutcomeSelection
-  -> Expression
-  -> Either SyntaxRewriteFailure RewriteOutcome
-finalizeOrdinaryWith declarations selection expressionValue = case expressionValue of
-  FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
-  _ -> Right (ordinaryOutcome declarations selection expressionValue)

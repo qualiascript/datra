@@ -109,19 +109,23 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
     valueMap = InterpretedMap pageCount finalValues
       (Right . ordinalSequenceValueAt finalValues)
       components
+    allConcrete = all hasConcreteSource values
     memberFederations = map interpretedAtlasMapFederation values
     federation
       | preserveSingleton
-      , [_] <- memberFederations = SingletonAtlasMapFederation valueMap
-      | [memberFederation] <- memberFederations = memberFederation
-      | all atlasMapFederationExpressionIsSingleton memberFederations =
+      , [_] <- memberFederations
+      , allConcrete = SingletonAtlasMapFederation valueMap
+      | [memberFederation] <- memberFederations
+      , not preserveSingleton = memberFederation
+      | allConcrete
+      , all atlasMapFederationExpressionIsSingleton memberFederations =
           SingletonAtlasMapFederation valueMap
       | otherwise = productFederation memberFederations
     family
       | null values = Just emptyDependentDeclarationFamily
       | otherwise = appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily values)
     isTotal =
-      all hasConcreteSource values
+      allConcrete
         && atlasMapFederationExpressionIsSingleton federation
     assembleMember =
       if preserveSingleton
@@ -363,6 +367,7 @@ canFlattenConcatenationOperand value = case valueView value of
     NeverForm -> False
     ExpressionBlockForm _ -> False
     DeclarationExpressionForm _ -> False
+    SyntaxExpressionForm _ -> False
     FunctionForm _ -> False
     SkipForm _ -> False
     _ -> interpretedValueHasTotalMap value

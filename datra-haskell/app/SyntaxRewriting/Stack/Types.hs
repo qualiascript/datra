@@ -27,6 +27,7 @@ module SyntaxRewriting.Stack.Types
   , HeldCandidateStage (..)
   , HeldCandidate (..)
   , heldCandidateChildRejections
+  , heldCandidateTopLevelOutcomes
   , HeldPhrase (..)
   , HeldScopeOpenMode (..)
   , HeldScopeOpen (..)
@@ -38,6 +39,7 @@ module SyntaxRewriting.Stack.Types
   , HoldPhrasePolicy (..)
   , ApplyArgMode (..)
   , SingleChildFrame (..)
+  , ContainerAnalysis (..)
   , ContainerFrame (..)
   , SomeContainerFrame (..)
   , ParentFrame (..)
@@ -60,17 +62,21 @@ module SyntaxRewriting.Stack.Types
 import Data.List.NonEmpty (NonEmpty)
 import Data.Sequence (Seq, (|>))
 import DatraLanguage.AST (Expression, traverseRewriteChildren)
+import DatraLanguage.DependentDeclaration (topLevelBranchCaptures)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure)
 import DatraLanguage.SlotIndex (SlotIndex)
-import DatraTypes (BinderName, EvaluationIdentity, InterpretedValue)
+import DatraTypes (EvaluationIdentity)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
+import Evaluation.Scope (scopedDependentDeclarationBranchValue)
 import StringInterpolation (DeclarativeCapture)
 import SyntaxRewriting.Candidates
   ( CandidateM
-  , CandidateState (..)
+  , CandidateState
   , CandidateStep
   , TargetResolution
+  , candidateStateAtTopLevel
+  , candidateStateCompleted
   , candidateStateRejections
   )
 import SyntaxRewriting.Stack.Monad (StackM)
@@ -79,12 +85,13 @@ import SyntaxRewriting.Types
   , CandidateRejection
   , CandidateRejectionDetails
   , CandidateSearch
-  , CompletedCandidateCapture
+  , CompletedCandidateCapture (completedCaptureOutcome)
   , MissingDeclaration
+  , RewriteBinding
   , RewriteDeclarationEffect
   , RewriteOutcome
-  , SelectedCandidate
-  , StructuralCandidate
+  , SelectedCandidate (selectedCaptures)
+  , StructuralCandidate (structuralCandidateDeclarationBranch)
   )
 
 data ContainerSlotTag
@@ -184,7 +191,7 @@ data ContainerSpeculation f where
 data ContainerSpec f = ContainerSpec
   { containerAnalyzeSlots :: Scope -> f SlotCell -> (f Scope, [(ContainerSlotIndex, SlotPublication)])
   , containerSlotCanPublish :: ContainerSlotIndex -> Bool
-  , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)]
+  , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
   , containerProvisionalPublications :: DeclarationOccurrence -> [SlotPublication]
   , containerFinalize
       :: FinalizeMode
@@ -230,6 +237,22 @@ heldCandidateChildRejections held = case heldCandidateStage held of
   HoldingCaptureTarget blocked -> candidateStateRejections (bctState blocked) <> bctRejections blocked
   HoldingPreparedCandidate _ rejections -> rejections
 
+-- | Top-level (ungrouped) capture outcomes observed so far for a held
+-- candidate, excluding captures isolated inside coalized capture groups.
+heldCandidateTopLevelOutcomes :: HeldCandidate -> [RewriteOutcome]
+heldCandidateTopLevelOutcomes held =
+  let branch = scopedDependentDeclarationBranchValue
+        (structuralCandidateDeclarationBranch (heldCandidate held))
+  in case heldCandidateStage held of
+      HoldingCaptureTarget blocked ->
+        let state = bctState blocked
+            completed = map completedCaptureOutcome
+              (topLevelBranchCaptures branch (candidateStateCompleted state))
+        in [bctOutcome blocked | candidateStateAtTopLevel state] <> completed
+      HoldingPreparedCandidate selected _ ->
+        map completedCaptureOutcome
+          (topLevelBranchCaptures branch (selectedCaptures selected))
+
 -- | An unresolved application phrase suspended while an enclosing publishing
 -- container still has unvisited or pending slots that may publish a matching
 -- syntax declaration.
@@ -273,7 +296,7 @@ data SlotDeferredWork
 data ContainerSlot = ContainerSlot
   { slotSpliceability :: !SlotSpliceability
   , slotTree :: !RewriteTree
-  , slotBindings :: [(BinderName, InterpretedValue)]
+  , slotBindings :: [RewriteBinding]
   , slotDeferred :: Seq SlotDeferredWork
   }
 
@@ -313,7 +336,16 @@ data SingleChildFrame
   | ApplyHeadFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [Expression]
   | ApplyArgFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] RewriteOutcome ApplyArgMode [Expression]
 
--- | Shape-preserving frame for an in-progress container of shape @f@.
+-- | Analyzed per-slot scopes and publications cached on 'ContainerFrame'.
+data ContainerAnalysis f = ContainerAnalysis
+  { analysisScopes :: f Scope
+  , analysisPublications :: [(ContainerSlotIndex, SlotPublication)]
+  }
+
+-- | Shape-preserving frame for an in-progress container of shape @f@, caching
+-- its analyzed per-slot scopes and publications so sibling steps reuse tied
+-- declarations and their lazy evidence thunks without recomputing on every
+-- return/wake/advance transition.
 data ContainerFrame f = ContainerFrame
   { cfSpec :: ContainerSpec f
   , cfScope :: Scope
@@ -324,6 +356,7 @@ data ContainerFrame f = ContainerFrame
   , cfCurrentDeferred :: Seq SlotDeferredWork
   , cfCells :: f SlotCell
   , cfPendingWakes :: [FrameWake]
+  , cfAnalysis :: ContainerAnalysis f
   }
 
 data SomeContainerFrame where

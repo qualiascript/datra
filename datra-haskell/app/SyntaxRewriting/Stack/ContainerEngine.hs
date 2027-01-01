@@ -23,12 +23,14 @@ import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import SyntaxRewriting.Stack.Container
   ( allReadySlots
   , allVisitedSlots
-  , containerSlotCursorsSplit
   , firstPendingCell
+  , focusContainerSlot
+  , frameFocusScope
+  , frameSlotCursorsSplit
+  , makeContainerFrame
   , resumeContainerFrame
   , singleDeclarationScope
-  , slotScopeAt
-  , slotScopeForFocus
+  , updateContainerFrameCells
   )
 import SyntaxRewriting.Stack.Monad
   ( StackM
@@ -86,19 +88,9 @@ enterContainer spec outerEnv maybeOcc rejections entries frames = do
     Just (firstIdx, firstSplice, firstExpr) -> do
       slotOcc <- if containerSlotCanPublish spec firstIdx then Just <$> freshOccurrence else pure Nothing
       let activeCells = replaceTraversableAt firstIdx (CellActive firstSplice) pendingCells
-          (scopes, _) = containerAnalyzeSlots spec outerEnv activeCells
-          firstScope = slotScopeAt outerEnv firstIdx scopes
-          cf = ContainerFrame
-            { cfSpec = spec
-            , cfScope = outerEnv
-            , cfOccurrence = maybeOcc
-            , cfRejections = rejections
-            , cfFocus = firstIdx
-            , cfCurrentSplice = firstSplice
-            , cfCurrentDeferred = Seq.empty
-            , cfCells = activeCells
-            , cfPendingWakes = []
-            }
+          cf = makeContainerFrame spec outerEnv maybeOcc rejections
+            firstIdx firstSplice Seq.empty activeCells []
+          firstScope = frameFocusScope cf
       pure (ContainerContinue (ResumeEval firstScope firstExpr slotOcc)
         (pushFrame (FrameContainer (SomeContainerFrame cf)) frames))
 
@@ -120,10 +112,9 @@ trySpliceIntoContainer rejections maybeFirstExpr extraTodo frames = case sfFrame
               Just _ -> before <> (CellActive nextSplice : pendingExtra) <> afterFocus
               Nothing -> before <> pendingExtra <> afterFocus
         in Just
-             ( SomeContainerFrame cf
+             ( SomeContainerFrame $ updateContainerFrameCells nextCells cf
                  { cfRejections = cfRejections cf <> rejections
                  , cfCurrentSplice = nextSplice
-                 , cfCells = nextCells
                  }
              , frames { sfFrames = outerFrames }
              )
@@ -155,14 +146,14 @@ returnToTarget cf tree target = do
   eval <- askEvaluator
   let spec = cfSpec cf
       focusIdx = cfFocus cf
-      focusScope = slotScopeForFocus spec (cfScope cf) focusIdx (cfCells cf)
+      focusScope = frameFocusScope cf
       bindings = case tree of
         ReadyTree outcome _ -> containerSlotBindings spec eval focusScope outcome
         SuspendedTree _ -> []
       slot = ContainerSlot (cfCurrentSplice cf) tree bindings (cfCurrentDeferred cf)
-      updated = cf
-        { cfCells = replaceTraversableAt focusIdx (CellVisited slot) (cfCells cf)
-        }
+      updated = updateContainerFrameCells
+        (replaceTraversableAt focusIdx (CellVisited slot) (cfCells cf))
+        cf
       publishedFocus = case tree of
         ReadyTree {} | containerSlotCanPublish spec focusIdx -> Just focusIdx
         _ -> Nothing
@@ -183,7 +174,7 @@ processContainerWakesWith
   -> StackM ContainerStep
 processContainerWakesWith maybePublishedFocus cf target =
   let spec = cfSpec cf
-      (publications, allCursors) = containerSlotCursorsSplit spec (cfScope cf) (cfCells cf)
+      (publications, allCursors) = frameSlotCursorsSplit cf
       localPubMap = Map.fromList
         [(slotPublicationId pub, pub) | (_, pub) <- publications]
       newWakes = case maybePublishedFocus of
@@ -249,14 +240,7 @@ advanceContainer cf target = case firstPendingCell (cfCells cf) of
   Just (nextIdx, nextSplice, nextExpr) -> do
     let spec = cfSpec cf
     slotOcc <- if containerSlotCanPublish spec nextIdx then Just <$> freshOccurrence else pure Nothing
-    let activeCells = replaceTraversableAt nextIdx (CellActive nextSplice) (cfCells cf)
-        nextScope = slotScopeForFocus spec (cfScope cf) nextIdx activeCells
-        nextCF = cf
-          { cfFocus = nextIdx
-          , cfCurrentSplice = nextSplice
-          , cfCurrentDeferred = Seq.empty
-          , cfCells = activeCells
-          }
+    let (nextCF, nextScope) = focusContainerSlot nextIdx nextSplice cf
     pure (ContainerContinue (ResumeEval nextScope nextExpr slotOcc) (resumeTarget target [] nextCF))
   Nothing -> case allVisitedSlots (cfCells cf) of
     Nothing -> throwExhausted

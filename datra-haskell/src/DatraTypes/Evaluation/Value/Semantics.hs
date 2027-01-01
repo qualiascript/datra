@@ -32,6 +32,7 @@ module Evaluation.Value.Semantics
   , makePrimitiveFunctionBodyIdentity
   , opaqueFunctionBodyIdentity
   , functionBodyClosedBlock
+  , functionBodyPrimitiveKind
   , functionBodyHasEqualityEvidence
   , DynamicScopeLabel (..)
   , DeclarationOccurrenceTag
@@ -157,6 +158,16 @@ data PrimitiveFunctionBodyKind
   = DeclarationModifierBody DeclarationModifier
   | ParseNaturalBody
   | IntegerRangeBody IntegerRangeKind
+  | ConditionalBody
+  | FixedPointBody
+  | FixedPointTypeBody
+  | JustBody
+  | WithBody
+  | LengthBody
+  | SubfederationBody
+  | LogicalNotBody
+  | ShortCircuitAndBody
+  | ShortCircuitOrBody
   deriving (Eq, Ord, Show)
 
 -- | Opaque structural equality identity for concrete function values.
@@ -180,6 +191,10 @@ functionBodyClosedBlock :: FunctionBodyIdentity -> Maybe (Expression, Expression
 functionBodyClosedBlock body = case body of
   ClosedBlockBody signature block -> Just (signature, block)
   _ -> Nothing
+
+functionBodyPrimitiveKind :: FunctionBodyIdentity -> Maybe PrimitiveFunctionBodyKind
+functionBodyPrimitiveKind (PrimitiveBody kind) = Just kind
+functionBodyPrimitiveKind _ = Nothing
 
 functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
 functionBodyHasEqualityEvidence = (/= OpaqueBody)
@@ -220,6 +235,7 @@ data SymbolicTermF val
   | SymbolicAnd !(SymbolicTermF val) !(SymbolicTermF val)
   | SymbolicOr !(SymbolicTermF val) !(SymbolicTermF val)
   | SymbolicIf !(SymbolicTermF val) !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicApplication !(SymbolicTermF val) !(SymbolicTermF val)
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
 canonicalLessThanTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
@@ -237,6 +253,7 @@ negateSymbolicTerm term = case term of
   SymbolicLessOrEqual a b -> SymbolicLessThan b a
   SymbolicAnd a b -> SymbolicOr (negateSymbolicTerm a) (negateSymbolicTerm b)
   SymbolicOr a b -> SymbolicAnd (negateSymbolicTerm a) (negateSymbolicTerm b)
+  SymbolicIf c t e -> SymbolicIf c (negateSymbolicTerm t) (negateSymbolicTerm e)
   other -> SymbolicNot other
 
 -- | Source-independent semantic identity retained after existential Atlas
@@ -262,6 +279,7 @@ data ValueSemantics
   | ExpressionBlockTypeSemantics
   | DeclarationExpressionSemantics (DependentDeclaration Expression)
   | DeclarationExpressionTypeSemantics
+  | SyntaxExpressionSemantics Expression
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]

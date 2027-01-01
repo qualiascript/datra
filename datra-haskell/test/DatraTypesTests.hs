@@ -497,8 +497,8 @@ testSchemaDrivenSyntaxCapture = do
       captured = reference "captured"
       expressionType = Types.syntaxCategoryTypeValue Types.ExpressionAST
       blockType = Types.syntaxCategoryTypeValue Types.BlockAST
-      dependentArgType =
-        Types.syntaxCategoryTypeValue Types.DependentArgumentAST
+      identifierExprType =
+        Types.syntaxCategoryTypeValue Types.IdentifierExpressionAST
   assertEqual "expression syntax accepts an AST without evaluating it"
     (Types.SyntaxCaptureAccepted captured)
     (Types.prepareSyntaxCapture expressionType captured)
@@ -514,9 +514,9 @@ testSchemaDrivenSyntaxCapture = do
   assertEqual "non-Block syntax categories mark TerminatedSequence not applicable"
     Types.SyntaxCaptureNotApplicable
     (Types.prepareSyntaxCapture expressionType (Surface.terminatedSequence (captured :| [])))
-  assertEqual "DependentArgumentAST marks TerminatedSequence not applicable"
+  assertEqual "IdentifierExpressionAST marks TerminatedSequence not applicable"
     Types.SyntaxCaptureNotApplicable
-    (Types.prepareSyntaxCapture dependentArgType (Surface.terminatedSequence (captured :| [])))
+    (Types.prepareSyntaxCapture identifierExprType (Surface.terminatedSequence (captured :| [])))
   assertEqual "ordinary semantic targets mark TerminatedSequence not applicable"
     Types.SyntaxCaptureNotApplicable
     (Types.prepareSyntaxCapture Types.anyTypeValue (Surface.terminatedSequence (captured :| [])))
@@ -524,12 +524,12 @@ testSchemaDrivenSyntaxCapture = do
   assertEqual "BlockAST preserves a FunctionApplication as one block item"
     (Types.SyntaxCaptureAccepted (AST.AtlasMap [app]))
     (Types.prepareSyntaxCapture blockType app)
-  assertEqual "a bare identifier satisfies DependentArgumentAST"
+  assertEqual "a bare identifier satisfies IdentifierExpressionAST"
     (Types.SyntaxCaptureAccepted captured)
-    (Types.prepareSyntaxCapture dependentArgType captured)
+    (Types.prepareSyntaxCapture identifierExprType captured)
   assertEqual "the wrong AST shape refutes a syntax contract"
     Types.SyntaxCaptureRejected
-    (Types.prepareSyntaxCapture dependentArgType (TestSyntax.natural 1))
+    (Types.prepareSyntaxCapture identifierExprType (TestSyntax.natural 1))
   assertEqual "ordinary semantic targets are not syntax contracts"
     Types.NotSyntaxCapture
     (Types.prepareSyntaxCapture Types.anyTypeValue captured)

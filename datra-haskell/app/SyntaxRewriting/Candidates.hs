@@ -1,40 +1,55 @@
 module SyntaxRewriting.Candidates
   ( candidatesFor
-  , enumerateDeclarationStructuralCandidates
-  , enumerateOperandStructuralCandidates
-  , CandidateState (..)
+  , CandidateState
   , initialCandidateState
+  , candidateStateScope
+  , candidateStateContinuation
   , candidateStateRejections
+  , candidateStateCompleted
+  , candidateStateHasDeferredCapture
+  , candidateStateAtTopLevel
   , rebaseCandidateState
   , TargetResolution (..)
   , CandidateRequest (..)
   , CandidateStep (..)
   , CandidateM (..)
+  , advanceCaptureContinuation
   , evaluateCandidateCaptures
   , SelectedRefreshMode (..)
   , refreshSelectedCandidate
   ) where
 
+import Control.Monad (void)
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.State.Strict (StateT (..), get, put)
+import Control.Monad.Trans.State.Strict (StateT (..), modify')
 import Data.Foldable (toList)
+import Data.Maybe (fromMaybe)
 import Data.Monoid (Any (..))
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
-import DatraLanguage.AST.Surface (isTerminatedSequence)
+import DatraLanguage.AST.Surface (isBlockOnlySequence)
+import DatraLanguage.DependentDeclaration (traverseBranchCaptures)
 import DatraTypes
   ( InterpretedValue
   , PreparedDependentSlot
+  , PrimitiveFunctionBodyKind (ShortCircuitAndBody, ShortCircuitOrBody)
   , preparedDependentSlotTarget
   , isBlockCaptureTarget
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
+import Evaluation.Expression.Recursion (staticDeclarationPrimitiveBodyKind)
 import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch
-  , scopeDependentDeclarationBranches
+  ( scopeMatcherLayers
+  , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
+  )
+import Evaluation.Scope.Internal (withBranchProvider)
+import Evaluation.Scope.Refinement
+  ( ScopeRefinementOutcome (..)
+  , TruthPolarity (..)
+  , imposeValueConditionInScope
   )
 import StringInterpolation
   ( DeclarativeCapture (..)
@@ -42,17 +57,16 @@ import StringInterpolation
   )
 import StringInterpolation.Matching
   ( CaptureExtent (..)
-  , DeclarativeMatcher
   , MatchedCapture (..)
-  , compileDeclarationBranchMatcher
-  , enumerateDeclarativeMatcherSelections
-  , matcherProposesExtent
+  , MatcherSelectionMode
+  , selectLayeredMatcherSelections
   )
 import SyntaxRewriting.Capture (forwardsCapturePublications, prepareCapture)
 import SyntaxRewriting.Observe
   ( bindingsFromObservation
   , expectedHole
-  , observeOutcome
+  , observeExpressionWithBindings
+  , observeOutcomeWithBindings
   , observeSemantic
   )
 import SyntaxRewriting.Types
@@ -64,9 +78,9 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , CompletedCaptureState (..)
   , MissingDeclaration
+  , ObservedCapture
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation
   , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
@@ -75,26 +89,36 @@ import SyntaxRewriting.Types
   , completeCandidateContinuation
   , completedCaptureExpected
   , completedCaptureInputValues
+  , completedCaptureObserved
   , initialCandidateContinuation
   , observationAdvanced
+  , observedCaptureInlineBindings
+  , observedCaptureResult
   , outcomePublishedDeclarations
+  , pureObservedCapture
   , rebaseCandidateContinuation
   , structuralCandidateCaptures
+  , walkSelectedCapturesContinuation
   )
 
 candidatesFor
-  :: ([ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate])
+  :: MatcherSelectionMode
   -> Scope
   -> Expression
   -> [StructuralCandidate]
-candidatesFor enumerate environment =
-  enumerate (scopeDependentDeclarationBranches environment)
+candidatesFor mode environment expressionValue =
+  [ StructuralCandidate (withBranchProvider provider scopedBranch) matched
+  | (provider, scopedBranch, matched) <-
+      selectLayeredMatcherSelections mode (scopeMatcherLayers environment) expressionValue
+  ]
 
--- | Rebasable state threaded through one candidate capture pass.
+-- | Opaque rebasable state threaded through one candidate capture pass.
 -- Passed explicitly into every resumption so suspended continuations never
--- close over a stale lexical scope.
+-- close over a stale lexical scope or leak group-entry internals.
 data CandidateState = CandidateState
   { csContinuation :: CandidateContinuation
+  , csScopeOverride :: !(Maybe Scope)
+  , csGroupEntries :: ![CandidateContinuation]
   , csCompleted :: Seq CompletedCandidateCapture
   , csRejections :: Seq CandidateRejection
   }
@@ -102,16 +126,102 @@ data CandidateState = CandidateState
 initialCandidateState :: Scope -> CandidateState
 initialCandidateState env = CandidateState
   { csContinuation = initialCandidateContinuation env
+  , csScopeOverride = Nothing
+  , csGroupEntries = []
   , csCompleted = Seq.empty
   , csRejections = Seq.empty
   }
 
+candidateStateScope :: CandidateState -> Scope
+candidateStateScope st =
+  fromMaybe (candidateContinuationScope (csContinuation st)) (csScopeOverride st)
+
+candidateStateContinuation :: CandidateState -> CandidateContinuation
+candidateStateContinuation = csContinuation
+
 candidateStateRejections :: CandidateState -> [CandidateRejection]
 candidateStateRejections = toList . csRejections
 
-rebaseCandidateState :: Scope -> CandidateState -> CandidateState
-rebaseCandidateState env st = st
-  { csContinuation = rebaseCandidateContinuation env (csContinuation st) }
+candidateStateCompleted :: CandidateState -> [CompletedCandidateCapture]
+candidateStateCompleted = toList . csCompleted
+
+candidateStateHasDeferredCapture :: CandidateState -> Bool
+candidateStateHasDeferredCapture = any isDeferred . csCompleted
+  where
+    isDeferred capture = case completedCaptureState capture of
+      CaptureDeferredTarget {} -> True
+      _ -> False
+
+candidateStateAtTopLevel :: CandidateState -> Bool
+candidateStateAtTopLevel = null . csGroupEntries
+
+data ShortCircuitCaptureScope
+  = ShortCircuitNormal !Scope
+  | ShortCircuitPruned
+
+shortCircuitPolarity :: StructuralCandidate -> Maybe TruthPolarity
+shortCircuitPolarity candidate =
+  case staticDeclarationPrimitiveBodyKind
+        (scopedDependentDeclarationBranchDeclaration
+          (structuralCandidateDeclarationBranch candidate)) of
+    Just ShortCircuitAndBody -> Just AssumeTrue
+    Just ShortCircuitOrBody -> Just AssumeFalse
+    _ -> Nothing
+
+shortCircuitRhsScope
+  :: StructuralCandidate
+  -> Scope
+  -> [CompletedCandidateCapture]
+  -> ShortCircuitCaptureScope
+shortCircuitRhsScope candidate contScope completed =
+  case (shortCircuitPolarity candidate, completed) of
+    (Just polarity, [firstCap])
+      | Just obs <- completedCaptureObserved (completedCaptureState firstCap)
+      , SemanticProved leftVal <- observedCaptureResult obs ->
+          case imposeValueConditionInScope leftVal polarity contScope of
+            Right (RefinedScope refined) -> ShortCircuitNormal refined
+            Right UnsatisfiableBranch -> ShortCircuitPruned
+            Left _ -> ShortCircuitNormal contScope
+    _ -> ShortCircuitNormal contScope
+
+rebaseCandidateState
+  :: SyntaxEvaluator
+  -> StructuralCandidate
+  -> Scope
+  -> CandidateState
+  -> CandidateState
+rebaseCandidateState evaluate candidate env st =
+  let rebasedGroupEntries = map (rebaseCandidateContinuation env) (csGroupEntries st)
+      completedList = toList (csCompleted st)
+      (updatedCompleted, nextCont) =
+        if not (any captureNeedsDelta completedList)
+          then (completedList, rebaseCandidateContinuation env (csContinuation st))
+          else
+            let (refreshed, finalCont) = goLoop (initialCandidateContinuation env) [] completedList
+                cont' = if null rebasedGroupEntries
+                  then finalCont
+                  else rebaseCandidateContinuation env (csContinuation st)
+            in (refreshed, cont')
+      nextOverride = case csScopeOverride st of
+        Nothing -> Nothing
+        Just _ -> case shortCircuitRhsScope candidate (candidateContinuationScope nextCont) updatedCompleted of
+          ShortCircuitNormal refined -> Just refined
+          ShortCircuitPruned -> Nothing
+  in st
+       { csContinuation = nextCont
+       , csScopeOverride = nextOverride
+       , csGroupEntries = rebasedGroupEntries
+       , csCompleted = Seq.fromList updatedCompleted
+       }
+  where
+    goLoop cont _ [] = ([], cont)
+    goLoop cont prevRev (cap : rest) =
+      let rhsScope = shortCircuitRhsScope candidate (candidateContinuationScope cont) (reverse prevRev)
+          updatedCap = maybe cap snd
+            (refreshCompletedCapture RefreshForWake evaluate candidate rhsScope cap)
+          nextCont = advanceCaptureContinuation updatedCap cont
+          (restUpdated, endCont) = goLoop nextCont (updatedCap : prevRev) rest
+      in (updatedCap : restUpdated, endCont)
 
 data TargetResolution
   = TargetObserved (SemanticObservationOf (PreparedDependentSlot, InterpretedValue))
@@ -195,10 +305,10 @@ advanceCaptureContinuation capture =
       | forwardsCapturePublications (completedCaptureExpected capture) =
           outcomePublishedDeclarations (completedCaptureOutcome capture)
       | otherwise = []
-    namedBindings = case completedCaptureState capture of
-      CaptureStructural _ -> []
-      CaptureSemantic _ actual -> bindingsFromObservation actual
-      CaptureDeferredTarget _ actual -> bindingsFromObservation actual
+    namedBindings = case completedCaptureObserved (completedCaptureState capture) of
+      Nothing -> []
+      Just obs ->
+        bindingsFromObservation (observedCaptureResult obs) <> observedCaptureInlineBindings obs
 
 -- | Shared capture-preparation state transition used by both initial capture
 -- evaluation and wake/verify refresh.
@@ -208,56 +318,96 @@ applyPreparedCapture
   -> DeclarativeCapture
   -> Maybe (PreparedDependentSlot, InterpretedValue)
   -> Expression
-  -> SemanticObservation
+  -> ObservedCapture
   -> Either CapturePreparation (Expression, CompletedCaptureState)
-applyPreparedCapture contScope extent kind expectedPair expr fallbackSemantic =
+applyPreparedCapture contScope extent kind expectedPair expr fallback =
   let expected = preparedDependentSlotTarget . fst <$> expectedPair
   in case prepareCapture contScope extent kind expected expr of
     CaptureSyntaxPrepared preparedExpression ->
       Right (preparedExpression, CaptureStructural expectedPair)
     CaptureValuePrepared preparedExpression value ->
-      Right (preparedExpression, CaptureSemantic expectedPair (SemanticProved value))
+      Right (preparedExpression, CaptureSemantic expectedPair (pureObservedCapture (SemanticProved value)))
     CaptureRequiresSemantic ->
-      Right (expr, CaptureSemantic expectedPair fallbackSemantic)
+      Right (expr, CaptureSemantic expectedPair fallback)
     other -> Left other
 
--- | Evaluate all captures of a 'StructuralCandidate' in straight-line
--- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
--- forward-blocked capture targets.
+-- | Evaluate all captures of a 'StructuralCandidate' in 'CandidateM',
+-- advancing linearly within each sequence, saving and resetting the entry
+-- continuation across coalized sibling groups, and suspending only on child
+-- rewrites, terminal finalizations, or forward-blocked capture targets.
 evaluateCandidateCaptures
   :: SyntaxEvaluator
   -> StructuralCandidate
   -> CandidateM [CompletedCandidateCapture]
 evaluateCandidateCaptures evaluate candidate = do
-  mapM_ stepCapture (structuralCandidateCaptures candidate)
+  void $ traverseBranchCaptures stepCapture runGroup branch (structuralCandidateCaptures candidate)
   toList . csCompleted <$> getCandidateState
   where
+    branch = scopedDependentDeclarationBranchValue (structuralCandidateDeclarationBranch candidate)
+
+    pushGroupEntry = CandidateM $ \st ->
+      CandidateDone () st { csGroupEntries = csContinuation st : csGroupEntries st }
+
+    resetToGroupEntry = CandidateM $ \st -> case csGroupEntries st of
+      entry : _ -> CandidateDone () st { csContinuation = entry }
+      [] -> CandidateDone () st
+
+    popGroupEntry = CandidateM $ \st -> case csGroupEntries st of
+      entry : rest -> CandidateDone () st { csContinuation = entry, csGroupEntries = rest }
+      [] -> CandidateDone () st
+
+    runGroup members = do
+      pushGroupEntry
+      results <- traverse (\member -> resetToGroupEntry *> member) members
+      popGroupEntry
+      pure (concat results)
+
     stepCapture matched@(MatchedCapture kind source extent) = do
-      if isTerminatedSequence source
-        then do
-          contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
-          if targetDisallowsTerminated (expectedHole evaluate contScope candidate kind)
+      st0 <- getCandidateState
+      let baseScope = candidateContinuationScope (csContinuation st0)
+          rhsScopeMode = shortCircuitRhsScope candidate baseScope (toList (csCompleted st0))
+          effectiveScope = case rhsScopeMode of
+            ShortCircuitNormal refined -> refined
+            ShortCircuitPruned -> baseScope
+          setOverride mScope = CandidateM $ \st ->
+            CandidateDone () st { csScopeOverride = mScope }
+      if isBlockOnlySequence source
+        then
+          if targetDisallowsBlockSequence (expectedHole evaluate effectiveScope candidate kind)
             then notApplicableCandidate
-            else rewriteAndResolve
-        else rewriteAndResolve
+            else rewriteAndResolve setOverride rhsScopeMode
+        else rewriteAndResolve setOverride rhsScopeMode
       where
-        rewriteAndResolve = do
+        rewriteAndResolve setOverride rhsScopeMode = do
+          case rhsScopeMode of
+            ShortCircuitNormal refined
+              | isJustPolarity -> setOverride (Just refined)
+            _ -> pure ()
           (outcome, childRejs) <- case extent of
             ProperCaptureExtent -> needChildCapture source
             WholeCaptureExtent -> (, []) <$> needTerminalCapture source
-          contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
-          resolveCapture matched outcome childRejs
-            (TargetObserved (expectedHole evaluate contScope candidate kind))
+          stNow <- getCandidateState
+          let contScope = candidateStateScope stNow
+              pruned = case shortCircuitRhsScope candidate (candidateContinuationScope (csContinuation stNow)) (toList (csCompleted stNow)) of
+                ShortCircuitPruned -> True
+                ShortCircuitNormal _ -> False
+          if pruned
+            then recordCapture matched outcome childRejs (CaptureStructural Nothing)
+            else resolveCapture matched outcome childRejs
+              (TargetObserved (expectedHole evaluate contScope candidate kind))
+        isJustPolarity = case shortCircuitPolarity candidate of
+          Just _ -> True
+          Nothing -> False
 
-    targetDisallowsTerminated SemanticNotRequested = True
-    targetDisallowsTerminated (SemanticProved (slot, _)) =
+    targetDisallowsBlockSequence SemanticNotRequested = True
+    targetDisallowsBlockSequence (SemanticProved (slot, _)) =
       not (isBlockCaptureTarget (preparedDependentSlotTarget slot))
-    targetDisallowsTerminated _ = False
+    targetDisallowsBlockSequence _ = False
 
     resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
       st <- getCandidateState
-      let contScope = candidateContinuationScope (csContinuation st)
-          actualForOutcome = observeOutcome evaluate contScope outcome
+      let contScope = candidateStateScope st
+          actualForOutcome = observeOutcomeWithBindings evaluate contScope outcome
           rejectWith reason expected causes =
             rejectCandidate
               (candidateStateRejections st <> childRejs)
@@ -298,6 +448,7 @@ evaluateCandidateCaptures evaluate candidate = do
             nextContinuation = advanceCaptureContinuation completed (csContinuation st)
             nextSt = st
               { csContinuation = nextContinuation
+              , csScopeOverride = Nothing
               , csCompleted = csCompleted st |> completed
               , csRejections = csRejections st >< Seq.fromList childRejs
               }
@@ -319,6 +470,61 @@ data SelectedRefreshMode
   = RefreshForWake
   | RefreshForVerify
 
+captureNeedsDelta :: CompletedCandidateCapture -> Bool
+captureNeedsDelta capture = case completedCaptureState capture of
+  CaptureStructural _ -> False
+  CaptureDeferredTarget {} -> True
+  CaptureSemantic _ obs -> case observedCaptureResult obs of
+    SemanticPublicationBlocked _ -> True
+    _ -> False
+
+-- | Single capture-delta refresh authority shared by 'refreshSelectedCandidate'
+-- and 'rebaseCandidateState'. Never re-evaluates structural captures or
+-- already-proved targets/actuals.
+refreshCompletedCapture
+  :: SelectedRefreshMode
+  -> SyntaxEvaluator
+  -> StructuralCandidate
+  -> ShortCircuitCaptureScope
+  -> CompletedCandidateCapture
+  -> Maybe (Bool, CompletedCandidateCapture)
+refreshCompletedCapture mode evaluate candidate scopeMode capture =
+  case scopeMode of
+    ShortCircuitPruned -> case completedCaptureState capture of
+      CaptureStructural _ -> Just (False, capture)
+      _ -> Just (True, capture { completedCaptureState = CaptureStructural Nothing })
+    ShortCircuitNormal contEnv ->
+      let MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
+          capExpr = outcomeExpression (completedCaptureOutcome capture)
+          observeActual scope expr = observeExpressionWithBindings evaluate scope expr
+      in case completedCaptureState capture of
+          CaptureDeferredTarget prevMissing prevObserved ->
+            case expectedHole evaluate contEnv candidate capKind of
+              SemanticProved pair ->
+                let fallbackActual = case observedCaptureResult prevObserved of
+                      SemanticProved _ -> prevObserved
+                      _ -> observeActual contEnv capExpr
+                in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
+                  Right (preparedExpr, captureState)
+                    | preparedExpr == capExpr ->
+                        Just (True, capture { completedCaptureState = captureState })
+                  _ -> Nothing
+              SemanticPublicationBlocked nextMissing
+                | RefreshForWake <- mode ->
+                    Just
+                      ( nextMissing /= prevMissing
+                      , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevObserved }
+                      )
+              _ -> Nothing
+          CaptureSemantic targetPair prevObserved
+            | SemanticPublicationBlocked prevMissing <- observedCaptureResult prevObserved ->
+                let observed = observeActual contEnv capExpr
+                in Just
+                     ( observationAdvanced prevMissing (observedCaptureResult observed)
+                     , capture { completedCaptureState = CaptureSemantic targetPair observed }
+                     )
+          _ -> Just (False, capture)
+
 -- | Delta-only refresh of a prepared 'SelectedCandidate' in a newer scope.
 -- Never re-evaluates structural captures, already-proved targets, already-proved
 -- actuals, or an already-proved return observation.
@@ -332,14 +538,18 @@ refreshSelectedCandidate
   -> SelectedCandidate
   -> Maybe (Bool, SelectedCandidate)
 refreshSelectedCandidate mode evaluate newEnv selected = do
-  (updatedCaptures, (Any capturesAdvanced, finalCont)) <-
-    if needsCaptureDelta (selectedCaptures selected)
+  ((updatedCaptures, finalCont), (Any capturesAdvanced, _)) <-
+    if any captureNeedsDelta (selectedCaptures selected)
       then runStateT
-        (traverse refreshCapture (selectedCaptures selected))
-        (Any False, initialCandidateContinuation newEnv)
+        (walkSelectedCapturesContinuation refreshCapture
+          (initialCandidateContinuation newEnv)
+          selected)
+        (Any False, [])
       else Just
-        ( selectedCaptures selected
-        , (Any False, rebaseCandidateContinuation newEnv (selectedContinuation selected))
+        ( ( selectedCaptures selected
+          , rebaseCandidateContinuation newEnv (selectedContinuation selected)
+          )
+        , (Any False, [])
         )
   let rebasedEnv = candidateContinuationScope finalCont
       withCaptures = selected
@@ -357,76 +567,10 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
   Just (capturesAdvanced || returnAdvanced, updatedSelected)
   where
     candidate = selectedStructuralCandidate selected
-    observeActual scope expr = observeSemantic evaluate scope (ObserveExpression expr)
-
-    needsCaptureDelta = any captureNeedsDelta
-    captureNeedsDelta capture = case completedCaptureState capture of
-      CaptureStructural _ -> False
-      CaptureDeferredTarget {} -> True
-      CaptureSemantic _ (SemanticPublicationBlocked _) -> True
-      CaptureSemantic _ _ -> False
-
-    refreshCapture capture = do
-      (advanced, cont) <- get
-      let contEnv = candidateContinuationScope cont
-          MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
-          capExpr = outcomeExpression (completedCaptureOutcome capture)
-      (capAdvanced, updatedCapture) <- lift $ case completedCaptureState capture of
-        CaptureDeferredTarget prevMissing prevActual ->
-          case expectedHole evaluate contEnv candidate capKind of
-            SemanticProved pair ->
-              let fallbackActual = case prevActual of
-                    SemanticProved value -> SemanticProved value
-                    _ -> observeActual contEnv capExpr
-              in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
-                Right (preparedExpr, captureState)
-                  | preparedExpr == capExpr ->
-                      Just (True, capture { completedCaptureState = captureState })
-                _ -> Nothing
-            SemanticPublicationBlocked nextMissing
-              | RefreshForWake <- mode ->
-                  Just
-                    ( nextMissing /= prevMissing
-                    , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevActual }
-                    )
-            _ -> Nothing
-        CaptureSemantic targetPair (SemanticPublicationBlocked prevMissing) ->
-          let obs = observeActual contEnv capExpr
-          in Just
-               ( observationAdvanced prevMissing obs
-               , capture { completedCaptureState = CaptureSemantic targetPair obs }
-               )
-        _ -> Just (False, capture)
-      put (advanced <> Any capAdvanced, advanceCaptureContinuation updatedCapture cont)
-      pure updatedCapture
-
-enumerateDeclarationStructuralCandidates
-  :: [ScopedDependentDeclarationBranch]
-  -> Expression
-  -> [StructuralCandidate]
-enumerateDeclarationStructuralCandidates = enumerateCandidates (const True)
-
--- | Ordinary application can propose an operand extent from concrete syntax.
--- Capture-only declarations are checked once the operand has its own extent.
-enumerateOperandStructuralCandidates
-  :: [ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate]
-enumerateOperandStructuralCandidates = enumerateCandidates matcherProposesExtent
-
-enumerateCandidates
-  :: (DeclarativeMatcher DeclarativeCapture -> Bool)
-  -> [ScopedDependentDeclarationBranch]
-  -> Expression
-  -> [StructuralCandidate]
-enumerateCandidates acceptsMatcher branches expressionValue =
-  [ StructuralCandidate scopedBranch matched
-  | (scopedBranch, matched) <-
-      enumerateDeclarativeMatcherSelections matchers expressionValue
-  ]
-  where
-    matchers =
-      [ (scopedBranch, matcher)
-      | scopedBranch <- branches
-      , let matcher = compileDeclarationBranchMatcher
-              (scopedDependentDeclarationBranchValue scopedBranch)
-      , acceptsMatcher matcher
-      ]
+    refreshCapture cont capture = do
+      (_, prevRev) <- StateT (\s -> Just (s, s))
+      let rhsScope = shortCircuitRhsScope candidate (candidateContinuationScope cont) (reverse prevRev)
+      (capAdvanced, updatedCapture) <- lift
+        (refreshCompletedCapture mode evaluate candidate rhsScope capture)
+      modify' (\(adv, seen) -> (adv <> Any capAdvanced, updatedCapture : seen))
+      pure (updatedCapture, advanceCaptureContinuation updatedCapture cont)

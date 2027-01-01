@@ -7,6 +7,11 @@ module Evaluation.Scope.Internal
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
   , withScopeConstraints
+  , DeclarationEvidencePolicy
+  , noDeclarationEvidence
+  , makeDeclarationEvidencePolicy
+  , applyDeclarationEvidencePolicy
+  , withDeclarationEvidencePolicy
   , Scope (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)
@@ -14,7 +19,26 @@ module Evaluation.Scope.Internal
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
-  , DeclarationGroup (..)
+  , GroupAdmissionStatus (..)
+  , DeclarationGroup
+  , makeDeclarationGroup
+  , emptyDeclarationGroup
+  , mapDeclarationGroup
+  , declarationGroupIsAdmitted
+  , declarationGroupMembers
+  , declarationGroupNameCandidates
+  , declarationGroupExactNameCandidates
+  , declarationGroupLookupOccurrence
+  , declarationGroupMatcherIndex
+  , declarationGroupHasProtected
+  , declarationGroupHasForwardedSyntax
+  , declarationBranchesOf
+  , withBranchProvider
+  , contextualTargetNonEmpty
+  , declarationBranchSkeletonLang
+  , declarationStaticNameLang
+  , identifierHeadAcceptsName
+  , declarationAcceptsName
   , layerDeclarationGroup
   , layerContent
   , layerIsLocal
@@ -28,6 +52,10 @@ import Evaluation.Value
   , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
+  , DeclarationEvidencePolicy
+  , noDeclarationEvidence
+  , makeDeclarationEvidencePolicy
+  , applyDeclarationEvidencePolicy
   , Scope (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)
@@ -36,7 +64,26 @@ import Evaluation.Value
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
-  , DeclarationGroup (..)
+  , GroupAdmissionStatus (..)
+  , DeclarationGroup
+  , makeDeclarationGroup
+  , emptyDeclarationGroup
+  , mapDeclarationGroup
+  , declarationGroupIsAdmitted
+  , declarationGroupMembers
+  , declarationGroupNameCandidates
+  , declarationGroupExactNameCandidates
+  , declarationGroupLookupOccurrence
+  , declarationGroupMatcherIndex
+  , declarationGroupHasProtected
+  , declarationGroupHasForwardedSyntax
+  , declarationBranchesOf
+  , withBranchProvider
+  , contextualTargetNonEmpty
+  , declarationBranchSkeletonLang
+  , declarationStaticNameLang
+  , identifierHeadAcceptsName
+  , declarationAcceptsName
   , layerDeclarationGroup
   , layerContent
   , layerIsLocal
@@ -46,3 +93,6 @@ import Evaluation.Value
 
 withScopeConstraints :: ScopeConstraints -> Scope -> Scope
 withScopeConstraints constraints scope = scope { scopeConstraints = constraints }
+
+withDeclarationEvidencePolicy :: DeclarationEvidencePolicy -> Scope -> Scope
+withDeclarationEvidencePolicy policy scope = scope { scopeEvidencePolicy = policy }

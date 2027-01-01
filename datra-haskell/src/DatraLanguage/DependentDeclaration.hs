@@ -42,6 +42,15 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
+  , BranchCaptureGroup
+  , emptyBranchCaptureGroup
+  , flatBranchCaptureGroup
+  , branchCaptureGroup
+  , foldBranchCaptureGroup
+  , traverseBranchCaptureGroupWith
+  , traverseBranchCaptures
+  , groupBranchCaptures
+  , topLevelBranchCaptures
   , identifierExpressionBranches
   , literalTemplateBranches
   , dependentDeclarationCandidate
@@ -60,13 +69,66 @@ import DatraTypes.Strings.Internal.Text
   , nonEmptyFromText
   )
 
+-- | Private structured representation of one expanded branch, keeping literal
+-- text, capture interpolations, and coalized group boundaries in a single
+-- source of truth.
+data BranchPart
+  = BranchLiteral !NonEmptyDatraString
+  | BranchCaptureSlot !Expression
+  | BranchCaptureGroup !(NonEmpty [BranchPart])
+  deriving (Eq, Show)
+
+-- | Private structured pairing of a branch's '[BranchPart]' with a flat full or
+-- partial list of captures.
+data PairedBranchCapture a
+  = PairedLeaf !a
+  | PairedGroup !(NonEmpty [PairedBranchCapture a])
+  deriving (Functor, Foldable, Traversable)
+
+-- | Opaque grouped capture structure matching a branch's coalized capture
+-- groups. 'Traversable' visits retained capture leaves in left-to-right order
+-- without exposing internal group constructors.
+newtype BranchCaptureGroup a = MkBranchCaptureGroup [PairedBranchCapture a]
+  deriving (Functor, Foldable, Traversable)
+
+branchHasCaptures :: [BranchPart] -> Bool
+branchHasCaptures = any hasCap
+  where
+    hasCap (BranchLiteral _) = False
+    hasCap (BranchCaptureSlot _) = True
+    hasCap (BranchCaptureGroup members) = any branchHasCaptures members
+
+pairBranchParts :: [BranchPart] -> [a] -> ([PairedBranchCapture a], [a])
+pairBranchParts [] rest = ([], rest)
+pairBranchParts (part : parts) rest = case part of
+  BranchLiteral _ -> pairBranchParts parts rest
+  BranchCaptureSlot _ -> case rest of
+    x : xs ->
+      let (more, remaining) = pairBranchParts parts xs
+      in (PairedLeaf x : more, remaining)
+    [] -> ([], [])
+  BranchCaptureGroup members ->
+    let (pairedMembers, afterGroup) = pairMembers (NonEmpty.toList members) rest
+        (more, remaining) = pairBranchParts parts afterGroup
+        nonEmptyMembers = filter (not . null) pairedMembers
+    in case NonEmpty.nonEmpty nonEmptyMembers of
+         Just ne -> (PairedGroup ne : more, remaining)
+         Nothing -> (more, remaining)
+  where
+    pairMembers [] xs = ([], xs)
+    pairMembers (m : ms) xs =
+      let (pairedM, afterM) = pairBranchParts m xs
+          (pairedMs, afterAll) = pairMembers ms afterM
+      in (pairedM : pairedMs, afterAll)
+
 -- | One alternative of a dependent declaration head. The constructor remains
--- private so the owner, ordinal, and total branch template can only be created
--- together by 'dependentDeclarationBranches'.
+-- private so the owner, ordinal, total branch template, and structured branch
+-- parts can only be created together by 'dependentDeclarationBranches'.
 data DependentDeclarationBranch = DependentDeclarationBranch
   Expression
   !BranchIndex
-  (NonEmpty (StringTemplateInterpolation Expression))
+  !(NonEmpty (StringTemplateInterpolation Expression))
+  ![BranchPart]
   deriving (Eq, Show)
 
 dependentDeclarationBranches
@@ -79,33 +141,148 @@ dependentDeclarationHeadBranches
   :: Expression
   -> [DependentDeclarationBranch]
 dependentDeclarationHeadBranches headExpression =
-  [ DependentDeclarationBranch headExpression idx template
-  | (idx, template) <- indexedSlots (identifierExpressionBranches headExpression)
+  [ DependentDeclarationBranch headExpression idx template parts
+  | (idx, (template, parts)) <- indexedSlots (identifierExpressionCompiledBranches headExpression)
   ]
 
 dependentDeclarationBranchHead
   :: DependentDeclarationBranch
   -> Expression
 dependentDeclarationBranchHead
-    (DependentDeclarationBranch headExpression _ _) =
+    (DependentDeclarationBranch headExpression _ _ _) =
   headExpression
 
 dependentDeclarationBranchOrdinal :: DependentDeclarationBranch -> BranchIndex
 dependentDeclarationBranchOrdinal
-    (DependentDeclarationBranch _ ordinal _) =
+    (DependentDeclarationBranch _ ordinal _ _) =
   ordinal
 
 dependentDeclarationBranchTemplate
   :: DependentDeclarationBranch
   -> NonEmpty (StringTemplateInterpolation Expression)
 dependentDeclarationBranchTemplate
-    (DependentDeclarationBranch _ _ template) = template
+    (DependentDeclarationBranch _ _ template _) = template
 
-identifierExpressionBranches
+-- | Traverse a flat sequence of captures arranged according to a branch's
+-- opaque capture-group structure. Within each member, @onItem@ runs
+-- left-to-right; each coalized group invokes @onGroup@ with the non-empty list
+-- of sibling member actions. Capture-free (single-identifier) branches applied
+-- to an operand traverse linearly.
+traverseBranchCaptures
+  :: Applicative f
+  => (a -> f b)
+  -> (NonEmpty (f [b]) -> f [b])
+  -> DependentDeclarationBranch
+  -> [a]
+  -> f [b]
+traverseBranchCaptures onItem onGroup (DependentDeclarationBranch _ _ _ parts) items
+  | not (branchHasCaptures parts) = traverse onItem items
+  | otherwise = goList (fst (pairBranchParts parts items))
+  where
+    goList [] = pure []
+    goList (PairedLeaf a : rest) = (:) <$> onItem a <*> goList rest
+    goList (PairedGroup members : rest) =
+      (<>) <$> onGroup (fmap goList members) <*> goList rest
+
+-- | Empty capture group for zero-capture branches.
+emptyBranchCaptureGroup :: BranchCaptureGroup a
+emptyBranchCaptureGroup = MkBranchCaptureGroup []
+
+-- | Flat ungrouped capture sequence for branches without coalized groups.
+flatBranchCaptureGroup :: [a] -> BranchCaptureGroup a
+flatBranchCaptureGroup = MkBranchCaptureGroup . map PairedLeaf
+
+-- | Pair a flat capture list with a branch's opaque coalized group structure.
+branchCaptureGroup
+  :: DependentDeclarationBranch
+  -> [a]
+  -> BranchCaptureGroup a
+branchCaptureGroup (DependentDeclarationBranch _ _ _ parts) items
+  | not (branchHasCaptures parts) = flatBranchCaptureGroup items
+  | otherwise = MkBranchCaptureGroup (fst (pairBranchParts parts items))
+
+-- | Fold a 'BranchCaptureGroup' bottom-up by combining each coalized sibling
+-- group with @onGroup@.
+foldBranchCaptureGroup
+  :: (NonEmpty [a] -> a)
+  -> BranchCaptureGroup a
+  -> [a]
+foldBranchCaptureGroup onGroup (MkBranchCaptureGroup items) = go items
+  where
+    go [] = []
+    go (PairedLeaf a : rest) = a : go rest
+    go (PairedGroup members : rest) = onGroup (fmap go members) : go rest
+
+-- | Traverse a branch's captures with an explicit sibling-group combinator
+-- (e.g. isolating scope/inline-binding state across sibling members),
+-- returning both a monoidal side-output and the retained 'BranchCaptureGroup'.
+-- Returning 'Nothing' omits a leaf from the positional group; groups whose
+-- members are all empty are omitted automatically.
+traverseBranchCaptureGroupWith
+  :: (Monad m, Monoid w)
+  => (a -> m (w, Maybe b))
+  -> (forall r. NonEmpty (m r) -> m (NonEmpty r))
+  -> DependentDeclarationBranch
+  -> [a]
+  -> m (w, BranchCaptureGroup b)
+traverseBranchCaptureGroupWith onItem onGroup branch items = do
+  let MkBranchCaptureGroup paired = branchCaptureGroup branch items
+  (w, kept) <- goList paired
+  pure (w, MkBranchCaptureGroup kept)
+  where
+    goList [] = pure (mempty, [])
+    goList (PairedLeaf a : rest) = do
+      (w1, mb) <- onItem a
+      (w2, more) <- goList rest
+      pure (w1 <> w2, maybe more ((: more) . PairedLeaf) mb)
+    goList (PairedGroup members : rest) = do
+      memberResults <- onGroup (fmap goList members)
+      let w1 = foldMap fst memberResults
+          keptMembers = filter (not . null) (map snd (NonEmpty.toList memberResults))
+      (w2, more) <- goList rest
+      let groupItem = case NonEmpty.nonEmpty keptMembers of
+            Nothing -> more
+            Just ne -> PairedGroup ne : more
+      pure (w1 <> w2, groupItem)
+
+-- | Structure a flat list of leaf 'BranchCapture's into the branch's coalized
+-- 'GroupedBranchCaptures' hierarchy for 'DeclarationBranchApplication'.
+groupBranchCaptures
+  :: DependentDeclarationBranch
+  -> [BranchCapture expr]
+  -> [BranchCapture expr]
+groupBranchCaptures branch =
+  foldBranchCaptureGroup GroupedBranchCaptures . branchCaptureGroup branch
+
+-- | Retain only top-level (ungrouped) captures from a full or partial
+-- left-to-right prefix of a branch's captures.
+topLevelBranchCaptures
+  :: DependentDeclarationBranch
+  -> [a]
+  -> [a]
+topLevelBranchCaptures (DependentDeclarationBranch _ _ _ parts) items
+  | not (branchHasCaptures parts) = items
+  | otherwise = [a | PairedLeaf a <- fst (pairBranchParts parts items)]
+
+flattenBranchParts :: [BranchPart] -> [StringTemplateInterpolation Expression]
+flattenBranchParts = concatMap go
+  where
+    go (BranchLiteral literal) = [TemplateLiteral literal]
+    go (BranchCaptureSlot expr) = [TemplateInterpolation expr]
+    go (BranchCaptureGroup members) =
+      foldl joinSegmentLists [] (fmap flattenBranchParts members)
+
+finalizeBranchParts
+  :: [BranchPart]
+  -> Maybe (NonEmpty (StringTemplateInterpolation Expression), [BranchPart])
+finalizeBranchParts parts =
+  (, parts) <$> NonEmpty.nonEmpty (coalesceLiterals (flattenBranchParts parts))
+
+identifierExpressionCompiledBranches
   :: Expression
-  -> [NonEmpty (StringTemplateInterpolation Expression)]
-identifierExpressionBranches =
-  mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) . identifierBranches
+  -> [(NonEmpty (StringTemplateInterpolation Expression), [BranchPart])]
+identifierExpressionCompiledBranches =
+  mapMaybe finalizeBranchParts . identifierBranches
   where
     identifierBranches (LiteralTemplate part) =
       templatePartBranches part
@@ -114,12 +291,15 @@ identifierExpressionBranches =
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
     identifierBranches (StringTemplate body) =
-      [stringTemplateBodySegments body]
+      [map fromInterpolation (stringTemplateBodySegments body)]
     identifierBranches (IdentifierExpression inner)
       | isStructuralHead inner = identifierBranches inner
-      | otherwise = [[TemplateInterpolation (IdentifierExpression inner)]]
+      | otherwise = [[BranchCaptureSlot (IdentifierExpression inner)]]
     identifierBranches expressionValue =
-      [[TemplateInterpolation expressionValue]]
+      [[BranchCaptureSlot expressionValue]]
+
+    fromInterpolation (TemplateLiteral literal) = BranchLiteral literal
+    fromInterpolation (TemplateInterpolation expr) = BranchCaptureSlot expr
 
     isStructuralHead expr = case expr of
       LiteralTemplate {} -> True
@@ -129,22 +309,29 @@ identifierExpressionBranches =
       IdentifierExpression {} -> True
       _ -> False
 
+identifierExpressionBranches
+  :: Expression
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
+identifierExpressionBranches = map fst . identifierExpressionCompiledBranches
+
 literalTemplateBranches
   :: LiteralTemplatePart Expression
   -> [NonEmpty (StringTemplateInterpolation Expression)]
 literalTemplateBranches =
-  mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) . templatePartBranches
+  mapMaybe (fmap fst . finalizeBranchParts) . templatePartBranches
 
 templatePartBranches
   :: LiteralTemplatePart Expression
-  -> [[StringTemplateInterpolation Expression]]
+  -> [[BranchPart]]
 templatePartBranches part = case part of
   LiteralTemplateLiteral name ->
-    [[TemplateLiteral literal | Just literal <- [nonEmptyFromText name]]]
+    [[BranchLiteral literal | Just literal <- [nonEmptyFromText name]]]
   LiteralTemplateCapture expressionValue ->
-    [[TemplateInterpolation expressionValue]]
+    [[BranchCaptureSlot expressionValue]]
   LiteralTemplateSequence parts ->
-    joinBranchSequences (map templatePartBranches (NonEmpty.toList parts))
+    joinBranchPartSequences (map templatePartBranches (NonEmpty.toList parts))
+  LiteralTemplateCoalizedGroup members ->
+    combineBranchPartGroups (map templatePartBranches (NonEmpty.toList members))
   LiteralTemplateEither left right ->
     templatePartBranches left <> templatePartBranches right
   LiteralTemplateOptional present ->
@@ -153,20 +340,35 @@ templatePartBranches part = case part of
 sourceSpaceDatra :: NonEmptyDatraString
 sourceSpaceDatra = fromByte sourceSpaceByte
 
-joinBranchSequences
-  :: [[[StringTemplateInterpolation Expression]]]
-  -> [[StringTemplateInterpolation Expression]]
-joinBranchSequences = foldl combine [[]]
+joinSegmentLists
+  :: [StringTemplateInterpolation Expression]
+  -> [StringTemplateInterpolation Expression]
+  -> [StringTemplateInterpolation Expression]
+joinSegmentLists [] suffix = suffix
+joinSegmentLists prefix [] = prefix
+joinSegmentLists prefix suffix =
+  prefix <> [TemplateLiteral sourceSpaceDatra] <> suffix
+
+joinBranchPartLists :: [BranchPart] -> [BranchPart] -> [BranchPart]
+joinBranchPartLists [] suffix = suffix
+joinBranchPartLists prefix [] = prefix
+joinBranchPartLists prefix suffix =
+  prefix <> [BranchLiteral sourceSpaceDatra] <> suffix
+
+joinBranchPartSequences :: [[[BranchPart]]] -> [[BranchPart]]
+joinBranchPartSequences = foldl combine [[]]
   where
     combine prefixes suffixes =
-      [ join prefix suffix
+      [ joinBranchPartLists prefix suffix
       | prefix <- prefixes
       , suffix <- suffixes
       ]
-    join [] suffix = suffix
-    join prefix [] = prefix
-    join prefix suffix =
-      prefix <> [TemplateLiteral sourceSpaceDatra] <> suffix
+
+combineBranchPartGroups :: [[[BranchPart]]] -> [[BranchPart]]
+combineBranchPartGroups memberAlternatives =
+  [ maybe [] (pure . BranchCaptureGroup) (NonEmpty.nonEmpty combo)
+  | combo <- sequence memberAlternatives
+  ]
 
 coalesceLiterals
   :: [StringTemplateInterpolation Expression]

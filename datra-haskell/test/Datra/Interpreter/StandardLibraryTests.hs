@@ -461,7 +461,6 @@ standardLibraryTests stdScope =
             , "(do yield (Nat -> Nat)) of Any"
             , "(Nat -> Nat) of Any"
             , "Datra.Expr of Any"
-            , "Datra.Argument of Any"
             , "Datra.DeclarationExpression of Any"
             , "Datra.Block of Any"
             , "(Nat; Datra.Expr) of Any"

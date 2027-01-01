@@ -106,6 +106,10 @@ astLiteralTemplate =
                     secondPart <- astLiteralTemplatePart
                     restParts <- many astLiteralTemplatePart
                     pure (LiteralTemplateSequence (firstPart :| (secondPart : restParts)))
+                , astCanonicalForm CoalizedMapForm *> do
+                    firstPart <- astLiteralTemplatePart
+                    restParts <- many astLiteralTemplatePart
+                    pure (LiteralTemplateCoalizedGroup (firstPart :| restParts))
                 , LiteralTemplateEither
                     <$> (astOperatorToken AST.EitherOperator *> astLiteralTemplatePart)
                     <*> astLiteralTemplatePart
@@ -162,11 +166,18 @@ astDeclarationBranchReference =
 astBranchCapture :: Parser (BranchCapture Expression)
 astBranchCapture =
   try
-    (BlockBranchCapture <$> between
-      (astDelimiter OpenParenthesis)
-      (astDelimiter CloseParenthesis)
-      (astCanonicalForm BlockCaptureForm *> astExpression))
+    (between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
+      ( BlockBranchCapture <$> (astCanonicalForm BlockCaptureForm *> astExpression)
+        <|> GroupedBranchCaptures <$> (astCanonicalForm CaptureGroupForm *> do
+              firstMember <- astCaptureGroupMember
+              restMembers <- many astCaptureGroupMember
+              pure (firstMember :| restMembers))
+      ))
   <|> (ExpressionBranchCapture <$> astExpression)
+  where
+    astCaptureGroupMember =
+      between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
+        (many astBranchCapture)
 
 astBranchReference :: Parser (DeclarationBranchReference Expression)
 astBranchReference =

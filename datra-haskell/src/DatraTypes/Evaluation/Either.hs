@@ -302,6 +302,8 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
     Just (declarationAgainstOther rightDecl r l)
   (Just (PrimitiveTypeForm leftPrim), Just (PrimitiveTypeForm rightPrim)) ->
     Just (decidePrimitiveDisjointness leftPrim rightPrim)
+  (Just (PrimitiveTypeForm (SyntaxPrimitive _)), _) -> Just DisjointnessProved
+  (_, Just (PrimitiveTypeForm (SyntaxPrimitive _))) -> Just DisjointnessProved
   (Just (PrimitiveTypeForm OrdinalPrimitive), Just (ValuedNaturalRangeForm _)) ->
     Just DisjointnessProved
   (Just (ValuedNaturalRangeForm _), Just (PrimitiveTypeForm OrdinalPrimitive)) ->

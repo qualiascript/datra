@@ -22,8 +22,10 @@ import Evaluation.Arguments (argumentAlternatives)
 import Evaluation.Construction (makeNothing)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
-  ( AtlasMapFederationRefutation
+  ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
+  , AtlasMapFederationRefutation
       (AtlasMapFederationSpecificationHasNoMatchingMember)
+  , AtlasMapFederationUncertainty (NoAtlasMapFederationDecisionProcedure)
   , FunctionFailure (..)
   , InterpretingError
       ( AtlasMapFederationOperationRefuted
@@ -76,6 +78,16 @@ specifyValuesWithoutEvidence source target
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   | Just NeverForm <- exactValueForm target = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  | valueContainsOpenInhabitant source =
+      case decideValueSubfederation source target of
+        DecisionProved () -> Right (withSpecificationTargetEvidence target source)
+        DecisionRefuted ->
+          Left (AtlasMapFederationOperationRefuted
+            AtlasMapFederationSpecificationHasNoMatchingMember)
+        DecisionUndecidable ->
+          Left (AtlasMapFederationOperationUndecidable
+            (NoAtlasMapFederationDecisionProcedure
+              AtlasMapFederationSpecification))
   -- Generic functions retain an existential-package view for application,
   -- but function specification must continue to compare their signatures.
   -- Otherwise the target's auxiliary dependent-sum view incorrectly treats
@@ -88,6 +100,16 @@ specifyValuesWithoutEvidence source target
         specifyValues
         source
         target
+  | Just _ <- collectionDependentSumView source
+  , Just _ <- collectionDependentSumView target =
+      case decideValueSubfederation source target of
+        DecisionProved () -> Right source
+        DecisionRefuted ->
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        DecisionUndecidable ->
+          Left (AtlasMapFederationOperationUndecidable
+            (NoAtlasMapFederationDecisionProcedure
+              AtlasMapFederationSpecification))
   | Just dependent <- dependentSumView target =
       dependentSumSpecify dependent source
   | Just (EitherForm _) <- exactValueForm target
@@ -130,12 +152,40 @@ specifyValuesWithoutEvidence source target
 -- | Single contextual specification entrypoint: applies contextual inference
 -- and materializes the underlying value while preserving proved @Nothing@ /
 -- @Just@ branch tags.
+-- | Validate (and, when uniquely determined by the target, contextually lift)
+-- @source@ against an implicit expected type @target@ (such as a function
+-- codomain or closed public contract) without synthesizing a
+-- 'DirectSpecification' around an unspecified source or stripping any
+-- specification @source@ already carries.
 contextuallySpecify
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-contextuallySpecify source target =
-  contextuallySpecifyValues source target >>= contextualSpecificationValue
+contextuallySpecify source target = do
+  specified <- contextuallySpecifyValues source target
+  if isJust (interpretedSpecification source) && isJust (interpretedSpecification specified)
+    then pure source
+    else stripOuterSpecification specified
+  where
+    stripOuterSpecification value = case interpretedSpecification value of
+      Just (FederationSpecification originalSource _ branches) -> do
+        selected <- traverse stripOuterSpecification branches
+        case selected of
+          first : rest -> do
+            materialized <- foldM makeEitherValue first rest
+            pure $ if valuesProveEqual originalSource materialized
+              then originalSource
+              else materialized
+          [] -> Right value
+      Just (DirectSpecification spec) ->
+        let sourceVal = evaluatedSpecificationSourceValue spec
+        in Right $
+            if isSpecifiedNothing value
+              then makeNothing
+              else case (justUnderlying value, justUnderlying sourceVal) of
+                (Just _, Nothing) -> makeJustValue sourceVal
+                _ -> sourceVal
+      Nothing -> Right value
 
 -- | Apply an expected type as inference context. Ordinary specification keeps
 -- its explicit semantics; this extension is only for a surrounding construct

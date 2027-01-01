@@ -1,54 +1,57 @@
--- | Scope-protected semantic operations used by expression evaluation.
+-- | Scope-bound 'EvalM' protection combinators and diagnostic-enriched
+-- specification over the single opaque 'Evaluation.Protection' authority.
 module Evaluation.Expression.Protected
   ( checkedProtectedUnary
   , checkedProtectedBinary
-  , checkedResult
   , specifyProtectedValues
-  , runProtected1M
-  , runProtected2M
-  , runProtectedOperationM
+  , withProtectedScope1
+  , withProtectedScope2
+  , withProtectedScope
+  , withProtectedScopeContainer
   ) where
 
 import DatraTypes
-import DatraTypes.Evaluation (EvalM, askScope, captureEval, liftEitherEval)
+import DatraTypes.Evaluation (EvalM, askScope)
 import DatraTypes.Scope (Scope, scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Presentation (presentValueInScope)
-import Evaluation.Scope.Protection
-  ( runProtected1
-  , runProtected1WithContract
-  , runProtected2
-  , runProtected2WithContract
-  , runProtectedOperation
-  )
 
-runProtected1M
+withProtectedScope1
   :: InterpretedValue
   -> (InterpretedValue -> EvalM InterpretedValue)
   -> EvalM InterpretedValue
-runProtected1M value action = do
+withProtectedScope1 value action = do
   scope <- askScope
-  k <- captureEval action
-  liftEitherEval (runProtected1 (scopeActivation scope) value k)
+  withProtected1 (scopeActivation scope) value action
 
-runProtected2M
+withProtectedScope2
   :: InterpretedValue
   -> InterpretedValue
   -> (InterpretedValue -> InterpretedValue -> EvalM InterpretedValue)
   -> EvalM InterpretedValue
-runProtected2M left right action = do
+withProtectedScope2 left right action = do
   scope <- askScope
-  k <- captureEval (uncurry action)
-  liftEitherEval (runProtected2 (scopeActivation scope) left right (\l r -> k (l, r)))
+  withProtected2 (scopeActivation scope) left right action
 
-runProtectedOperationM
-  :: [InterpretedValue]
-  -> ([InterpretedValue] -> EvalM InterpretedValue)
+withProtectedScope
+  :: Traversable t
+  => t InterpretedValue
+  -> (t InterpretedValue -> EvalM InterpretedValue)
   -> EvalM InterpretedValue
-runProtectedOperationM values action = do
+withProtectedScope items action = do
   scope <- askScope
-  k <- captureEval action
-  liftEitherEval (runProtectedOperation (scopeActivation scope) values k)
+  withProtected (scopeActivation scope) items action
+
+withProtectedScopeContainer
+  :: Traversable t
+  => (a -> InterpretedValue)
+  -> (a -> InterpretedValue -> b)
+  -> t a
+  -> (t b -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+withProtectedScopeContainer project update items action = do
+  scope <- askScope
+  withProtectedContainer (scopeActivation scope) project update items action
 
 checkedProtectedUnary
   :: ScopeActivation
@@ -56,12 +59,7 @@ checkedProtectedUnary
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 checkedProtectedUnary protection operation value =
-  runProtected1WithContract
-    protection
-    decideClosedPublicResultContract
-    contextuallySpecify
-    value
-    (checkedResult . operation)
+  withCheckedProtected1 protection value (fmap dischargeProtectedResult . operation)
 
 checkedProtectedBinary
   :: ScopeActivation
@@ -72,20 +70,8 @@ checkedProtectedBinary
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 checkedProtectedBinary protection operation left right =
-  runProtected2WithContract
-    protection
-    decideClosedPublicResultContract
-    contextuallySpecify
-    left
-    right
-    (\actualLeft actualRight -> checkedResult (operation actualLeft actualRight))
-
-checkedResult
-  :: Either InterpretingError InterpretedValue
-  -> Either InterpretingError (InterpretedValue, Maybe InterpretedValue)
-checkedResult operation = do
-  result <- operation
-  pure (result, Just result)
+  withCheckedProtected2 protection left right
+    (\actualLeft actualRight -> dischargeProtectedResult <$> operation actualLeft actualRight)
 
 specifyProtectedValues
   :: Scope
@@ -116,7 +102,7 @@ specifyProtectedValues scope source target =
         Nothing -> operation
     result -> result
   where
-    operation = runProtected2 (scopeActivation scope) source target specifyValues
+    operation = withProtected2 (scopeActivation scope) source target specifyValues
 
 identifierValueMismatch
   :: Scope
