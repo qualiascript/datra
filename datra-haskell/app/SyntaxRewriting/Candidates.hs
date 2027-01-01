@@ -28,7 +28,7 @@ import Data.Monoid (Any (..))
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
-import DatraLanguage.AST.Surface (isTerminatedSequence)
+import DatraLanguage.AST.Surface (isBlockOnlySequence)
 import DatraLanguage.DependentDeclaration (traverseBranchCaptures)
 import DatraTypes
   ( InterpretedValue
@@ -371,9 +371,9 @@ evaluateCandidateCaptures evaluate candidate = do
             ShortCircuitPruned -> baseScope
           setOverride mScope = CandidateM $ \st ->
             CandidateDone () st { csScopeOverride = mScope }
-      if isTerminatedSequence source
+      if isBlockOnlySequence source
         then
-          if targetDisallowsTerminated (expectedHole evaluate effectiveScope candidate kind)
+          if targetDisallowsBlockSequence (expectedHole evaluate effectiveScope candidate kind)
             then notApplicableCandidate
             else rewriteAndResolve setOverride rhsScopeMode
         else rewriteAndResolve setOverride rhsScopeMode
@@ -399,10 +399,10 @@ evaluateCandidateCaptures evaluate candidate = do
           Just _ -> True
           Nothing -> False
 
-    targetDisallowsTerminated SemanticNotRequested = True
-    targetDisallowsTerminated (SemanticProved (slot, _)) =
+    targetDisallowsBlockSequence SemanticNotRequested = True
+    targetDisallowsBlockSequence (SemanticProved (slot, _)) =
       not (isBlockCaptureTarget (preparedDependentSlotTarget slot))
-    targetDisallowsTerminated _ = False
+    targetDisallowsBlockSequence _ = False
 
     resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
       st <- getCandidateState

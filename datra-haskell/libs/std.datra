@@ -15,8 +15,6 @@ Datra@(
             Ordinal := Datra.Ordinal
             Char := Datra.Char
 
-            def $"%(Datra.NaturalLiteral)" :=
-                (Datra.NaturalLiteral -> Nat) Datra.parse_natural_body
             Infinity := Datra.Infinity
             # Temporary: alias host Boolean/Maybe forms until core comparisons
             # and surface ?/!? unify with stdlib declarations.
@@ -29,24 +27,27 @@ Datra@(
             Range := Datra.Range
             ValuedRange := Datra.ValuedRange
 
-            let `from %Int (to %IntLimit | %_Direction)` :=
-                ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) Datra.from_body
-            let `range %Int (to %IntLimit | %_Direction)` :=
-                ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
-
+            # Parsing rules are ordered from lower to higher precedence:
+            # earlier declarations match outermost first.
             rule `do %(_b : Datra.Block)? yield %(_e : Datra.Expr)` := Datra@(do _b yield _e)
+            rule `with %(List Datra.Expr) %(Datra.ExpressionBlock)` :=
+                (List Datra.Expr; Datra.ExpressionBlock -> Any) Datra.with_body
             rule `fun %(Datra.Expr)` := ((&_e :: Datra.Expr) -> (Datra.fun_type _e)) Datra.fun_body
             rule `if %Bool [(then %(Datra.Expr)); (else %(Datra.Expr))?]` :=
                 (((Bool; [Datra.Expr; Datra.Expr]) | (Bool; [Datra.Expr])) -> Any) Datra.if_body
-            rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body
-            rule `with %(List Datra.Expr) %(Datra.ExpressionBlock)` :=
-                (List Datra.Expr; Datra.ExpressionBlock -> Any) Datra.with_body
 
-            # These parsing rules are ordered from lower to higher precedence.
             rule `%Bool or %Bool` := (Bool; Bool -> Bool) Datra.or_body
             rule `%Bool and %Bool` := (Bool; Bool -> Bool) Datra.and_body
             rule `%(Datra.Expr) of %(Datra.Expr)` := (Datra.Expr; Datra.Expr -> Bool) Datra.of_body
             rule `not %Bool` := (Bool -> Bool) Datra.not_body
+
+            rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body
+            let `from %Int (to %IntLimit | %_Direction)` :=
+                ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) Datra.from_body
+            let `range %Int (to %IntLimit | %_Direction)` :=
+                ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
+            def $"%(Datra.NaturalLiteral)" :=
+                (Datra.NaturalLiteral -> Nat) Datra.parse_natural_body
 
             let List := (&T? -> Any) (do yield [fun (() | (T; this))])
             InhabitedList := (&T? -> Any) (do yield [T; List T])

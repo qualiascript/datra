@@ -11,7 +11,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , nonEmptyStringExpression
   )
-import DatraLanguage.AST.Surface (isTerminatedSequence)
+import DatraLanguage.AST.Surface (isBlockOnlySequence)
 import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
@@ -53,12 +53,12 @@ prepareCapture scope extent kind expected captured
       _ -> CaptureSyntaxPrepared captured
   | otherwise = case kind of
       AnyExpressionCapture
-        | isTerminatedSequence captured -> CaptureNotApplicable
+        | isBlockOnlySequence captured -> CaptureNotApplicable
         | otherwise -> CaptureSyntaxPrepared captured
       TargetCapture {} -> case expected of
         Nothing -> CaptureRejected
         Just target
-          | isTerminatedSequence captured -> case prepareSyntaxCapture target captured of
+          | isBlockOnlySequence captured -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared
               SyntaxCaptureNotApplicable -> CaptureNotApplicable
               SyntaxCaptureRejected -> CaptureRejected

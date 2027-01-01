@@ -23,6 +23,7 @@ module DatraLanguage.AST.Surface
   , unresolvedSequence
   , openUnresolvedSequence
   , isOpenSequenceExpression
+  , isBlockOnlySequence
   , unresolvedSequenceItems
   , terminatedSequence
   , openTerminatedSequence
@@ -186,6 +187,12 @@ openTerminatedSequence _ = Nothing
 -- | Test whether an expression is a semicolon-terminated statement sequence.
 isTerminatedSequence :: Expression -> Bool
 isTerminatedSequence = isJust . openTerminatedSequence
+
+-- | Whether an expression is an unparenthesized surface sequence (either an
+-- open multi-item sequence @a; b@ / @a\nb@ or a semicolon-terminated sequence
+-- @a;@) that only a @Datra.Block@ capture may accept.
+isBlockOnlySequence :: Expression -> Bool
+isBlockOnlySequence expr = isTerminatedSequence expr || isOpenSequenceExpression expr
 
 -- | Build a single-line unresolved application phrase, preserving empty and
 -- singleton operands without redundant wrapping.

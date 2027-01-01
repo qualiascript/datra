@@ -22,7 +22,7 @@ import DatraLanguage.AST
       )
   )
 import DatraLanguage.AST.Surface
-  ( isTerminatedSequence
+  ( isBlockOnlySequence
   , openTerminatedSequence
   , unresolvedSequenceItems
   )
@@ -50,7 +50,7 @@ prepareSyntaxCapture
   -> Expression
   -> SyntaxCaptureDecision
 prepareSyntaxCapture target captured
-  | isTerminatedSequence captured
+  | isBlockOnlySequence captured
   , not (isBlockCaptureTarget target) = SyntaxCaptureNotApplicable
   | otherwise = case maybeUnderlying normalized of
       Just present -> case prepareSyntaxCapture present captured of

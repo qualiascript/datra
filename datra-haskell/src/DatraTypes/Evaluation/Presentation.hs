@@ -123,6 +123,9 @@ presentValueWith resolveInScope tryPositiveOperand value =
               else if isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target)
                 then Just (ASTPresentation (AtlasMap []))
                 else Nothing
+      Just (SequentialMapForm items)
+        | not (null items) ->
+            SequencePresentation <$> traverse presentSub items
       _ -> Nothing
     presentDeclarationGroup target =
       case interpretedDependentDeclarationFamily target of

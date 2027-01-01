@@ -152,10 +152,8 @@ selectLayeredMatcherSelections
 selectLayeredMatcherSelections mode layers expressionValue =
   [ (layerMeta, indexedMatcherOwner entry, DeclarativeMatch (prefixExpression prefix) captures (prefixContinuation prefix))
   | (layerMeta, index) <- layers
-  , let entries = indexCandidatesFor mode mLead index
-  , not (null entries)
+  , entry <- indexCandidatesFor mode mLead index
   , prefix <- prefixes
-  , entry <- entries
   , captures <- matchCompiledPattern (indexedMatcherPattern entry) rootNode prefix
   ]
   where
