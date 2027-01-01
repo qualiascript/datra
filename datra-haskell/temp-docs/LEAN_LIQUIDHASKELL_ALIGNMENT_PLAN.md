@@ -51,8 +51,8 @@ off-image successes and project all four laws from the same record.
 All 117 modules needed by `Charter.Map.Witness` also occur in the
 167-module public `Charter` build. The intervening roots
 `Charter.Adjunction` and `Charter.Internal` need 160 and 166 modules.
-With 141 checks cached through `Charter.Map.Forget`, the three larger closures
-need 19, 25 and 26 additional checks respectively. These counts overlap.
+With 153 checks cached through `Charter.Lower.WitnessObservation`, the three larger closures
+need 7, 13 and 14 additional checks respectively. These counts overlap.
 Each Dominion constructor shares 84 dependencies with the witness.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
@@ -1477,7 +1477,8 @@ helpers. The same warning applies to `atlasMorphism`,
 `composeAtlasMorphismComponents`, `composeAtlasMorphismActions`,
 `atlasMorphismPagination`, `mapAtlasMorphismElement`, `mapAtlasMorphismArrow`,
 the opaque Hom witnesses and evaluators, `atlasDataAt`, `atlasTerritoryChain`,
-`atlasTerritoryElement`, `coverageRegionWitness` and `transportAtlasMapData`.
+`atlasTerritoryElement`, `coverageRegionWitness`, `transportAtlasMapData`,
+`chartCounit`, `chartLower` and `chartHomEquivFrom`.
 `symbolicHomComposeOwned` has an unexpanded default branch at depth four.
 The indexed check also leaves two default branches unexpanded
 at depth three. `AtlasSequence.Transport` reports unexpanded default
@@ -1489,6 +1490,13 @@ the same warning at depth seven in `memberInverseAt`. All five functions
 pass their full refinements. `AtlasMerge.Primitive` also reports unexpanded
 default branches in `mergeDepth`. Both strict bounds and the complete
 image and order contracts pass.
+
+The full image checks report unexpanded default branches in
+`AtlasTransversal.Image.Observation` (depth 3), `Charter.Image.Composition`
+(depths 3 and 8–11), `Charter.Hom.WitnessLeftInverse` (9),
+`Charter.Hom.RightInverse` (6) and `Charter.Lower.WitnessObservation`
+(7–9). Each passes its complete module check.
+
 In the pinned checker,
 `Bare.Axiom.strengthenSpecWithMeasure` strengthens the original assertion,
 `Constraint.Template.varTemplate'` selects the asserted body check, and
@@ -1547,10 +1555,10 @@ memory-constrained export. Resource settings alone do not force a check.
 | `DomanialInclusion.Internal` | 33 / 119 | 3,749 s | 0 |
 | `DomanialInclusion` | 41 / 127 | 5,064 s | 0 |
 | `Charter.Map.Witness` | 0 / 117 | — | 0 |
-| `Charter.Adjunction` | 19 / 160 | 2,771 s | 0 |
-| `Charter.Internal` | 25 / 166 | 3,578 s | 0 |
-| `Charter` | 26 / 167 | 3,760 s | 0 |
-| `DomanialInclusion` + `Charter` | 67 / 208 | 8,824 s | 0 |
+| `Charter.Adjunction` | 7 / 160 | 1,330 s | 0 |
+| `Charter.Internal` | 13 / 166 | 2,138 s | 0 |
+| `Charter` | 14 / 167 | 2,319 s | 0 |
+| `DomanialInclusion` + `Charter` | 55 / 208 | 7,383 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 39 / 99 | 1,844 s | 0 |
 | `AtlasMerge` | 27 / 87 | 1,171 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
@@ -4240,8 +4248,27 @@ images at the actual intermediate owner. `Charter.Image.Composition`
 passes 203 constraints. Forgetting the charted cache recovers the original
 action and the image of the materialized arrow. The full checks pass 39
 constraints in `Charter.Map.Image.Forget`, 101 in `Charter.Map.Observation`
-and 142 in `Charter.Map.Forget`. The adjunction client requires the complete
-public closure, including the image and equality laws.
+and 142 in `Charter.Map.Forget`.
+
+The native evaluator and full materialized insertion pass 44 constraints
+in `AtlasTransversal.Image.Observation`. The unit preserves the normalized
+owning input. Its full Hom and payload checks pass 15 constraints in
+`Charter.Unit.Observation` and both output equations pass 30 in
+`Charter.Unit.Output`. Forgetting the chart cache preserves the actual
+lifted image in `Charter.Lift.Output` (96). The counit returns the
+underlying normalized datum in `Charter.Counit.Observation` (73).
+`Charter.Lower.Output` verifies the complete lowered image (70).
+
+`chartLowerLiftForImage` recovers the original native output (39).
+`chartLiftWitnessAt` retains the chosen owners when opening the lift
+(26). The public `chartHomEquivLeftInverse` passes 89 constraints.
+In the other direction, `Charter.Image.Equality` uses canonical ranks
+to identify full charted images (38). `chartLiftLowerForImage` recovers
+the original charted output (122). `chartHomEquivFromAt` identifies
+the public lowering at the supplied witnesses (64).
+
+The combined adjunction client requires the public `Charter` interface,
+both inverse proofs and the two naturality proofs.
 
 In [Lean](../../datra-lean/Executable/Atlas/CharterTransversal.lean),
 `cachedMapForWitness` retains the raw order, inverse and coverage operation.
