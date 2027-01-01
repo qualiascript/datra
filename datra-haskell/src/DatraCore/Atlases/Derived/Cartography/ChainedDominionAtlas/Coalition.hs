@@ -8,11 +8,19 @@
 -- | Canonical coalition data retaining the value in the chained extent.
 module ChainedDominionAtlas.Coalition
   ( chainedDominionCoalitionElement, chainedCoalitionValue, chainedCoalitionReconstruct
-  , chainedCoalitionForward, chainedCoalitionBackward, chainedCoalitionInsertion ) where
+  , chainedCoalitionForward, chainedCoalitionBackward, chainedCoalitionInsertion
+  , chainedComponentBackward, chainedComponentLeftInverse ) where
 
-import Atlas (atlasPageElements, atlasAcceptsDatum)
+import Atlas (atlasPageElements, atlasIdentityWitness)
+import AtlasCoveredPageElement (CoverageWitness)
+#ifdef DATRA_LIQUID
+import Atlas (atlasAcceptsDatum)
 import AtlasExtent (cellTraceValid)
-import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
+import AtlasCoveredPageElement (coverageWitnessCovers)
+import Coalition.Element.Data (coalitionElementAt)
+import PageElements (pageElementDomain)
+import PageElements.Ownership (ownedPageElementDomain)
+#endif
 import ChainedDominionAtlas.Coverage (chainedDominionCoverage)
 import ChainedDominionAtlas.Data (ChainedDominionCellData (..), cellValue)
 import ChainedDominionAtlas.Owner
@@ -22,10 +30,12 @@ import Coalition.Element
   ( CoalitionData, CoalitionView (..), viewCoalitionElement, coalitionElement
   , coalitionElementView, coalitionElementSource, coalitionElementValid
   , withCoalitionElementOf, coalitionElementExtensionality, coalitionUnitInsertion )
-import PageElements (PageElement, pageElementDomain, originPageElement)
+import Coalition.Element.Data (coalitionElementAtView)
+import PageElements (PageElement, originPageElement)
 import PageElements.Ownership
-  ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
-import PageElements.Structure (SomePageElement (..))
+  ( OwnedPageElement, ownedPageElement, withOriginPageElement )
+import PageElements.Structure
+  ( SomePageElement (..), somePageElementPrecedesReflexive, somePageElementTransportedReflexive )
 
 -- ALIGN: CHAINED-COALITION-VALUE.
 {-@ reflect chainedCoalitionValue @-}
@@ -37,10 +47,12 @@ chainedCoalitionValue element = chainedViewValue (viewCoalitionElement element)
 chainedViewValue :: CoalitionView scope (ChainedDominionCellData value) -> value
 chainedViewValue (CoalitionView _ datum) = cellValue datum
 
+#ifdef DATRA_LIQUID
 -- ALIGN: CHAINED-COALITION-VIEW-FROM.
 {-@ reflect chainedViewFrom @-}
 chainedViewFrom :: SomePageElement scope -> value -> CoalitionView scope (ChainedDominionCellData value)
 chainedViewFrom (SomePageElement source) value = CoalitionView source (ChainedDominionExtentDatum value)
+#endif
 
 -- | Valid coalition data is extent-tagged at the owning origin.
 -- ALIGN: CHAINED-COALITION-ORIGIN-VIEW.
@@ -171,3 +183,36 @@ chainedCoalitionInsertion owner insertion =
        (originPageElement (atlasPageElements valueAtlas))
        (chainedCoalitionForward owner insertion) (chainedCoalitionBackward insertion)
        (chainedCoalitionRoundTrip owner insertion)
+
+-- | The component decoder reads every supplied datum, without consulting a cache.
+-- ALIGN: CHAINED-COMPONENT-BACKWARD.
+{-@ reflect chainedComponentBackward @-}
+chainedComponentBackward :: DomanialInsertion source value
+  -> ChainedDominionCellData value object -> Maybe source
+chainedComponentBackward insertion datum = preimage insertion (cellValue datum)
+
+-- | The forward coalition's dependent view contains its extent datum at the
+-- owning origin. Transport back to that occurrence is the identity action.
+-- ALIGN: CHAINED-COMPONENT-LEFT-INVERSE.
+{-@ chainedComponentLeftInverse :: owner:ChainedDominionAtlas ownerScope scope value
+      -> insertion:DomanialInsertion source value
+      -> target:{PageElement scope object |
+           cellTraceValid (chainedDominionAtlas owner) target
+           && SomePageElement target == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
+      -> value:source
+      -> {chainedComponentBackward insertion
+            (coalitionElementAt (chainedDominionAtlas owner) target (chainedCoalitionForward owner insertion value))
+           == Just value} @-}
+chainedComponentLeftInverse :: ChainedDominionAtlas ownerScope scope value
+  -> DomanialInsertion source value -> PageElement scope object -> source -> ()
+chainedComponentLeftInverse owner insertion target value =
+  let actual = chainedDominionAtlas owner
+      element = chainedCoalitionForward owner insertion value
+      datum = ChainedDominionExtentDatum (applyInsertion insertion value)
+  in somePageElementPrecedesReflexive (SomePageElement target) `seq`
+     somePageElementTransportedReflexive (SomePageElement target) `seq`
+     chainedCoalitionOriginView owner element `seq`
+     chainedDominionMembership owner target datum `seq`
+     atlasIdentityWitness actual target datum `seq`
+     coalitionElementAtView actual target element target datum `seq`
+     insertionLeftInverse insertion value

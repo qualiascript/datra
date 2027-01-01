@@ -989,11 +989,28 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("lookupRank owner index", reject)
         self.assertIn("proofGuard = memberDominion", cases["existential Dominion packaging cannot discard membership"])
 
+    def test_dominion_component_clients_require_the_actual_origin_and_decode_raw_data(self):
+        for prefix, source, cases in (
+            ("ranked", guards.RANKED_COALITION_PUBLIC_SOURCE, guards.RANKED_COALITION_PUBLIC_GUARDS),
+            ("chained", guards.CHAINED_COALITION_PUBLIC_SOURCE, guards.CHAINED_COALITION_PUBLIC_GUARDS),
+        ):
+            baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+            self.assertEqual(len(batch.spans), len(cases))
+            self.assertEqual(sum(label.startswith(prefix + " component ") for label in cases), 3)
+            self.assertIn("preimage insertion (cellValue datum)", baseline.source)
+            self.assertIn("SomePageElement target == originPageElement", baseline.source)
+            wrong_origin = cases[f"{prefix} component inverse requires the owning origin"]
+            self.assertIn("cellTraceValid", wrong_origin)
+            self.assertNotIn("originPageElement", wrong_origin)
+            self.assertIn(f"proofGuard = {prefix}ComponentLeftInverse", wrong_origin)
+            self.assertIn("result /= preimage", batch.source)
+            self.assertIn("/= Just value", batch.source)
+
     def test_chained_insertion_has_a_restricted_image_and_unrestricted_lookup(self):
         source = guards.CHAINED_COALITION_PUBLIC_SOURCE
         cases = guards.CHAINED_COALITION_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
-        self.assertEqual(len(batch.spans), 13)
+        self.assertEqual(len(batch.spans), 16)
         self.assertIn("import ChainedDominionAtlas.Coalition", baseline.source)
         forward = cases["chained coalition insertion retains its mapped value"]
         self.assertIn("coalitionElementValid (chainedDominionAtlas owner) element", forward)

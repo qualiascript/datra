@@ -119,10 +119,12 @@ end RankedDominionAtlas
 
 namespace ChainedDominionAtlas
 
+-- ALIGN: CHAINED-COMPONENT-BACKWARD.
 def chainedComponentBackward {Object : Type} (insertion : DomanialInsertion Source A)
     (datum : ChainedDominionCellData A Object) : Option Source :=
   insertion.preimage (cellValue datum)
 
+-- ALIGN: CHAINED-COMPONENT-LEFT-INVERSE.
 theorem chainedComponentLeftInverse (owner : RetainedAtlas Owner A)
     (insertion : DomanialInsertion Source A)
     (target : (chainedDominionAtlas owner).toAtlas.Element)

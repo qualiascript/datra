@@ -31405,75 +31405,50 @@ proofGuard = observedCoverage
 }
 
 
-RANKED_COMPONENT_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module RankedComponentPublicGuard where
-import Atlas (atlasPageElements)
-import AtlasExtent (cellTraceValid)
-import Coalition.Element (coalitionElementAt)
-import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (PageElement, originPageElement)
-import PageElements.Structure (SomePageElement (..))
-import RankedDominionAtlas.Coalition
-import RankedDominionAtlas.Owner
-import RankedDominionAtlas.Data (RankedDominionCellData, cellValue)
-import RankedDominionAtlas.Pagination (RankedDominionPaginationScope)
+def dominion_component_observations(*, ranked):
+    """Test the raw decoder and its transported equation at the selected origin."""
+    if ranked:
+        kind, owner = "Ranked", "RankedDominionAtlas ownerScope value"
+        scope = "(RankedDominionPaginationScope value)"
+    else:
+        kind, owner = "Chained", "ChainedDominionAtlas ownerScope scope value"
+        scope = "scope"
+    prefix = kind.lower()
+    return rf"""
+{{-@ observedComponentDecoded :: insertion:DomanialInsertion source value
+      -> datum:{kind}DominionCellData value object
+      -> {{result:Maybe source | result == preimage insertion (cellValue datum)}} @-}}
+observedComponentDecoded :: DomanialInsertion source value -> {kind}DominionCellData value object -> Maybe source
+observedComponentDecoded = {prefix}ComponentBackward
 
-{-@ observedComponentDecoded :: insertion:DomanialInsertion source value
-      -> datum:RankedDominionCellData value object
-      -> {result:Maybe source | result == preimage insertion (cellValue datum)} @-}
-observedComponentDecoded :: DomanialInsertion source value -> RankedDominionCellData value object -> Maybe source
-observedComponentDecoded = rankedComponentBackward
-
-{-@ observedComponentRoundTrip :: owner:RankedDominionAtlas ownerScope value
+{{-@ observedComponentRoundTrip :: owner:{owner}
       -> insertion:DomanialInsertion source value
-      -> target:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) target
-           && SomePageElement target == originPageElement (atlasPageElements (rankedDominionAtlas owner))}
+      -> target:{{PageElement {scope} object |
+           cellTraceValid ({prefix}DominionAtlas owner) target
+           && SomePageElement target == originPageElement (atlasPageElements ({prefix}DominionAtlas owner))}}
       -> value:source
-      -> {rankedComponentBackward insertion
-           (coalitionElementAt (rankedDominionAtlas owner) target (rankedCoalitionForward owner insertion value))
-           == Just value} @-}
-observedComponentRoundTrip :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value
-  -> PageElement (RankedDominionPaginationScope value) object -> source -> ()
-observedComponentRoundTrip = rankedComponentLeftInverse
+      -> {{{prefix}ComponentBackward insertion
+           (coalitionElementAt ({prefix}DominionAtlas owner) target ({prefix}CoalitionForward owner insertion value))
+           == Just value}} @-}}
+observedComponentRoundTrip :: {owner} -> DomanialInsertion source value
+  -> PageElement {scope} object -> source -> ()
+observedComponentRoundTrip = {prefix}ComponentLeftInverse
 """
-RANKED_COMPONENT_PUBLIC_GUARDS = {
-    "ranked component inverse retains raw datum decoding": r"""
-{-@ proofGuard :: insertion:DomanialInsertion source value
-      -> datum:RankedDominionCellData value object
-      -> {result:Maybe source | result /= preimage insertion (cellValue datum)} @-}
-proofGuard :: DomanialInsertion source value -> RankedDominionCellData value object -> Maybe source
-proofGuard = observedComponentDecoded
-""",
-    "ranked component inverse retains its transported round trip": r"""
-{-@ proofGuard :: owner:RankedDominionAtlas ownerScope value
-      -> insertion:DomanialInsertion source value
-      -> target:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) target
-           && SomePageElement target == originPageElement (atlasPageElements (rankedDominionAtlas owner))}
-      -> value:source
-      -> {rankedComponentBackward insertion
-           (coalitionElementAt (rankedDominionAtlas owner) target (rankedCoalitionForward owner insertion value))
-           /= Just value} @-}
-proofGuard :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value
-  -> PageElement (RankedDominionPaginationScope value) object -> source -> ()
-proofGuard = observedComponentRoundTrip
-""",
-    "ranked component inverse requires the owning origin": r"""
-{-@ proofGuard :: owner:RankedDominionAtlas ownerScope value
-      -> DomanialInsertion source value
-      -> target:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) target}
-      -> source -> () @-}
-proofGuard :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value
-  -> PageElement (RankedDominionPaginationScope value) object -> source -> ()
-proofGuard = rankedComponentLeftInverse
-""",
-}
+
+
+def dominion_component_guards(source, prefix):
+    label = prefix + " component inverse "
+    origin = f"\n           && SomePageElement target == originPageElement (atlasPageElements ({prefix}DominionAtlas owner))"
+    return {
+        label + "retains raw datum decoding": public_observation_guard(
+            source, "observedComponentDecoded", "result == preimage", "result /= preimage",
+            delegate_postcondition=True),
+        label + "retains its transported round trip": public_observation_guard(
+            source, "observedComponentRoundTrip", "== Just value", "/= Just value", delegate_postcondition=True),
+        label + "requires the owning origin": public_observation_guard(
+            source, "observedComponentRoundTrip", origin, ""),
+    }
+
 
 RANKED_COALITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -31483,13 +31458,15 @@ RANKED_COALITION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module RankedCoalitionPublicGuard where
 import Atlas (atlasPageElements)
-import Coalition.Element (CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementRank)
+import AtlasExtent (cellTraceValid)
+import Coalition.Element (CoalitionData, coalitionElementAt, coalitionElementValid, coalitionElementSource, coalitionElementRank)
 import Dominion (rank, unrank)
 import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (originPageElement)
+import PageElements (PageElement, originPageElement)
+import PageElements.Structure (SomePageElement (..))
 import RankedDominionAtlas.Coalition
 import RankedDominionAtlas.Owner
-import RankedDominionAtlas.Data (RankedDominionCellData)
+import RankedDominionAtlas.Data (RankedDominionCellData, cellValue)
 import RankedDominionAtlas.Pagination (RankedDominionPaginationScope)
 
 {-@ observedElement :: owner:RankedDominionAtlas ownerScope value -> value:value
@@ -31523,8 +31500,9 @@ observedMissing = rankedCoalitionBackward
       -> {rankedCoalitionBackward owner insertion (rankedCoalitionForward owner insertion value) == Just value} @-}
 observedRoundTrip :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value -> source -> ()
 observedRoundTrip owner insertion value = insertionLeftInverse (rankedCoalitionInsertion owner insertion) value
-"""
+""" + dominion_component_observations(ranked=True)
 RANKED_COALITION_PUBLIC_GUARDS = {
+    **dominion_component_guards(RANKED_COALITION_PUBLIC_SOURCE, "ranked"),
     "ranked coalition caches the original Dominion rank": r"""
 {-@ proofGuard :: owner:RankedDominionAtlas ownerScope value -> value:value
       -> {element:CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value) |
@@ -31584,14 +31562,17 @@ CHAINED_COALITION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module ChainedCoalitionPublicGuard where
 import Atlas (atlasPageElements)
+import AtlasExtent (cellTraceValid)
 import ChainedDominionAtlas.Owner (ChainedDominionAtlas, chainedDominionAtlas)
 import ChainedDominionAtlas.Coalition
   ( chainedDominionCoalitionElement, chainedCoalitionValue, chainedCoalitionReconstruct
-  , chainedCoalitionInsertion, chainedCoalitionForward, chainedCoalitionBackward )
-import ChainedDominionAtlas.Data (ChainedDominionCellData)
-import Coalition.Element (CoalitionData, coalitionElementValid, coalitionElementSource)
+  , chainedCoalitionInsertion, chainedCoalitionForward, chainedCoalitionBackward
+  , chainedComponentBackward, chainedComponentLeftInverse )
+import ChainedDominionAtlas.Data (ChainedDominionCellData, cellValue)
+import Coalition.Element (CoalitionData, coalitionElementAt, coalitionElementValid, coalitionElementSource)
 import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (originPageElement)
+import PageElements (PageElement, originPageElement)
+import PageElements.Structure (SomePageElement (..))
 
 {-@ observedCoalition :: owner:ChainedDominionAtlas ownerScope scope value -> value:value
       -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
@@ -31648,7 +31629,7 @@ observedRoundTrip :: ChainedDominionAtlas ownerScope scope value -> DomanialInse
 observedRoundTrip owner insertion value =
   case chainedCoalitionInsertion owner insertion of
     DomanialInsertion forward backward leftInverse -> leftInverse value `seq` backward (forward value)
-"""
+""" + dominion_component_observations(ranked=False)
 CHAINED_COALITION_PUBLIC_GUARDS = {
     f"chained coalition {description}": public_observation_guard(
         CHAINED_COALITION_PUBLIC_SOURCE, name, old, new)
@@ -31675,7 +31656,7 @@ CHAINED_COALITION_PUBLIC_GUARDS = {
          "result == preimage insertion", "result /= preimage insertion"),
         ("insertion preserves its left inverse", "observedRoundTrip", "result == Just", "result /= Just"),
     )
-}
+} | dominion_component_guards(CHAINED_COALITION_PUBLIC_SOURCE, "chained")
 
 CHAINED_CANONICAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -32749,7 +32730,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(TWO_PAGE_COVERAGE_PUBLIC_SOURCE, TWO_PAGE_COVERAGE_PUBLIC_GUARDS)
         check_group(CHAINED_COALITION_PUBLIC_SOURCE, CHAINED_COALITION_PUBLIC_GUARDS)
         check_group(RANKED_COALITION_PUBLIC_SOURCE, RANKED_COALITION_PUBLIC_GUARDS)
-        check_group(RANKED_COMPONENT_PUBLIC_SOURCE, RANKED_COMPONENT_PUBLIC_GUARDS)
         check_group(DOMINC_COMPONENT_PUBLIC_SOURCE, DOMINC_COMPONENT_PUBLIC_GUARDS)
         check_group(DOMINC_DATA_PUBLIC_SOURCE, DOMINC_DATA_PUBLIC_GUARDS)
         check_group(DOMINC_TRANSPORT_PUBLIC_SOURCE, DOMINC_TRANSPORT_PUBLIC_GUARDS)

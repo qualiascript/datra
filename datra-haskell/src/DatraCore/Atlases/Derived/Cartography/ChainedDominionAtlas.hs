@@ -24,20 +24,15 @@ import DomanialInclusion
   , DominionAtlasObject
   , coaToDomInc
   )
-import DomanialInsertion
-  ( DomanialInsertion
-  , insertionLeftInverse
-  , preimage
-  )
+import DomanialInsertion (DomanialInsertion)
 import ChainedDominionAtlas.Canonical
   ( CanonicalChainedDominion (..), CanonicalChainedAtlasScope, CanonicalChainedPaginationScope
   , canonicalChainedDominionAtlas )
 import ChainedDominionAtlas.Coverage (chainedDominionAtlasMap)
-import ChainedDominionAtlas.Coalition (chainedDominionCoalitionElement, chainedCoalitionInsertion)
-import ChainedDominionAtlas.Data
-  ( ChainedDominionCellData
-  , cellValue
-  )
+import ChainedDominionAtlas.Coalition
+  ( chainedDominionCoalitionElement, chainedCoalitionInsertion
+  , chainedComponentBackward, chainedComponentLeftInverse )
+import ChainedDominionAtlas.Data (ChainedDominionCellData)
 import ChainedDominionAtlas.Owner
   ( ChainedDominionAtlas, ChainedDominionAtlasObject, chainedDominionAtlas, withChainedDominionAtlas
   )
@@ -53,13 +48,8 @@ chainedDominionInsertionTraversal
   -> StableAtlasTransversal
        (DominionAtlasObject sourceOwner source)
        (ChainedDominionAtlasObject owner scope value)
-chainedDominionInsertionTraversal
-    owner insertion sourceOwner =
-  coaToDomInc
-    sourceOwner
-    (atlasWitness targetAtlas)
+chainedDominionInsertionTraversal owner insertion sourceOwner =
+  coaToDomInc sourceOwner (atlasWitness (chainedDominionAtlas owner))
     (chainedCoalitionInsertion owner insertion)
-    (\_ datum -> preimage insertion (cellValue datum))
-    (\_ -> insertionLeftInverse insertion)
-  where
-    targetAtlas = chainedDominionAtlas owner
+    (\_ -> chainedComponentBackward insertion)
+    (chainedComponentLeftInverse owner insertion)

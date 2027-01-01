@@ -47,12 +47,12 @@ inverses and both naturalities through the actual exports. Both clients
 reuse their successful baselines and all 53 rejection cases.
 
 Start with the ranked and chained Dominion traversals. Both have native
-Lean proofs and runtime tests for off-image lookup. The ranked component
-law is checked. Supply the corresponding chained law and transfer both
-to the stable constructors at the actual retained targets. Check the
-coalition insertion, the component decoder and the resulting owners
-through the public constructors. The two roots share 133 modules.
-Their combined plan needs 60 fresh checks out of 146, with 86 reusable.
+Lean proofs, checked coalition and component laws, and runtime tests for
+off-image lookup. Transfer both component laws to the stable constructors
+at the actual retained targets. Check the coalition insertion, component
+decoder and resulting owners through the public constructors. The two
+roots share 133 modules. Their combined plan needs 37 fresh checks out
+of 146, with 109 reusable.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
 
@@ -530,7 +530,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,191 registered correspondences and zero
+The inventory check passes with 2,193 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -543,7 +543,7 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 2,169 distinct qualified Lean names in the
+The native audit resolves all 2,171 distinct qualified Lean names in the
 manifest and checks the axioms of 1,822 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
@@ -561,8 +561,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
 Both modes select the same 1,822 roots and 657 other name checks. The
-shared run with 19 individual Kan checks took 7.7 seconds,
-including 2.3 seconds of cooling.
+shared run with five individual Dominion checks took 7.2 seconds,
+including 2.2 seconds of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1205,7 +1205,7 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 67 selected tests take 1.89 to 1.90 seconds in the built test executable.
+The 67 selected tests take 1.89 to 1.99 seconds in the built test executable.
 The pagination and Atlas evaluation clients reuse all 11 checks for
 57 guards in 0.5 seconds.
 Measure build and cooling time separately.
@@ -1532,44 +1532,44 @@ memory-constrained export. Resource settings alone do not force a check.
 | `DataTransversal` | 0 / 79 | — | 0 |
 | `StableDataTransversal.Representative` | 0 / 40 | — | 0 |
 | `AtlasCoveredPageElement` | 0 / 47 | — | 0 |
-| `AtlasSequence.Inclusion` | 15 / 59 | 400 s | 0 |
-| `AtlasSequence.Morphism` | 17 / 61 | 472 s | 0 |
-| `AtlasSequence.MemberAction` | 18 / 62 | 532 s | 0 |
-| `AtlasSequence.Order` | 20 / 80 | 689 s | 0 |
-| `AtlasSequence` | 22 / 82 | 850 s | 0 |
-| `AtlasMerge.Inclusion` | 12 / 56 | 236 s | 0 |
-| `AtlasMerge.Component` | 13 / 57 | 313 s | 0 |
-| `AtlasMerge.Order` | 14 / 69 | 348 s | 0 |
+| `AtlasSequence.Inclusion` | 14 / 59 | 390 s | 0 |
+| `AtlasSequence.Morphism` | 16 / 61 | 463 s | 0 |
+| `AtlasSequence.MemberAction` | 17 / 62 | 523 s | 0 |
+| `AtlasSequence.Order` | 19 / 80 | 679 s | 0 |
+| `AtlasSequence` | 21 / 82 | 840 s | 0 |
+| `AtlasMerge.Inclusion` | 11 / 56 | 226 s | 0 |
+| `AtlasMerge.Component` | 12 / 57 | 304 s | 0 |
+| `AtlasMerge.Order` | 13 / 69 | 338 s | 0 |
 | `DatraOrdinal.Interval` | 1 / 5 | 2 s | 0 |
 | `AtlasMerge.Preimage` | 4 / 50 | 33 s | 0 |
-| `AtlasMerge.Naturality` | 15 / 59 | 486 s | 0 |
-| `AtlasInclusionTrace` | 2 / 45 | 29 s | 0 |
-| `AtlasMerge.Morphism` | 14 / 58 | 361 s | 0 |
+| `AtlasMerge.Naturality` | 14 / 59 | 477 s | 0 |
+| `AtlasInclusionTrace` | 1 / 45 | 20 s | 0 |
+| `AtlasMerge.Morphism` | 13 / 58 | 352 s | 0 |
 | `AtlasOrderedInclusion` | 1 / 61 | 85 s | 0 |
-| `AtlasMerge.InclusionAction` | 18 / 62 | 683 s | 0 |
-| `AtlasMerge.Primitive` | 14 / 74 | 456 s | 0 |
-| `Coalition.Element` | 6 / 84 | 841 s | 0 |
-| `Coalition.Action` | 4 / 82 | 510 s | 0 |
-| `StableAtlasTransversal.Core` | 8 / 88 | 1,129 s | 0 |
-| `StableAtlasTransversal` | 14 / 95 | 2,032 s | 0 |
-| `Coalition` | 16 / 97 | 2,301 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 31 / 117 | 3,530 s | 0 |
-| `DomanialInclusion.Internal` | 33 / 119 | 3,749 s | 0 |
-| `DomanialInclusion` | 41 / 127 | 5,064 s | 0 |
+| `AtlasMerge.InclusionAction` | 17 / 62 | 674 s | 0 |
+| `AtlasMerge.Primitive` | 13 / 74 | 447 s | 0 |
+| `Coalition.Element` | 0 / 84 | — | 0 |
+| `Coalition.Action` | 0 / 82 | — | 0 |
+| `StableAtlasTransversal.Core` | 2 / 88 | 288 s | 0 |
+| `StableAtlasTransversal` | 8 / 95 | 1,191 s | 0 |
+| `Coalition` | 10 / 97 | 1,460 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 24 / 117 | 2,684 s | 0 |
+| `DomanialInclusion.Internal` | 26 / 119 | 2,903 s | 0 |
+| `DomanialInclusion` | 34 / 127 | 4,218 s | 0 |
 | `Charter.Map.Witness` | 0 / 117 | — | 0 |
 | `Charter.Adjunction` | 0 / 160 | — | 0 |
 | `Charter.Internal` | 0 / 166 | — | 0 |
 | `Charter` | 0 / 167 | — | 0 |
-| `DomanialInclusion` + `Charter` | 41 / 208 | 5,064 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 39 / 99 | 1,844 s | 0 |
-| `AtlasMerge` | 27 / 87 | 1,171 s | 0 |
+| `DomanialInclusion` + `Charter` | 34 / 208 | 4,218 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 38 / 99 | 1,834 s | 0 |
+| `AtlasMerge` | 26 / 87 | 1,162 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
-| `AtlasConfederation.Result` | 17 / 60 | 382 s | 0 |
-| `AtlasConfederation.Internal` | 13 / 93 | 1,621 s | 0 |
-| `AtlasConfederation` | 29 / 109 | 2,149 s | 0 |
-| `AtlasHorizontalSum.Internal` | 30 / 110 | 2,149 s | 1 |
-| `AtlasFederation.Internal` | 30 / 110 | 2,149 s | 1 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 23 / 103 | 1,169 s | 7 |
+| `AtlasConfederation.Result` | 16 / 60 | 372 s | 0 |
+| `AtlasConfederation.Internal` | 7 / 93 | 780 s | 0 |
+| `AtlasConfederation` | 22 / 109 | 1,299 s | 0 |
+| `AtlasHorizontalSum.Internal` | 23 / 110 | 1,299 s | 1 |
+| `AtlasFederation.Internal` | 23 / 110 | 1,299 s | 1 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 0 / 103 | — | 0 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`.
 `AtlasConfederation.Internal` imports
@@ -3284,10 +3284,22 @@ identifies that insertion with transport along the exact value equivalence.
 The core test uses two insertions that both map unit to 3. On the element
 for 4, one inverse fails and the other returns unit.
 
-The module passes 265 constraints. With `GUARD_FILTER='^chained coalition '`
-the public worker client checks 13 claims in two compiler calls.
-It applies the exported forward and backward functions at the input being
-tested, then observes the corresponding fields of the actual insertion.
+`chainedComponentBackward` applies `preimage` to the supplied datum.
+`chainedComponentLeftInverse` recovers the forward extent datum at the
+owning origin using `chainedCoalitionOriginView`, `atlasIdentityWitness`
+and `coalitionElementAtView`. It then applies `insertionLeftInverse`.
+The component proof needs both a valid trace and the owning origin.
+
+`ChainedDominionAtlas.Coalition` passes 330 constraints.
+`ChainedCoalitionPublicGuard` checks 13 coalition claims and three
+component claims in two compiler calls. They take 413.4 seconds together,
+including 186 seconds of cooling. Running them separately takes 816.2
+seconds. `RankedDominionAtlas.Coalition` passes 335 constraints.
+`RankedCoalitionPublicGuard` checks six coalition claims and three
+component claims. Both clients check the decoder on arbitrary data,
+the transported round trip and the need for the origin restriction.
+A cached repeat of both baselines and all 25 cases takes 0.3 seconds
+with zero compiler calls.
 
 ### Ranked and chained insertion traversals
 
@@ -4578,7 +4590,12 @@ GHCRTS='-M24G -c -K1G -F1.5' make verify-proof-guards \
 GHCRTS='-M24G -c -K1G -F1.2' make verify-proof-guards \
   GUARD_FILTER='^(Dominion coalition|one-page coverage|Domanial raw inverse)' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# Both public clients need the facade, including the hom exports.
+# Ranked and chained coalition insertions with their component laws.
+make -C datra-haskell verify-liquid-plan MODULES='RankedDominionAtlas.Coalition ChainedDominionAtlas.Coalition'
+GHCRTS='-M32G -c -K1G -F1.3' make verify-proof-guards \
+  GUARD_CLIENTS='ChainedCoalitionPublicGuard RankedCoalitionPublicGuard' GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+# Both indexed and hom clients need the DomanialInclusion facade.
 make -C datra-haskell verify-liquid-plan MODULES=DomanialInclusion
 # For a nonempty plan, run one batch and resume after each incomplete batch.
 make -C datra-haskell verify-liquid-focused MODULES=DomanialInclusion MAX_CHECKS=4

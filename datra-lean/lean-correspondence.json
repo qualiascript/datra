@@ -8262,6 +8262,20 @@
       "lean_declaration": "chainedCoalitionInsertion"
     },
     {
+      "id": "CHAINED-COMPONENT-BACKWARD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs",
+      "haskell_declaration": "chainedComponentBackward",
+      "lean_namespace": "Datra.Executable.ChainedDominionAtlas",
+      "lean_declaration": "chainedComponentBackward"
+    },
+    {
+      "id": "CHAINED-COMPONENT-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs",
+      "haskell_declaration": "chainedComponentLeftInverse",
+      "lean_namespace": "Datra.Executable.ChainedDominionAtlas",
+      "lean_declaration": "chainedComponentLeftInverse"
+    },
+    {
       "id": "COALITION-UNIT-INSERTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Insertion.hs",
       "haskell_declaration": "coalitionUnitInsertion",
@@ -20326,7 +20340,8 @@
         "chainedViewValue",
         "chainedViewFrom",
         "chainedCoalitionForward",
-        "chainedCoalitionBackward"
+        "chainedCoalitionBackward",
+        "chainedComponentBackward"
       ],
       "opaque_reflected": [
         "chainedDominionCoalitionElement"
@@ -20344,7 +20359,8 @@
         "chainedCoalitionAt",
         "chainedCoalitionForward",
         "chainedCoalitionRoundTrip",
-        "chainedCoalitionInsertion"
+        "chainedCoalitionInsertion",
+        "chainedComponentLeftInverse"
       ]
     },
     {
