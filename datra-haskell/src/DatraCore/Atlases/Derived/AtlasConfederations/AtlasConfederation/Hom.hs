@@ -24,6 +24,9 @@ module AtlasConfederation.Hom
   , atlasConfederationHom
   , identityAtlasConfederationHom
   , composeAtlasConfederationHoms
+  , atlasConfederationHomLeftIdentity
+  , atlasConfederationHomRightIdentity
+  , atlasConfederationHomAssociativity
   , mapAtlasConfederationIndex
   , mapAtlasConfederationComponent
   , targetAtlasConfederationWitness
@@ -118,6 +121,16 @@ data FamilyIdentity s t = FamilyIdentity
   , keepComponent :: AtlasConfederationWitness s -> AtlasConfederationObjectIndex s -> ()
   }
 
+-- Derive the transport from equality. A symbolic identity has no
+-- independent choice of witness or index map.
+{-@ reflect familyIdentity @-}
+familyIdentity :: (s :~: t) -> FamilyIdentity s t
+familyIdentity Refl = reflexiveFamily
+
+{-@ reflect reflexiveFamily @-}
+reflexiveFamily :: FamilyIdentity s s
+reflexiveFamily = FamilyIdentity (\w -> w) (\i -> i) (\_ _ -> ())
+
 type role AtlasConfederationHom nominal nominal
 data AtlasConfederationHom source target where
   PrimitiveAtlasConfederationHom
@@ -126,24 +139,28 @@ data AtlasConfederationHom source target where
          (AtlasConfederationObjectScope target) (AtlasConfederationObjectIndex target)
     -> AtlasConfederationHom source target
   IdentityAtlasConfederationHom
-    :: (source :~: target) -> FamilyIdentity source target -> AtlasConfederationHom source target
+    :: (source :~: target) -> AtlasConfederationHom source target
   CompositeAtlasConfederationHom
     :: AtlasConfederationHom middle target -> AtlasConfederationHom source middle
     -> AtlasConfederationHom source target
 
 {-@ measure confederationSource :: AtlasConfederationHom source target -> Maybe AtlasConfederationOwner
       confederationSource (PrimitiveAtlasConfederationHom action) = Just (AtlasConfederationOwner (actionSource action))
-      confederationSource (IdentityAtlasConfederationHom eq transport) = Nothing
+      confederationSource (IdentityAtlasConfederationHom eq) = Nothing
       confederationSource (CompositeAtlasConfederationHom g f) =
         if confederationSource f == Nothing then confederationSource g else confederationSource f @-}
 {-@ measure confederationTarget :: AtlasConfederationHom source target -> Maybe AtlasConfederationOwner
       confederationTarget (PrimitiveAtlasConfederationHom action) = Just (AtlasConfederationOwner (actionTarget action))
-      confederationTarget (IdentityAtlasConfederationHom eq transport) = Nothing
+      confederationTarget (IdentityAtlasConfederationHom eq) = Nothing
       confederationTarget (CompositeAtlasConfederationHom g f) =
         if confederationTarget g == Nothing then confederationTarget f else confederationTarget g @-}
+{-@ measure isFamilyUnit :: AtlasConfederationHom s t -> Bool
+      isFamilyUnit (PrimitiveAtlasConfederationHom action) = false
+      isFamilyUnit (IdentityAtlasConfederationHom eq) = true
+      isFamilyUnit (CompositeAtlasConfederationHom g f) = false @-}
 {-@ measure confederationCompatible :: AtlasConfederationHom source target -> Bool
       confederationCompatible (PrimitiveAtlasConfederationHom action) = true
-      confederationCompatible (IdentityAtlasConfederationHom eq transport) = true
+      confederationCompatible (IdentityAtlasConfederationHom eq) = true
       confederationCompatible (CompositeAtlasConfederationHom g f) =
         confederationCompatible f && confederationCompatible g &&
         (confederationTarget f == Nothing || confederationSource g == Nothing
@@ -201,12 +218,12 @@ atlasConfederationHom source target tags paths =
   PrimitiveAtlasConfederationHom (indexedAction (AtlasConfederationAction source target tags paths))
 
 -- ALIGN: ATLAS-CONFEDERATION-HOM-IDENTITY.
-{-@ reflect identityAtlasConfederationHom @-}
+{-@ inline identityAtlasConfederationHom @-}
 {-@ identityAtlasConfederationHom :: {a:AtlasConfederationHom object object |
       confederationCompatible a && confederationSource a == Nothing && confederationTarget a == Nothing} @-}
 identityAtlasConfederationHom :: AtlasConfederationHom object object
 identityAtlasConfederationHom =
-  IdentityAtlasConfederationHom Refl (FamilyIdentity (\w -> w) (\i -> i) (\_ _ -> ()))
+  IdentityAtlasConfederationHom Refl
 
 -- Identities have no stored endpoints. Every other native path keeps
 -- both endpoints together, including when it contains identity steps.
@@ -214,8 +231,10 @@ identityAtlasConfederationHom =
       (confederationSource p == Nothing) <=> (confederationTarget p == Nothing)} @-}
 
 -- ALIGN: ATLAS-CONFEDERATION-HOM-COMPOSITION.
+{-@ reflect composeAtlasConfederationHoms @-}
 {-@ composeAtlasConfederationHoms :: g:AtlasConfederationHom m t -> f:AtlasConfederationHom s m
       -> {p:AtlasConfederationHom s t |
+           (isFamilyUnit p <=> (isFamilyUnit f && isFamilyUnit g)) &&
            confederationSource p == (if confederationSource f == Nothing
              then confederationSource g else confederationSource f)
         && confederationTarget p == (if confederationTarget g == Nothing
@@ -227,11 +246,95 @@ composeAtlasConfederationHoms
   :: AtlasConfederationHom middle target
   -> AtlasConfederationHom source middle
   -> AtlasConfederationHom source target
-composeAtlasConfederationHoms (IdentityAtlasConfederationHom Refl _) first = first
-composeAtlasConfederationHoms second (IdentityAtlasConfederationHom Refl _) = second
+composeAtlasConfederationHoms (IdentityAtlasConfederationHom Refl) first = first
+composeAtlasConfederationHoms second (IdentityAtlasConfederationHom Refl) = second
 composeAtlasConfederationHoms second (CompositeAtlasConfederationHom middle first) =
   CompositeAtlasConfederationHom (composeAtlasConfederationHoms second middle) first
 composeAtlasConfederationHoms second first = CompositeAtlasConfederationHom second first
+
+-- Equality here observes the entire path. Preserving just the owners
+-- would allow reindexing a representable to change its stored report.
+-- ALIGN: ATLAS-CONFEDERATION-HOM-LEFT-UNIT.
+{-@ atlasConfederationHomLeftIdentity :: f:AtlasConfederationHom s t
+      -> {composeAtlasConfederationHoms identityAtlasConfederationHom f == f} @-}
+atlasConfederationHomLeftIdentity :: AtlasConfederationHom s t -> ()
+atlasConfederationHomLeftIdentity _ = ()
+
+-- ALIGN: ATLAS-CONFEDERATION-HOM-RIGHT-UNIT.
+{-@ atlasConfederationHomRightIdentity :: f:AtlasConfederationHom s t
+      -> {composeAtlasConfederationHoms f identityAtlasConfederationHom == f} @-}
+atlasConfederationHomRightIdentity :: AtlasConfederationHom s t -> ()
+atlasConfederationHomRightIdentity f@(IdentityAtlasConfederationHom _) =
+  familyUnitsAgree (composeAtlasConfederationHoms f identityAtlasConfederationHom) f
+atlasConfederationHomRightIdentity (PrimitiveAtlasConfederationHom _) = ()
+atlasConfederationHomRightIdentity (CompositeAtlasConfederationHom _ _) = ()
+
+{-@ familyUnitsAgree :: a:AtlasConfederationHom s t -> b:AtlasConfederationHom s t
+      -> {isFamilyUnit a && isFamilyUnit b => a == b} @-}
+familyUnitsAgree :: AtlasConfederationHom s t -> AtlasConfederationHom s t -> ()
+familyUnitsAgree (IdentityAtlasConfederationHom Refl) (IdentityAtlasConfederationHom Refl) = ()
+familyUnitsAgree _ _ = ()
+
+{-@ predicate FamilyAssociates H G F =
+      composeAtlasConfederationHoms H (composeAtlasConfederationHoms G F)
+        == composeAtlasConfederationHoms (composeAtlasConfederationHoms H G) F @-}
+
+-- One transport covers all three positions of an identity. The
+-- nonidentity cases below recurse only down the first path.
+{-@ data IdentityAssociator s t a b = IdentityAssociator
+      { unitLast :: h:{AtlasConfederationHom s t | isFamilyUnit h}
+          -> g:AtlasConfederationHom b s -> f:AtlasConfederationHom a b -> {FamilyAssociates h g f}
+      , unitMiddle :: h:AtlasConfederationHom t b
+          -> g:{AtlasConfederationHom s t | isFamilyUnit g}
+          -> f:AtlasConfederationHom a s -> {FamilyAssociates h g f}
+      , unitFirst :: h:AtlasConfederationHom a b -> g:AtlasConfederationHom t a
+          -> f:{AtlasConfederationHom s t | isFamilyUnit f} -> {FamilyAssociates h g f}
+      } @-}
+data IdentityAssociator s t a b = IdentityAssociator
+  { unitLast :: AtlasConfederationHom s t -> AtlasConfederationHom b s -> AtlasConfederationHom a b -> ()
+  , unitMiddle :: AtlasConfederationHom t b -> AtlasConfederationHom s t -> AtlasConfederationHom a s -> ()
+  , unitFirst :: AtlasConfederationHom a b -> AtlasConfederationHom t a -> AtlasConfederationHom s t -> ()
+  }
+
+identityAssociator :: (s :~: t) -> IdentityAssociator s t a b
+identityAssociator Refl = reflexiveAssociator
+
+reflexiveAssociator :: IdentityAssociator s s a b
+reflexiveAssociator = IdentityAssociator reflLast reflMiddle reflFirst
+
+{-@ reflLast :: h:{AtlasConfederationHom s s | isFamilyUnit h}
+          -> g:AtlasConfederationHom b s -> f:AtlasConfederationHom a b -> {FamilyAssociates h g f} @-}
+reflLast :: AtlasConfederationHom s s -> AtlasConfederationHom b s -> AtlasConfederationHom a b -> ()
+reflLast h _ _ = familyUnitsAgree h identityAtlasConfederationHom
+
+{-@ reflMiddle :: h:AtlasConfederationHom s b
+          -> g:{AtlasConfederationHom s s | isFamilyUnit g}
+          -> f:AtlasConfederationHom a s -> {FamilyAssociates h g f} @-}
+reflMiddle :: AtlasConfederationHom s b -> AtlasConfederationHom s s -> AtlasConfederationHom a s -> ()
+reflMiddle h g _ = familyUnitsAgree g identityAtlasConfederationHom `seq`
+  atlasConfederationHomRightIdentity h
+
+{-@ reflFirst :: h:AtlasConfederationHom a b -> g:AtlasConfederationHom s a
+          -> f:{AtlasConfederationHom s s | isFamilyUnit f} -> {FamilyAssociates h g f} @-}
+reflFirst :: AtlasConfederationHom a b -> AtlasConfederationHom s a -> AtlasConfederationHom s s -> ()
+reflFirst h g f = familyUnitsAgree f identityAtlasConfederationHom `seq`
+  atlasConfederationHomRightIdentity g `seq`
+  atlasConfederationHomRightIdentity (composeAtlasConfederationHoms h g)
+
+-- ALIGN: ATLAS-CONFEDERATION-HOM-ASSOC.
+{-@ atlasConfederationHomAssociativity :: h:AtlasConfederationHom c d -> g:AtlasConfederationHom b c
+      -> f:AtlasConfederationHom a b -> {FamilyAssociates h g f} @-}
+atlasConfederationHomAssociativity :: AtlasConfederationHom c d -> AtlasConfederationHom b c
+  -> AtlasConfederationHom a b -> ()
+atlasConfederationHomAssociativity h@(IdentityAtlasConfederationHom eq) g f =
+  unitLast (identityAssociator eq) h g f
+atlasConfederationHomAssociativity h g@(IdentityAtlasConfederationHom eq) f =
+  unitMiddle (identityAssociator eq) h g f
+atlasConfederationHomAssociativity h g f@(IdentityAtlasConfederationHom eq) =
+  unitFirst (identityAssociator eq) h g f
+atlasConfederationHomAssociativity _ _ (PrimitiveAtlasConfederationHom _) = ()
+atlasConfederationHomAssociativity h g (CompositeAtlasConfederationHom step _) =
+  atlasConfederationHomAssociativity h g step
 
 instance Category AtlasConfederationHom where
   id = identityAtlasConfederationHom
@@ -246,8 +349,8 @@ targetAtlasConfederationWitness
   :: AtlasConfederationWitness source
   -> AtlasConfederationHom source target
   -> AtlasConfederationWitness target
-targetAtlasConfederationWitness sourceWitness (IdentityAtlasConfederationHom _ transport) =
-  keepWitness transport sourceWitness
+targetAtlasConfederationWitness sourceWitness (IdentityAtlasConfederationHom eq) =
+  keepWitness (familyIdentity eq) sourceWitness
 targetAtlasConfederationWitness _
   (PrimitiveAtlasConfederationHom (AtlasConfederationAction _ target _ _)) =
     AtlasConfederationWitness target
@@ -258,7 +361,7 @@ targetAtlasConfederationWitness sourceWitness (CompositeAtlasConfederationHom se
 mapAtlasConfederationIndex
   :: AtlasConfederationWitness source -> AtlasConfederationHom source target
   -> AtlasConfederationObjectIndex source -> AtlasConfederationObjectIndex target
-mapAtlasConfederationIndex _ (IdentityAtlasConfederationHom _ transport) tag = keepTag transport tag
+mapAtlasConfederationIndex _ (IdentityAtlasConfederationHom eq) tag = keepTag (familyIdentity eq) tag
 mapAtlasConfederationIndex _
   (PrimitiveAtlasConfederationHom (AtlasConfederationAction _ _ tags _)) tag = tags tag
 mapAtlasConfederationIndex source (CompositeAtlasConfederationHom second first) tag =
@@ -278,8 +381,8 @@ mapAtlasConfederationIndex source (CompositeAtlasConfederationHom second first) 
 mapAtlasConfederationComponent
   :: AtlasConfederationWitness source -> AtlasConfederationHom source target
   -> AtlasConfederationObjectIndex source -> AtlasConfederationComponentHom
-mapAtlasConfederationComponent source (IdentityAtlasConfederationHom _ transport) tag =
-  keepComponent transport source tag `seq`
+mapAtlasConfederationComponent source (IdentityAtlasConfederationHom eq) tag =
+  keepComponent (familyIdentity eq) source tag `seq`
   identityAtlasConfederationComponentHom (atlasConfederationWitnessComponent source tag)
 mapAtlasConfederationComponent _
   (PrimitiveAtlasConfederationHom (AtlasConfederationAction _ _ _ paths)) tag = paths tag

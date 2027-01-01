@@ -687,19 +687,24 @@ class BatchedGuardTests(unittest.TestCase):
     def test_confederation_arrows_share_a_baseline_and_keep_individual_rejections(self):
         source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_COMPONENT_GUARDS | guards.CONFEDERATION_HOM_GUARDS
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 35))
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 38))
         self.assertEqual(baseline.source, source)
         self.assertEqual([label for label, _, _ in batch.spans], list(cases))
-        self.assertEqual(len(batch.spans), 35)
+        self.assertEqual(len(batch.spans), 38)
         self.assertEqual(source.count('module '), 1)
 
     def test_confederation_hom_checks_the_two_selections_independently(self):
         cases = guards.CONFEDERATION_HOM_GUARDS
         source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 18))
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 20))
         self.assertIn("observedFamily = atlasConfederationHom", baseline.source)
         self.assertIn("observedPath = mapAtlasConfederationComponent", baseline.source)
-        self.assertEqual(len(batch.spans), 17)
+        self.assertEqual(len(batch.spans), 20)
+        for law, symbol in (("left identity", "LeftIdentity"), ("right identity", "RightIdentity"),
+                            ("associativity", "Associativity")):
+            case = cases[f"confederation hom checks {law}"]
+            self.assertIn("proofGuard = atlasConfederationHom" + symbol, case)
+            self.assertIn("/=", case)
         for name, weakened, retained in (("callback source", "s tag", "t (tags tag)"),
                                           ("mapped callback target", "t (tags tag)", "s tag")):
             body = cases["confederation hom checks " + name]

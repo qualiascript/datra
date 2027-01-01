@@ -609,8 +609,11 @@ instance : Category Object where
   Hom := Syntax
   id _ := .identity
   comp first second := AtlasHom.composeAtlasHoms second first
+  -- ALIGN: ATLAS-CONFEDERATION-HOM-RIGHT-UNIT.
   id_comp := AtlasHom.composeAtlasHoms_right_identity
+  -- ALIGN: ATLAS-CONFEDERATION-HOM-LEFT-UNIT.
   comp_id := AtlasHom.composeAtlasHoms_left_identity
+  -- ALIGN: ATLAS-CONFEDERATION-HOM-ASSOC.
   assoc first second third := AtlasHom.composeAtlasHoms_assoc third second first
 
 noncomputable def interpretation : Object ⥤ Datra.Semantics.StableAtlasFamily where

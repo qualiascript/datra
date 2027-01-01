@@ -3446,6 +3446,20 @@ testAtlasConfederation =
                       leftWitness composedHom ()) `seq` pure ()
                   assert "Atlas-confederation component maps compose"
                     (componentCount == 2)
+                  let compose = composeAtlasConfederationHoms
+                      pathSize path = componentPrimitiveCount (mapAtlasConfederationComponent leftWitness path ())
+                      checkTriple h g f = do
+                        atlasConfederationHomAssociativity h g f `seq` pure ()
+                        assert "family composition reassociates without changing the selected path"
+                          (map pathSize [compose h (compose g f), compose (compose h g) f]
+                            == replicate 2 (sum (map pathSize [h, g, f])))
+                  atlasConfederationHomLeftIdentity composedHom `seq`
+                    atlasConfederationHomRightIdentity composedHom `seq`
+                    atlasConfederationHomRightIdentity identityHom `seq` pure ()
+                  checkTriple primitiveHom primitiveHom composedHom
+                  checkTriple identityHom primitiveHom composedHom
+                  checkTriple primitiveHom identityHom composedHom
+                  checkTriple primitiveHom composedHom identityHom
                   let step = mapAtlasConfederationComponent leftWitness primitiveHom ()
                       same = mapAtlasConfederationComponent leftWitness identityHom ()
                   assert "either identity preserves a wrapped primitive"

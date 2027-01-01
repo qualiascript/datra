@@ -535,7 +535,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,250 registered correspondences and zero
+The inventory check passes with 2,253 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -1578,14 +1578,14 @@ memory-constrained export. Resource settings alone do not force a check.
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
 | `Atlas` | 0 / 41 | — | 0 |
-| `DataTransversal` | 17 / 79 | 1,053 s | 0 |
-| `StableDataTransversal.Representative` | 1 / 41 | 17 s | 0 |
-| `AtlasCoveredPageElement` | 1 / 48 | 28 s | 0 |
+| `DataTransversal` | 5 / 79 | 578 s | 0 |
+| `StableDataTransversal.Representative` | 0 / 41 | — | 0 |
+| `AtlasCoveredPageElement` | 0 / 48 | — | 0 |
 | `AtlasSequence.Inclusion` | 11 / 59 | 387 s | 0 |
 | `AtlasSequence.Morphism` | 13 / 61 | 467 s | 0 |
 | `AtlasSequence.MemberAction` | 14 / 62 | 527 s | 0 |
-| `AtlasSequence.Order` | 19 / 80 | 954 s | 0 |
-| `AtlasSequence` | 21 / 82 | 1,115 s | 0 |
+| `AtlasSequence.Order` | 17 / 80 | 867 s | 0 |
+| `AtlasSequence` | 19 / 82 | 1,028 s | 0 |
 | `AtlasMerge.Inclusion` | 7 / 56 | 259 s | 0 |
 | `AtlasMerge.Component` | 8 / 57 | 337 s | 0 |
 | `AtlasMerge.Order` | 9 / 69 | 379 s | 0 |
@@ -1594,34 +1594,34 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasMerge.Naturality` | 10 / 59 | 465 s | 0 |
 | `AtlasInclusionTrace` | 2 / 46 | 36 s | 0 |
 | `AtlasMerge.Morphism` | 9 / 58 | 393 s | 0 |
-| `AtlasOrderedInclusion` | 4 / 61 | 347 s | 0 |
+| `AtlasOrderedInclusion` | 2 / 61 | 260 s | 0 |
 | `AtlasMerge.InclusionAction` | 13 / 62 | 669 s | 0 |
-| `AtlasMerge.Primitive` | 12 / 74 | 742 s | 0 |
-| `Coalition.Element` | 22 / 84 | 1,971 s | 0 |
-| `Coalition.Action` | 20 / 82 | 1,602 s | 0 |
-| `StableAtlasTransversal.Core` | 23 / 88 | 2,343 s | 0 |
-| `StableAtlasTransversal` | 30 / 95 | 3,440 s | 0 |
-| `Coalition` | 32 / 97 | 3,709 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 51 / 117 | 7,107 s | 0 |
-| `DomanialInclusion.Internal` | 53 / 119 | 7,496 s | 0 |
-| `DomanialInclusion` | 60 / 127 | 8,809 s | 0 |
-| `Charter.Map.Witness` | 53 / 117 | 5,295 s | 0 |
-| `Charter.Adjunction` | 96 / 160 | 13,524 s | 0 |
-| `Charter.Internal` | 102 / 166 | 14,932 s | 0 |
-| `Charter` | 103 / 167 | 15,221 s | 0 |
-| `DomanialInclusion` + `Charter` | 141 / 208 | 22,291 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 37 / 99 | 2,100 s | 0 |
-| `AtlasMerge` | 25 / 87 | 1,427 s | 0 |
+| `AtlasMerge.Primitive` | 10 / 74 | 655 s | 0 |
+| `Coalition.Element` | 10 / 84 | 1,496 s | 0 |
+| `Coalition.Action` | 8 / 82 | 1,127 s | 0 |
+| `StableAtlasTransversal.Core` | 11 / 88 | 1,867 s | 0 |
+| `StableAtlasTransversal` | 18 / 95 | 2,965 s | 0 |
+| `Coalition` | 20 / 97 | 3,234 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 39 / 117 | 6,631 s | 0 |
+| `DomanialInclusion.Internal` | 41 / 119 | 7,021 s | 0 |
+| `DomanialInclusion` | 48 / 127 | 8,334 s | 0 |
+| `Charter.Map.Witness` | 41 / 117 | 4,820 s | 0 |
+| `Charter.Adjunction` | 84 / 160 | 13,048 s | 0 |
+| `Charter.Internal` | 90 / 166 | 14,456 s | 0 |
+| `Charter` | 91 / 167 | 14,746 s | 0 |
+| `DomanialInclusion` + `Charter` | 129 / 208 | 21,816 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 35 / 99 | 2,013 s | 0 |
+| `AtlasMerge` | 23 / 87 | 1,340 s | 0 |
 | `AtlasConfederation.Presentation` | 1 / 43 | 23 s | 0 |
 | `AtlasConfederation.Result` | 11 / 61 | 411 s | 0 |
-| `AtlasConfederation.Internal` | 27 / 93 | 2,748 s | 0 |
-| `AtlasConfederation` | 38 / 109 | 3,289 s | 0 |
-| `AtlasHorizontalSum.Internal` | 39 / 110 | 3,481 s | 0 |
-| `AtlasHorizontalSum` | 40 / 111 | 3,671 s | 0 |
+| `AtlasConfederation.Internal` | 15 / 93 | 2,273 s | 0 |
+| `AtlasConfederation` | 26 / 109 | 2,814 s | 0 |
+| `AtlasHorizontalSum.Internal` | 27 / 110 | 3,006 s | 0 |
+| `AtlasHorizontalSum` | 28 / 111 | 3,196 s | 0 |
 | `AtlasFederation.Internal` | 13 / 63 | 485 s | 0 |
 | `AtlasFederation` | 14 / 64 | 520 s | 0 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 39 / 103 | 2,642 s | 0 |
-| `RankedDominionAtlas` + `ChainedDominionAtlas` | 71 / 139 | 9,025 s | 0 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 27 / 103 | 2,166 s | 0 |
+| `RankedDominionAtlas` + `ChainedDominionAtlas` | 59 / 139 | 8,550 s | 0 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`.
 `AtlasConfederation.Internal` imports
@@ -2228,14 +2228,23 @@ families, a tag map and a component path at each source tag. Use the
 same tag map in the target equation and in `mapAtlasConfederationIndex`.
 An `AtlasConfederationOwner` packages a whole family at a common type.
 This allows equalities across a hidden intermediate index without replacing
-the owner with a cardinality or a rank. A `FamilyIdentity` transports the
-witness and the tag together and preserves the selected component.
+the owner with a cardinality or a rank. A symbolic identity stores only
+the equality of its endpoints. `familyIdentity` uses it to transport the
+witness and tag together, preserving the selected component.
 
 The primitive records both owners and the exact target witness.
 `indexedFamily` and `indexedAction` carry the family and action through
-the associated indices together. The family arrow module passes 58
-constraints. One client checks both modules in two compiler calls,
-one baseline and 18 component plus 17 family rejections.
+the associated indices together. `atlasConfederationHomLeftIdentity`,
+`atlasConfederationHomRightIdentity` and `atlasConfederationHomAssociativity`
+compare the complete paths under `composeAtlasConfederationHoms`. These
+equations justify precomposition into a fixed family. The category
+instance in [Lean](../../datra-lean/Executable/Atlas/Confederation.lean)
+uses the three corresponding laws of `AtlasHom` directly.
+
+The Core tests cover both associations and an identity in each of the
+three positions. The GHC typecheck of `ConfederationArrowPublicGuard`
+passes. Verify the full module and this client with LiquidHaskell,
+including all 18 component and 20 family rejections.
 
 [The four canonical arrows](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs)
 pass 73 constraints. `FamilyPrimitive` retains compatibility, both owners
@@ -4634,8 +4643,8 @@ alone cannot establish ownership of an arbitrary payload.
   in their cache keys. An incomplete proof closure disables reuse.
   The 18 confederation tree cases take four calls on a cold client cache and
   zero on an unchanged run. The latter takes about 0.2 seconds.
-  The 18 component cases and 17 family arrow cases use the same public
-  imports and baseline. Select both with a batch size of 35 to check each
+  The 18 component cases and 20 family arrow cases use the same public
+  imports and baseline. Select both with a batch size of 38 to check each
   rejection in one additional compiler call.
   The ten `Dominion.Tags` cases took 2.2 seconds for the baseline and 2.5 seconds
   for the batch. An unchanged rerun took 0.18 seconds with zero compiler calls.

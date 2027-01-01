@@ -4051,6 +4051,24 @@ observedPath = mapAtlasConfederationComponent
 observedFamilyCompose :: AtlasConfederationHom m t -> AtlasConfederationHom s m -> AtlasConfederationHom s t
 observedFamilyCompose = composeAtlasConfederationHoms
 
+{-@ observedFamilyLeft :: f:AtlasConfederationHom s t
+      -> {composeAtlasConfederationHoms identityAtlasConfederationHom f == f} @-}
+observedFamilyLeft :: AtlasConfederationHom s t -> ()
+observedFamilyLeft = atlasConfederationHomLeftIdentity
+
+{-@ observedFamilyRight :: f:AtlasConfederationHom s t
+      -> {composeAtlasConfederationHoms f identityAtlasConfederationHom == f} @-}
+observedFamilyRight :: AtlasConfederationHom s t -> ()
+observedFamilyRight = atlasConfederationHomRightIdentity
+
+{-@ observedFamilyAssoc :: h:AtlasConfederationHom c d -> g:AtlasConfederationHom b c
+      -> f:AtlasConfederationHom a b
+      -> {composeAtlasConfederationHoms h (composeAtlasConfederationHoms g f)
+          == composeAtlasConfederationHoms (composeAtlasConfederationHoms h g) f} @-}
+observedFamilyAssoc :: AtlasConfederationHom c d -> AtlasConfederationHom b c
+  -> AtlasConfederationHom a b -> ()
+observedFamilyAssoc = atlasConfederationHomAssociativity
+
 {-@ observedTarget :: w:AtlasConfederationWitness s -> a:AtlasConfederationHom s t
       -> {result:AtlasConfederationWitness t |
             (confederationTarget a == Nothing && atlasConfederationOwner result == atlasConfederationOwner w) || confederationTarget a == Just (atlasConfederationOwner result)} @-}
@@ -4094,6 +4112,9 @@ for label, observer, condition in (
     ("path source owner", "observedPath", "confederationSource a == Just (atlasConfederationOwner source)"),
     ("path source tag", "observedPath", "atlasConfederationComponentSource p == atlasConfederationWitnessComponent source tag"),
     ("path target tag", "observedPath", "atlasConfederationComponentTarget p == atlasConfederationWitnessComponent"),
+    ("left identity", "observedFamilyLeft", "== f"),
+    ("right identity", "observedFamilyRight", "== f"),
+    ("associativity", "observedFamilyAssoc", "== composeAtlasConfederationHoms"),
     ("composed source", "observedFamilyCompose", "confederationSource p =="),
     ("composed target", "observedFamilyCompose", "confederationTarget p =="),
     ("symbolic target", "observedTarget", "atlasConfederationOwner result == atlasConfederationOwner w"),

@@ -6190,6 +6190,27 @@
       "lean_declaration": "runPath_project"
     },
     {
+      "id": "ATLAS-CONFEDERATION-HOM-LEFT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "atlasConfederationHomLeftIdentity",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_left_identity"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-HOM-RIGHT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "atlasConfederationHomRightIdentity",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_right_identity"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-HOM-ASSOC",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "atlasConfederationHomAssociativity",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_assoc"
+    },
+    {
       "id": "ATLAS-CONFEDERATION-SINGLETON-ARROW",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
       "haskell_declaration": "singletonAtlasConfederationHom",
@@ -16968,9 +16989,12 @@
         "atlasConfederationWitness",
         "atlasConfederationOwner",
         "atlasConfederationWitnessComponent",
+        "familyIdentity",
+        "reflexiveFamily",
         "indexedAction",
         "atlasConfederationHom",
         "identityAtlasConfederationHom",
+        "composeAtlasConfederationHoms",
         "targetAtlasConfederationWitness",
         "mapAtlasConfederationIndex",
         "mapAtlasConfederationComponent"
@@ -16981,11 +17005,13 @@
         "AtlasConfederationOwner",
         "AtlasConfederationAction",
         "FamilyIdentity",
-        "AtlasConfederationHom"
+        "AtlasConfederationHom",
+        "IdentityAssociator"
       ],
       "measures": [
         "confederationSource",
         "confederationTarget",
+        "isFamilyUnit",
         "confederationCompatible"
       ],
       "predicates": [
@@ -16993,7 +17019,8 @@
         "FamilyOwnedBy",
         "PacksFamilyAction",
         "StoredFamilyIndex",
-        "StoredFamilyPath"
+        "StoredFamilyPath",
+        "FamilyAssociates"
       ],
       "refinements": [
         "indexedFamily",
@@ -17002,6 +17029,13 @@
         "atlasConfederationHom",
         "identityAtlasConfederationHom",
         "composeAtlasConfederationHoms",
+        "atlasConfederationHomLeftIdentity",
+        "atlasConfederationHomRightIdentity",
+        "familyUnitsAgree",
+        "reflLast",
+        "reflMiddle",
+        "reflFirst",
+        "atlasConfederationHomAssociativity",
         "targetAtlasConfederationWitness",
         "mapAtlasConfederationComponent"
       ],

@@ -43,6 +43,9 @@ module AtlasConfederation
   , atlasConfederationHom
   , identityAtlasConfederationHom
   , composeAtlasConfederationHoms
+  , atlasConfederationHomLeftIdentity
+  , atlasConfederationHomRightIdentity
+  , atlasConfederationHomAssociativity
   , mapAtlasConfederationIndex
   , mapAtlasConfederationComponent
   , targetAtlasConfederationWitness
