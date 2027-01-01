@@ -19094,7 +19094,7 @@
         "horizontalSumObserverLookup"
       ],
       "lean_target": "Datra.Executable.HorizontalSum",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [

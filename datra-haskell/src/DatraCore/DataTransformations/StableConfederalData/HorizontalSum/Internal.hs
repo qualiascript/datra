@@ -7,7 +7,9 @@
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--etabeta" @-}
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--fuel=12" @-}
+{-@ LIQUID "--smt-timeout=1000" @-}
 
 -- | Day convolution and the separate syntax used for Atlas presentations.
 module HorizontalSum.Internal
@@ -106,6 +108,7 @@ reindexGenerator f (HorizontalSumGenerator (Survey l r survey x y)) =
   HorizontalSumGenerator (Survey l r (composeAtlasConfederationHoms survey f) x y)
 
 -- ALIGN: HOR-SUM-IDENTITY.
+{-@ ple generatorIdentity @-}
 {-@ reflect generatorIdentity @-}
 {-@ generatorIdentity :: p:HorizontalSumGenerator l r a
       -> {reindexGenerator identityAtlasConfederationHom p == p} @-}
@@ -113,6 +116,7 @@ generatorIdentity :: HorizontalSumGenerator l r a -> ()
 generatorIdentity (HorizontalSumGenerator (Survey _ _ survey _ _)) = atlasConfederationHomRightIdentity survey
 
 -- ALIGN: HOR-SUM-COMPOSITION.
+{-@ ple generatorComposition @-}
 {-@ reflect generatorComposition @-}
 {-@ generatorComposition :: g:AtlasConfederationHom b c -> f:AtlasConfederationHom a b
       -> p:HorizontalSumGenerator l r c
@@ -138,6 +142,7 @@ reindexDay :: DayEncoding v l r -> AtlasConfederationHom a b
   -> StableConfederalDataValue v b -> StableConfederalDataValue v a
 reindexDay rep f p = packPath (dayIso rep) (reindexGenerator f (unpackPath (dayIso rep) p))
 
+{-@ ple dayIdentity @-}
 {-@ reflect dayIdentity @-}
 {-@ dayIdentity :: rep:DayEncoding v l r -> p:StableConfederalDataValue v x
       -> {reindexDay rep identityAtlasConfederationHom p == p} @-}
@@ -145,6 +150,7 @@ dayIdentity :: DayEncoding v l r -> StableConfederalDataValue v x -> ()
 dayIdentity rep p =
   generatorIdentity (unpackPath (dayIso rep) p) `seq` recoverValue (dayIso rep) p
 
+{-@ ple dayComposition @-}
 {-@ reflect dayComposition @-}
 {-@ dayComposition :: rep:DayEncoding v l r -> g:AtlasConfederationHom b c -> f:AtlasConfederationHom a b
       -> p:StableConfederalDataValue v c
@@ -171,6 +177,7 @@ horizontalSumGenerators :: StableConfederalData l -> StableConfederalData r
   -> StableConfederalData (HorizontalSumGenerators l r)
 horizontalSumGenerators l r = dayAction (DayEncoding l r generatorIso)
 
+{-@ ple sealedIso @-}
 {-@ reflect sealedIso @-}
 sealedIso :: PathIso (HorizontalSumGenerator l r x) (HorizontalSumValue l r x)
 sealedIso = PathIso Day (\(Day p) -> p) (\_ -> ()) (\(Day _) -> ())
@@ -213,6 +220,7 @@ mapGenerator :: StableConfederalDataHom a c -> StableConfederalDataHom b d
 mapGenerator f g (HorizontalSumGenerator (Survey l r survey x y)) =
   HorizontalSumGenerator (Survey l r survey (mapStableConfederalDataHom f x) (mapStableConfederalDataHom g y))
 
+{-@ ple generatorNaturality @-}
 {-@ reflect generatorNaturality @-}
 {-@ generatorNaturality :: f:StableConfederalDataHom a c -> g:StableConfederalDataHom b d
       -> u:AtlasConfederationHom x y -> p:HorizontalSumGenerator a b y
@@ -229,6 +237,7 @@ mapDay :: DayEncoding v a b -> DayEncoding w c d
 mapDay src tgt f g p = packPath (dayIso tgt) (mapGenerator f g (unpackPath (dayIso src) p))
 
 -- ALIGN: HOR-SUM-ENCODE-SQUARE.
+{-@ ple dayNaturality @-}
 {-@ reflect dayNaturality @-}
 {-@ dayNaturality :: src:DayEncoding v a b -> tgt:DayEncoding w c d
       -> f:StableConfederalDataHom a c -> g:StableConfederalDataHom b d
@@ -340,6 +349,7 @@ data HorizontalSumObserver l r x z = HorizontalSumObserver
 -- | Register a handler that gives the same answer when either or both
 -- reports do their own lookup.
 -- ALIGN: HOR-SUM-RAW-OBSERVER.
+{-@ ple horizontalSumObserver @-}
 {-@ reflect horizontalSumObserver @-}
 {-@ horizontalSumObserver :: l:StableConfederalData a -> r:StableConfederalData b
       -> h:(HorizontalSumGenerator a b x -> z)
@@ -364,6 +374,7 @@ withHorizontalSumValue :: HorizontalSumValue l r x -> HorizontalSumObserver l r 
 withHorizontalSumValue (Day p) (HorizontalSumObserver _ _ observe _) = observe p
 
 -- ALIGN: HOR-SUM-RAW-PRESENT.
+{-@ ple horizontalSumObserverLookup @-}
 {-@ horizontalSumObserverLookup :: obs:HorizontalSumObserver l r x z -> m:HorizontalSumLookup l r x
       -> {withHorizontalSumValue (presentHorizontalSum (lookupInSurvey m)) obs ==
           withHorizontalSumValue (presentHorizontalSum

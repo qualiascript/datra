@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | Day convolution of stable confederal data.
 module HorizontalSum
   ( HorizontalSumValues, HorizontalSumValue
