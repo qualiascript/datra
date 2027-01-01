@@ -40,12 +40,12 @@ import DatraLanguage.ContextualDeclaration
   , contextualSurfaceName
   )
 import DatraLanguage.AST.Surface
-  ( isGroupedSyntax
+  ( SurfaceContainerView (..)
+  , SurfaceSequenceKind (..)
+  , isGroupedSyntax
   , lowerSurfaceReverseInfix
-  , openSyntaxGroup
-  , openTerminatedSequence
+  , surfaceContainerView
   , terminatedSequence
-  , unresolvedSequenceItems
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.SlotIndex (indexTraversable)
@@ -161,23 +161,16 @@ data SequenceResultMode
 
 classifyExpressionContainer :: Expression -> StackM ExpressionContainerPlan
 classifyExpressionContainer expr
-  | Just inner <- openSyntaxGroup expr =
-      case openTerminatedSequence inner of
-        Just items -> pure (SpliceableContainer
-          (sequenceContainerSpec SequenceOpen NoSelection)
-          (AtlasMap [])
-          (map sequenceSlotEntry (NonEmpty.toList items)))
-        Nothing -> pure (UnwrapGroup inner)
-  | Just items <- openTerminatedSequence expr =
-      pure (SpliceableContainer
-        (sequenceContainerSpec SequenceTerminated NoSelection)
-        (AtlasMap [])
-        (map sequenceSlotEntry (NonEmpty.toList items)))
-  | Just items <- unresolvedSequenceItems expr =
-      pure (SpliceableContainer
-        (sequenceContainerSpec SequenceOpen NoSelection)
-        (AtlasMap [])
-        (map sequenceSlotEntry (NonEmpty.toList items)))
+  | Just view <- surfaceContainerView expr = pure $ case view of
+      SurfaceGroupInner inner -> UnwrapGroup inner
+      SurfaceSequence kind items ->
+        let mode = case kind of
+              OpenSequenceKind -> SequenceOpen
+              TerminatedSequenceKind -> SequenceTerminated
+        in SpliceableContainer
+             (sequenceContainerSpec mode NoSelection)
+             (AtlasMap [])
+             (map sequenceSlotEntry (NonEmpty.toList items))
 classifyExpressionContainer expr = case expr of
   AtlasMap entries ->
     pure (SpliceableContainer

@@ -70,8 +70,8 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
   , groupSyntax
-  , openSyntaxGroup
-  , openUnresolvedSequence
+  , isOpenSequenceExpression
+  , unwrapSyntaxGroups
   , unresolvedApplicationFrom
   , unresolvedSequence
   , pattern AccessExpression
@@ -735,10 +735,9 @@ dollarIdentifierExpression = try $ do
     ]
 
 isAtlasIdentifierOperand :: Expression -> Bool
-isAtlasIdentifierOperand expressionValue = case expressionValue of
+isAtlasIdentifierOperand expressionValue = case unwrapSyntaxGroups expressionValue of
   AtlasMap {} -> True
-  _ -> isJust (openUnresolvedSequence expressionValue)
-    || maybe False isAtlasIdentifierOperand (openSyntaxGroup expressionValue)
+  inner -> isOpenSequenceExpression inner
 
 -- An ungrouped arrow in the final member owns the complete semicolon domain.
 -- Explicit parentheses around that final function retain it as a sequence

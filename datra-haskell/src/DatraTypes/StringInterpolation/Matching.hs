@@ -22,9 +22,8 @@ module StringInterpolation.Matching
   ) where
 
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression)
-import DatraLanguage.AST.Surface (openUnresolvedSequence)
+import DatraLanguage.AST.Surface (isOpenSequenceExpression)
 import DatraLanguage.Cursor
   ( cursorAt
   , cursorConsumeWith
@@ -129,7 +128,7 @@ matchCompiledPattern (StructuredPattern steps) root prefix =
       , captures <- match rest end
       ]
 
-    containsOpenSequence = isJust . openUnresolvedSequence
+    containsOpenSequence = isOpenSequenceExpression
 
     ends [] _ = [limitCursor]
     ends (StepTokens tokens : _) cursor =

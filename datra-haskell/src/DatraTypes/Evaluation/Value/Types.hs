@@ -171,6 +171,7 @@ module Evaluation.Value.Types
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , primitiveTypeValue
   , anyTypeValue
   , ordinalTypeValue
@@ -1596,6 +1597,9 @@ valueFreeOccurrences value = case valueView value of
     DependentDeclarationValueForm decl ->
       valueFreeOccurrences (declarationEffectivePayload decl)
     _ -> Set.empty
+
+valueContainsOpenInhabitant :: InterpretedValue -> Bool
+valueContainsOpenInhabitant = not . Set.null . valueFreeOccurrences
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeOpenTypeValue

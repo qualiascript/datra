@@ -4998,7 +4998,7 @@ testPr3eConditionalAndRefinement = do
         ] scCount
   writeIORef condCount 0
   valCount <- req "eval counted condition fixture"
-    (executeExpressionInScope scopeWithBump (FunctionApplication (ref "check_once_fn") bumpFnExpr) >>= canonicalValueText)
+    (evaluateExpressionInScope scopeWithBump (FunctionApplication (ref "check_once_fn") bumpFnExpr) >>= canonicalValueText)
   finalCount <- readIORef condCount
   assertEqual "counted if evaluates to then arm" "10" valCount
   assertEqual "condition is evaluated exactly once during execution" 1 finalCount

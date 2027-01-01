@@ -197,6 +197,7 @@ module Evaluation.Value
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , isEmptyMap
   , anyTypeValue
   , ordinalTypeValue

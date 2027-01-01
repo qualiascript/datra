@@ -198,6 +198,7 @@ module DatraTypes
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
   , negateSymbolicTerm
@@ -1125,6 +1126,7 @@ import Evaluation.Value
   , symbolicTermOf
   , symbolicTermFreeOccurrences
   , valueFreeOccurrences
+  , valueContainsOpenInhabitant
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
   , negateSymbolicTerm

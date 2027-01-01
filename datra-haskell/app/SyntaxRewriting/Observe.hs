@@ -61,6 +61,7 @@ import DatraTypes
   , isBlockCaptureTarget
   , isLazySyntaxCaptureTarget
   , preparedDependentSlotExpectedType
+  , valueContainsOpenInhabitant
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation
@@ -393,10 +394,15 @@ observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate 
     Right value -> SemanticProved value
     Left failure@(UnknownIdentifier _) -> classifyInterpretingError failure
     Left failure
-      | not (isDispatchRejectionError failure)
-      , hasLazySyntaxCapture captures ->
+      | hasLazySyntaxCapture captures
+      , not (isDispatchRejectionError failure) || any captureHasOpenInhabitant captures ->
           SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
       | otherwise -> classifyInterpretingError failure
+  where
+    captureHasOpenInhabitant capture = case completedCaptureState capture of
+      CaptureSemantic _ (SemanticProved value) _ -> valueContainsOpenInhabitant value
+      CaptureDeferredTarget _ (SemanticProved value) _ -> valueContainsOpenInhabitant value
+      _ -> False
 
 -- | Atomically construct a 'SelectedCandidate' together with its return
 -- observation so no uninitialized placeholder observation ever exists.

@@ -22,8 +22,10 @@ import Evaluation.Arguments (argumentAlternatives)
 import Evaluation.Construction (makeNothing)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
-  ( AtlasMapFederationRefutation
+  ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
+  , AtlasMapFederationRefutation
       (AtlasMapFederationSpecificationHasNoMatchingMember)
+  , AtlasMapFederationUncertainty (NoAtlasMapFederationDecisionProcedure)
   , FunctionFailure (..)
   , InterpretingError
       ( AtlasMapFederationOperationRefuted
@@ -76,6 +78,16 @@ specifyValuesWithoutEvidence source target
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   | Just NeverForm <- exactValueForm target = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  | valueContainsOpenInhabitant source =
+      case decideValueSubfederation source target of
+        DecisionProved () -> Right (withSpecificationTargetEvidence target source)
+        DecisionRefuted ->
+          Left (AtlasMapFederationOperationRefuted
+            AtlasMapFederationSpecificationHasNoMatchingMember)
+        DecisionUndecidable ->
+          Left (AtlasMapFederationOperationUndecidable
+            (NoAtlasMapFederationDecisionProcedure
+              AtlasMapFederationSpecification))
   -- Generic functions retain an existential-package view for application,
   -- but function specification must continue to compare their signatures.
   -- Otherwise the target's auxiliary dependent-sum view incorrectly treats

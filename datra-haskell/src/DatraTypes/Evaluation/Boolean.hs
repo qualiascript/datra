@@ -83,7 +83,7 @@ subfederationValues
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 subfederationValues source target
-  | isOpenValue source || isOpenValue target =
+  | valueContainsOpenInhabitant source || valueContainsOpenInhabitant target =
       case decideValueSubfederation source target of
         DecisionProved () -> Right (makeBoolean DatraTrue)
         DecisionRefuted -> Right (makeBoolean DatraFalse)
@@ -107,7 +107,7 @@ equalValues
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 equalValues left right
-  | isOpenValue left || isOpenValue right =
+  | valueContainsOpenInhabitant left || valueContainsOpenInhabitant right =
       if valuesProveEqual left right
         then Right (makeBoolean DatraTrue)
         else case decideFederationDisjointness (inhabitantBound left) (inhabitantBound right) of
@@ -181,9 +181,6 @@ compareBooleanValues rel mkTerm left right = do
     DecisionUndecidable -> do
       boolType <- makeBooleanType
       Right (makeInhabitantValue boolType (mkTerm (symbolicTermOf left) (symbolicTermOf right)))
-
-isOpenValue :: InterpretedValue -> Bool
-isOpenValue value = not (null (valueFreeOccurrences value))
 
 subfederationFlag :: InterpretedValue -> InterpretedValue -> DatraBoolean
 subfederationFlag source target =

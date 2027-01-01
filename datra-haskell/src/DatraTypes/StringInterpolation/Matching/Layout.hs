@@ -316,6 +316,13 @@ syntaxNode expression = buildNode expression $ case expression of
       | Just (first, rest) <- openUnresolvedSequence inner =
           emitEnclosed OpenParenthesis CloseParenthesis
             (emitSequence DelimitedSequence first rest)
+      | Just items <- openTerminatedSequence inner =
+          emitEnclosed OpenParenthesis CloseParenthesis $ do
+            spanned <- emitSeparatedItems (NonEmpty.toList items)
+            _ <- emitSeparator SemicolonSeparator
+            pure (ItemsNode DelimitedSequence AtlasMap spanned)
+      | AtlasMap [] <- inner =
+          emitEnclosed OpenParenthesis CloseParenthesis (pure (LeafUnit UnitOpaque))
       | AtlasMap members@(_ : _) <- inner =
           emitEnclosed OpenParenthesis CloseParenthesis
             (ItemsNode DelimitedSequence AtlasMap <$> emitSeparatedItems members)
