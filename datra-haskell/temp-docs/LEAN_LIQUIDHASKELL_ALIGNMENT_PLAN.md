@@ -40,20 +40,19 @@ After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
 All three `Pagination` modules, the six projections of
-`Atlas.Morphism.Evaluation.Internal` and all 45 `AtlasTransposals` modules
-are aligned. The focused `Charter.Map.Witness` proof and client pass.
-Check `Charter.Adjunction` next, followed by `Charter.Internal` and the
-public `Charter` facade. Close all three workers together after checking
-`chartMap`, `charterFunctorHom`, both Hom inverses and both naturalities
-through the combined public client. Keep the supplied inverse on
-off-image successes and project all four laws from the same record.
+`Atlas.Morphism.Evaluation.Internal`, all 45 `AtlasTransposals` modules
+and all 72 `Charter` workers are aligned. The public `Charter` check
+reuses 167 interfaces. Its two clients verify the chart map, both hom
+inverses and both naturalities through the actual exports. Both clients
+reuse their successful baselines and all 53 rejection cases.
 
-All 117 modules needed by `Charter.Map.Witness` also occur in the
-167-module public `Charter` build. The intervening roots
-`Charter.Adjunction` and `Charter.Internal` need 160 and 166 modules.
-With 153 checks cached through `Charter.Lower.WitnessObservation`, the three larger closures
-need 7, 13 and 14 additional checks respectively. These counts overlap.
-Each Dominion constructor shares 84 dependencies with the witness.
+Start with the ranked and chained Dominion traversals. Both have native
+Lean proofs and runtime tests for off-image lookup. The ranked component
+law is checked. Supply the corresponding chained law and transfer both
+to the stable constructors at the actual retained targets. Check the
+coalition insertion, the component decoder and the resulting owners
+through the public constructors. The two roots share 133 modules.
+Their combined plan needs 60 fresh checks out of 146, with 86 reusable.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
 
@@ -535,8 +534,8 @@ The inventory check passes with 2,191 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 288 inventoried modules have executable models. Of these, 269 are
-aligned and 19 are partial. Thirteen need construction or contract work.
+All 288 inventoried modules have executable models. Of these, 272 are
+aligned and 16 are partial. Ten need construction or contract work.
 Four need representation changes for federation separation, stable Kan
 observations, the Day tensor and the commutative monad. Both Kleisli
 modules need proof coverage.
@@ -1495,7 +1494,10 @@ The full image checks report unexpanded default branches in
 `AtlasTransversal.Image.Observation` (depth 3), `Charter.Image.Composition`
 (depths 3 and 8–11), `Charter.Hom.WitnessLeftInverse` (9),
 `Charter.Hom.RightInverse` (6) and `Charter.Lower.WitnessObservation`
-(7–9). Each passes its complete module check.
+(7–9). Both witnessed naturality proofs have the same warning at
+depth 6. It also occurs in the functor identity proof at depths 5
+and 7 and in the composition proofs at depths 8–10. All pass their
+complete module checks.
 
 In the pinned checker,
 `Bare.Axiom.strengthenSpecWithMeasure` strengthens the original assertion,
@@ -1555,10 +1557,10 @@ memory-constrained export. Resource settings alone do not force a check.
 | `DomanialInclusion.Internal` | 33 / 119 | 3,749 s | 0 |
 | `DomanialInclusion` | 41 / 127 | 5,064 s | 0 |
 | `Charter.Map.Witness` | 0 / 117 | — | 0 |
-| `Charter.Adjunction` | 7 / 160 | 1,330 s | 0 |
-| `Charter.Internal` | 13 / 166 | 2,138 s | 0 |
-| `Charter` | 14 / 167 | 2,319 s | 0 |
-| `DomanialInclusion` + `Charter` | 55 / 208 | 7,383 s | 0 |
+| `Charter.Adjunction` | 0 / 160 | — | 0 |
+| `Charter.Internal` | 0 / 166 | — | 0 |
+| `Charter` | 0 / 167 | — | 0 |
+| `DomanialInclusion` + `Charter` | 41 / 208 | 5,064 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 39 / 99 | 1,844 s | 0 |
 | `AtlasMerge` | 27 / 87 | 1,171 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
@@ -1731,7 +1733,7 @@ finish consumers before opening unrelated proof work.
 | DataTransformations | Presheaf actions are lawful and Kan and Day operations descend to the intended quotients. | Tie laws to the stored actions. Kan elimination respects stable reindexing. Day elimination respects reindexing in both factors. Establish the Kan universal property, the Day tensor and its unit. The Kan and navigation branch is independent of confederation tensor proofs. |
 | DataTransformations | The extra executable monad and Kleisli APIs satisfy their actual laws. | After Day, check natural unit and join, monad and Fubini laws, then category and run, return and sequence equations. This code scope extends beyond the preprint's symmetric monoidal conclusion. |
 | AtlasConfederations | Merge, sequence and concat consume the same owning-image contracts. Confederations carry matching presentations and selected component endpoints. | Native inclusion lookup retains the selected tag, target trace, datum and chosen inverse. Reject mismatched tags, components and composition endpoints. Preserve duplicate Atlas values at distinct tags. Require horizontal sum reindexing to preserve each selected witness and check both directions through the public API. |
-| Cartography | `Charter.Map.Witness`, `Charter.Adjunction` and `Charter.Internal` export the completed public adjunction. | Reuse the shared payload evidence and check the current source in bounded batches. The focused map client passes. Verify the combined public adjunction client before closing the three workers together. |
+| Cartography | The public adjunction retains the supplied maps, both inverses and both naturalities. | Keep the two Charter clients current. For ranked and chained Dominion traversals, check the retained Atlas, coalition insertion and component decoder at the public constructors. |
 
 The indexed constructor and hom clients both import the public
 `DomanialInclusion` and `StableAtlasTransversal` modules. Plan the public
@@ -1854,7 +1856,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 | --- | --- | --- |
 | Chains below `ω^ω`, finite folios and normalized page elements | Public `DatraOrdinal` arithmetic and enumeration have executable proofs. `Consolidation.Internal` checks all three public category instances. Stored count and normalized occurrence semantics are agreed and regression-tested. | Review necessary public contracts before broad recompilation; no further folio convention decision is pending. |
 | Atlas functors, dependent data and covered images | The owning path and whole-pair image laws are available. Raw scalar validity does not certify the heterogeneous cell: `Eq PageElementCell` ignores its payload. | Use original owning witnesses in production constructors. Keep generic raw-to-semantic interpretation hypotheses explicit; no fabricated-payload equality may close an ownership obligation. |
-| `DomInc ⊣ Coa` and the Cartography adjunction | Lean supplies both semantic adjunctions. Both the native Domanial worker and indexed `coaToDomInc` adapter pass their full checks. The raw assembly and its production semantic bridge build; the abstract forward carrier is modeled by `Produced` and the indexed public client passes. The public hom client verifies both inverses and naturalities on the assembled maps. | Check the corresponding Charter bundle through its public maps. Semantic arrow equality does not identify all native choices of partial inverse. |
+| `DomInc ⊣ Coa` and the Cartography adjunction | Lean supplies both semantic adjunctions. The native Domanial worker and indexed `coaToDomInc` adapter pass their full checks. The indexed client checks the `Produced` carrier. Both public hom clients check both inverses and both naturalities on the assembled maps. | Preserve each supplied partial inverse, including its off-image results. Semantic equality alone leaves these choices open. |
 | Confederations and the Atlas tensor | `StableAtlasFamily` requires a tag-to-leaf equivalence and exact component equality. The indexed tree selects the components. The component Hom constructor and composition still admit unrelated owners. | Repair the representation before proving tensor coherence. The existing semantic result covers finite presentations; arbitrary countable merging is not established. |
 | Federations | [`Separation.checked_iff`](../../datra-lean/Executable/Atlas/FederationEvidence.lean) characterizes valid hints by actual page orders, cell lookups and accepted data. `Federation.certifies` proves the predicate required by `Certifies.interpret`. | Check each Haskell hint against those owners, including the page and ordinal of the corresponding cell. Federation evidence is independent of the confederation tensor. |
 | Presheaves, navigations and expeditions | `DataTransversal` checks identity, composition and naturality for the stored actions. `StableDataTransversal` and `StableConfederalData` store unrefined law callbacks. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps require that owner for each navigation into the stored presheaf. | Attach equations to the retained actions and exact owners. The Atlas map federation must provide representative coverage for the actual forgotten presheaf. |
@@ -2741,10 +2743,8 @@ need to be in place to begin a particular proof.
    [Lean ownership lemmas](../../datra-lean/Executable/PageElementOwnership.lean) ·
    [Cell representation](../src/DatraCore/Atlases/Core/PageElements/Structure.hs)
 
--  **Close Charter using the shared owning-image contracts.** Verify
-   `Charter.Map.Witness`, `Charter.Adjunction` and `Charter.Internal` together
-   with the public clients for the actual chart map, both hom inverses and
-   both naturalities. Reuse Domanial's checked `PublicInsertion` assembly
+-  **Reuse the checked insertion laws at the stable constructors.**
+   Use Domanial's checked `PublicInsertion` assembly
    for the ranked and chained traversals. Its reconstructed arrow agrees
    after semantic interpretation. Callers can supply partial inverses that
    agree on the image and differ elsewhere. Preserve each supplied inverse
@@ -4265,10 +4265,17 @@ underlying normalized datum in `Charter.Counit.Observation` (73).
 In the other direction, `Charter.Image.Equality` uses canonical ranks
 to identify full charted images (38). `chartLiftLowerForImage` recovers
 the original charted output (122). `chartHomEquivFromAt` identifies
-the public lowering at the supplied witnesses (64).
+the public lowering at the supplied witnesses (64). The public
+`chartHomEquivRightInverse` passes 93 constraints.
 
-The combined adjunction client requires the public `Charter` interface,
-both inverse proofs and the two naturality proofs.
+Source-side naturality passes 158 constraints for the complete lifted
+image and 129 for the witnessed equation. Target-side naturality passes
+194 on the lifted image, 40 on the actual map in `chartMapWitnessAt`
+and 188 for the witnessed equation. `Charter.Adjunction` checks all four
+methods together (69). The functor preserves identity and composition
+on complete output data (119 and 216) and through the public witnesses
+(74 and 246). The full interface export for the witnessed identity and
+composition proofs uses a 64 GB heap cap and compacting GC.
 
 In [Lean](../../datra-lean/Executable/Atlas/CharterTransversal.lean),
 `cachedMapForWitness` retains the raw order, inverse and coverage operation.
@@ -4346,7 +4353,7 @@ counit, map, functor, lift, lower, hom maps, laws and bundle projections.
 It defines no additional operations. The public
 [`Charter`](../src/DatraCore/Atlases/Derived/Cartography/Charter/Charter.hs)
 also exposes allocation and coverage operations and keeps `chartedDatumValid`
-internal. Verify this public root before the combined client. Through
+internal. Both re-export modules pass their interface checks. Through
 `Charter` alone, the client applies `charterFunctorHom`, `chartHomEquivTo`
 and `chartHomEquivFrom`. It compares their results with `chartMap`,
 `chartLift` and composition with the counit. Each operation also has a
@@ -4354,9 +4361,12 @@ case that drops the required owner or inverse evidence. For
 `charterFunctorHom`, two independent cases remove the requirement that
 the decoder return certified data and the law that it recover covered
 inputs. The same client projects all four laws from both
-`cartographyAdjunction` and `cartographyLemma`. GHC accepts the baseline
-and all 42 negative cases. LiquidHaskell still needs to accept the
-baseline and reject each case.
+`cartographyAdjunction` and `cartographyLemma`. LiquidHaskell accepts the
+baseline and rejects all 42 incorrect claims across two batches of 21.
+The witness client covers 11 further claims. All 53 cases and the two
+baselines reuse their checked results in 0.3 seconds with zero compiler
+calls. With the map client cached, checking the adjunction takes 1,112.7
+seconds, including 500.8 seconds of cooling.
 
 `checkCartographyLaws` applies both inverse laws and both naturality laws
 from each export. It checks the actual images independently, including
@@ -4616,8 +4626,8 @@ make -C datra-haskell verify-liquid-plan \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(indexed (native|ordered) construction |charted (ordered|image) coverage |[Cc]harter (coverage |lift inverse ))' \
   GUARD_BATCH_SIZE=20 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# Once the facade is current, the two clients need five cold calls or three with the witness pair cached.
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
+# Both clients need five cold calls. Repeat runs reuse both baselines and all three rejection batches.
+GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=21 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Exact primitive image and retained owning component (two compiler calls)
@@ -4876,9 +4886,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [Charter.Adjunction](../src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs) | C | Medium | Complete current-source validation of both hom inverses and both naturalities through the public `CartographyAdjunction` bundle. |
-| [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | Medium | Check the re-exported constructors and adjunction laws through the public `Charter` facade and its combined client. |
-| [Charter.Map.Witness](../src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs) | C | Medium | The full proof covers `chartMapAt`. The focused client checks `chartMap` and `charterFunctorHom`. Check `charterFunctorHom` again through the public adjunction alongside the hom maps and all four laws. |
 | [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | Medium | Transfer the checked ranked coalition/component inverse and retained target into its stable assembly contract. |
 | [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | Medium | Thread the retained target, coalition insertion and component inverse evidence through the completed stable constructor. |
 | [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C | Medium | Require equal selected witnesses at each reindexed tag and matching owners for paired arrows. Check the public structural maps, their inverse pairs and the complete paths against the Lean coherence laws. |

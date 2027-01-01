@@ -18356,7 +18356,7 @@
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -22746,7 +22746,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Witness.hs",
       "module": "Charter.Map.Witness",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -23621,7 +23621,7 @@
       "module": "Charter.Adjunction",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Adjunction.hs",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "refinements": [
         "cartographyAdjunction",
         "cartographyLemma"
