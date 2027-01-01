@@ -18956,7 +18956,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "module": "StableConfederalData.Presheaf",
       "lean_target": "Datra.Executable.StableConfederalData",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "applyConfederalAction",
         "stableConfederalData",

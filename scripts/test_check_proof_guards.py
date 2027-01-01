@@ -526,6 +526,8 @@ class BatchedGuardTests(unittest.TestCase):
     def test_confederal_presheaf_shares_the_action_checks_and_tests_each_inverse(self):
         source = guards.CONFEDERAL_PRESHEAF_SOURCE
         cases = guards.CONFEDERAL_PRESHEAF_GUARDS
+        # Reduce both inverse applications before checking the negative batch.
+        self.assertIn('LIQUID "--etabeta"', source)
         _, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 25))
         self.assertEqual(len(batch.spans), 25)
         self.assertIn("composeAtlasConfederationHoms g f", source)

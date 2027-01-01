@@ -2650,6 +2650,7 @@ CONFEDERAL_PRESHEAF_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
 module ConfederalPresheafPublicGuard where
 import AtlasConfederation.Hom (AtlasConfederationHom, composeAtlasConfederationHoms, identityAtlasConfederationHom)
 import StableConfederalData.Presheaf

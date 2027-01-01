@@ -5,6 +5,7 @@
 {-# LANGUAGE TypeFamilyDependencies #-}
 #include "../../../LiquidPlugin.h"
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 
