@@ -231,7 +231,7 @@ stepCandidate env expr maybeOcc candidate restSearch step frames = do
         let progressedEnv = candidateStateScope cstate
             rawTerminal = ordinaryOutcome NoDeclarations NoSelection (finalizeOrdinaryShape terminalSource)
         termOcc <- freshOccurrence
-        let (terminalOutcome, _) = finalizeNodeEffects eval progressedEnv terminalSource termOcc rawTerminal []
+        let (terminalOutcome, _) = finalizeNodeEffects eval progressedEnv termOcc rawTerminal []
             nextStep = runCandidateM (k terminalOutcome) cstate
         stepCandidate env expr maybeOcc candidate restSearch nextStep frames
       AwaitBlockedTarget cap out childRejs missing fallback k ->
@@ -544,10 +544,10 @@ finishLeaf
   -> [CandidateRejection]
   -> StackFrames
   -> StackM StackResult
-finishLeaf env origExpr maybeOcc outcome rejections frames = do
+finishLeaf env _origExpr maybeOcc outcome rejections frames = do
   eval <- askEvaluator
   occ <- maybe freshOccurrence pure maybeOcc
-  let (finalOutcome, finalRejections) = finalizeNodeEffects eval env origExpr occ outcome rejections
+  let (finalOutcome, finalRejections) = finalizeNodeEffects eval env occ outcome rejections
   returnTree (ReadyTree finalOutcome finalRejections) frames
 
 returnTree :: RewriteTree -> StackFrames -> StackM StackResult

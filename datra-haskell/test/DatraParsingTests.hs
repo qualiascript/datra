@@ -1694,8 +1694,8 @@ regressionTests = do
     0
     [ref "true", natural 1, AST.minus (natural 2)]
   namedCondition <- parseSource (unlines
-    [ "(valid := ({parsed : Any} -> Bool) (do yield true)"
-    , "parse := (Any -> Int) (do yield 1)"
+    [ "(valid := (Any -> Bool) (do yield true)"
+    , "parse := (Any -> Any) (do yield Int)"
     , "input := 0"
     , "accepted := 1"
     , "fallback := 2"

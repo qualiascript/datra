@@ -516,11 +516,11 @@ finalizeNonPublishing
   -> [CandidateRejection]
   -> f ReadySlot
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizeNonPublishing effectOrigExpr buildExpr baseScope maybeOcc rejections allSlots = do
+finalizeNonPublishing _effectOrigExpr buildExpr baseScope maybeOcc rejections allSlots = do
   eval <- askEvaluator
   let raw = ordinaryOutcome NoDeclarations NoSelection (buildExpr allSlots)
   occ <- maybe freshOccurrence pure maybeOcc
-  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope effectOrigExpr occ raw rejections
+  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope occ raw rejections
   pure (ReadyTree finalOutcome finalRejections, [])
 
 maybeThenContainerSpec :: Expression -> EvaluationIdentity -> ContainerSpec MaybeThenSlots

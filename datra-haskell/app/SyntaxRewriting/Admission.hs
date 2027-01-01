@@ -16,7 +16,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
-  , Expression
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
   , stripOuterDeclarationModifier
@@ -203,12 +202,11 @@ admitBlockEffects evaluate baseScope allEffects =
 finalizeNodeEffects
   :: SyntaxEvaluator
   -> Scope
-  -> Expression
   -> DeclarationOccurrence
   -> RewriteOutcome
   -> [CandidateRejection]
   -> (RewriteOutcome, [CandidateRejection])
-finalizeNodeEffects evaluate env origExpr occ outcome rejections =
+finalizeNodeEffects evaluate env occ outcome rejections =
   case declarationEffectsForOutcome occ outcome of
     firstEffect : restEffects ->
       ( outcome
@@ -220,7 +218,7 @@ finalizeNodeEffects evaluate env origExpr occ outcome rejections =
     [] -> case rejections of
       _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
         let fallbackObs = observeSemantic evaluate env (ObserveExpression (outcomeExpression outcome))
-            (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections
+            (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked fallbackObs rejections
             nextDecls = case NonEmpty.nonEmpty (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked) of
               Nothing -> outcomeDeclarations outcome
               Just nonEmptyEffects | not (null blocked) -> UnadmittedDeclarations nonEmptyEffects

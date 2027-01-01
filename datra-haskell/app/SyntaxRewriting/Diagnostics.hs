@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-
 module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , syntaxRejectionFailure
@@ -8,7 +6,6 @@ module SyntaxRewriting.Diagnostics
   ) where
 
 import DatraLanguage.AST (Expression)
-import DatraLanguage.AST.Surface (pattern UnresolvedApplication)
 import DatraLanguage.Diagnostics
   ( DatraError (..)
   , SourceSpan
@@ -99,21 +96,18 @@ flattenCandidateRejections = concatMap flatten
       flattenCandidateRejections (candidateRejectionChildren rejection)
 
 filterFallbackRejectionsAndBlocked
-  :: Expression
-  -> SemanticObservation
+  :: SemanticObservation
   -> [CandidateRejection]
   -> ([CandidateRejection], [RewriteDeclarationEffect])
-filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections =
+filterFallbackRejectionsAndBlocked fallbackObs rejections =
   (filteredRejs, blocked)
   where
-    filteredRejs = case origExpr of
-      UnresolvedApplication (_ : _ : _) -> case fallbackObs of
-        SemanticPublicationBlocked missing ->
-          causedBy (missingDeclarationError missing) rejections
-        SemanticRefuted failure ->
-          causedBy failure rejections
-        _ -> []
-      _ -> rejections
+    filteredRejs = case fallbackObs of
+      SemanticPublicationBlocked missing ->
+        causedBy (missingDeclarationError missing) rejections
+      SemanticRefuted failure ->
+        causedBy failure rejections
+      _ -> []
     blocked =
       [ DeclarationPublicationBlocked pub
       | rejection <- filteredRejs
