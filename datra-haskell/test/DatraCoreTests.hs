@@ -1151,6 +1151,15 @@ testOwnedPageElements = do
     mapM_ (\page -> assert "one-page native ownership retains the complete origin through padding"
       (at page == Just (origin, origin))) [0, 1, 100]
 
+atlasLookupRecovers :: Atlas a s d o f -> OwnedPageElement.OwnedPageElement s object -> Bool
+atlasLookupRecovers owner owned =
+  let elements = atlasPageElements owner
+      raw = AtlasOwnership.atlasOwnedElement owner owned
+  in OwnedPageElement.ownedPageElementLookup elements owned `seq`
+    case pageElementIndex elements (pageElementPage raw) (pageElementPosition raw) of
+      Nothing -> False
+      Just index -> withPageElement (atlasPageCell owner index) (sameOccurrenceObservations raw)
+
 testAtlasOwnedElements :: IO ()
 testAtlasOwnedElements =
   pagination threePageFolio $ \pages ->
@@ -1183,6 +1192,14 @@ testAtlasOwnedElements =
             (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0)))
 
         let elements = atlasPageElements owner
+        assert "Atlas lookup recovers the complete padded and normalized cells"
+          (OwnedPageElement.withIndexedPageElement elements 100 (finiteOrdinal 5)
+            (\_ owned -> atlasLookupRecovers owner owned
+              && atlasLookupRecovers owner (AtlasOwnership.normalizeAtlasOwnedElement owner owned)) == Just True)
+        assert "Atlas origin lookup and construction select the same complete cell"
+          (OwnedPageElement.withOriginPageElement elements $ \owned ->
+            atlasLookupRecovers owner owned && withPageElement (atlasOriginCell owner)
+              (sameOccurrenceObservations (AtlasOwnership.atlasOwnedElement owner owned)))
         case (pageElementIndex elements 100 (finiteOrdinal 5),
               pageElementIndex elements 1 (finiteOrdinal 1)) of
           (Just high, Just low) ->
@@ -1195,6 +1212,12 @@ testAtlasOwnedElements =
                   agrees packed = withPageElementArrow packed $ \mapped ->
                     sameOccurrenceObservations (arrowSource mapped) normalized
                       && sameOccurrenceObservations (arrowTarget mapped) intermediate
+              let replacement = padded { RawPageElement.pageElementCell = RawPageElement.pageElementCell intermediate }
+              assert "an unchanged padded trace cannot certify a different payload"
+                (pageElementTraceValid elements replacement
+                  && withPageElement (atlasPageCell owner high) (\selected ->
+                       sameOccurrenceObservations selected padded
+                         && not (sameOccurrenceObservations selected replacement)))
               assert "Atlas identity evaluates a padded arrow on the full spine"
                 ( agrees (mapAtlasMorphismArrow morphism edge)
                   && agrees (mapPaginationArrow (atlasMorphismPagination morphism) edge)

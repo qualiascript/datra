@@ -43,6 +43,22 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(change, guard)
             self.assertIn(retained, guard)
 
+    def test_atlas_reindexing_checks_the_payload_independently_of_its_lookup_key(self):
+        source = guards.ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE
+        cases = guards.ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 14)
+        self.assertIn("== Just (SomePageElement result)", baseline.source)
+        changed = cases["Atlas owned-element lookup excludes a replacement with the same trace"]
+        self.assertIn("== Just (SomePageElement candidate)", changed)
+        for field in ("pageElementPage", "pageElementPosition", "pageElementTrace"):
+            self.assertIn(f"{field} candidate == {field} (ownedPageElement source)", changed)
+        self.assertIn("atlasOwnedElement owner source", baseline.source)
+        self.assertIn("proofGuard = observedLookup", changed)
+        normalized = cases["Atlas owned-element lookup requires the normalization domain"]
+        self.assertIn("normalizeAtlasOwnedElement owner source", normalized)
+        self.assertNotIn("ownedPageElementDomain source", normalized)
+
     def test_native_lookup_guards_distinguish_trace_payload_and_owner(self):
         source = guards.OWNING_TRANSPOSAL_PUBLIC_SOURCE
         cases = guards.OWNING_TRANSPOSAL_PUBLIC_GUARDS

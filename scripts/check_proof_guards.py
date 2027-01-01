@@ -31892,16 +31892,20 @@ proofGuard = observedCell
 
 ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--ple-local" @-}
 {-@ LIQUID "--higherorder" @-}
 module AtlasOwnedElementPublicGuard where
-import Atlas (Atlas, atlasPageElements, normalizeAtlasElement)
+import Atlas (Atlas, atlasOriginCell, atlasPageElements, normalizeAtlasElement)
 import Atlas.Ownership
-import PageElements (PageElementDomain, pageElementDomain, pageElementTraceValid)
-import PageElements.Ownership (OwnedPageElement, ownedPageElementDomain, ownedPageElement)
-import PageElements.Structure (PageElement (..), PageElementCell)
+import PageElements (PageElementDomain, pageElementDomain, pageElementTraceValid, pageElementIndex, originPageElement)
+import PageElements.Ownership
+  ( OwnedPageElement, ownedPageElementDomain, ownedPageElement, withOriginPageElement
+  , pageElementLookupResult, ownedPageElementLookup )
+import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell)
+{-@ opaque-reflect pageElementIndex @-}
 
 {-@ observedRaw :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
@@ -31930,67 +31934,82 @@ observedDomain owner source = ownedPageElementDomain (normalizeAtlasOwnedElement
 rawCell :: PageElement s object -> PageElementCell
 rawCell (PageElement _ _ _ cell) = cell
 
+{-@ ple observedCell @-}
 {-@ observedCell :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
            ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
       -> {cell:PageElementCell | cell == rawCell (ownedPageElement source)} @-}
 observedCell :: Atlas a s d o f -> OwnedPageElement s object -> PageElementCell
 observedCell owner source = rawCell (observedNormalize owner source)
+
+-- The supplied candidate has the right page, position and trace. The
+-- native lookup must still recover the owned input, including its cell.
+{-@ observedLookup :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> candidate:{PageElement s other |
+           pageElementPage candidate == pageElementPage (ownedPageElement source)
+           && pageElementPosition candidate == pageElementPosition (ownedPageElement source)
+           && pageElementTrace candidate == pageElementTrace (ownedPageElement source)}
+      -> {result:PageElement s object | result == ownedPageElement source
+           && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+                (pageElementPage candidate) (pageElementPosition candidate)) == Just (SomePageElement result)} @-}
+observedLookup :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s other -> PageElement s object
+observedLookup owner source _ = ownedPageElementLookup (atlasPageElements owner) source `seq`
+  atlasOwnedElement owner source
+
+{-@ observedNormalizedLookup :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object | result == normalizeAtlasElement owner (ownedPageElement source)
+           && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+                (pageElementPage result) (pageElementPosition result)) == Just (SomePageElement result)} @-}
+observedNormalizedLookup :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+observedNormalizedLookup owner source =
+  let normalized = normalizeAtlasOwnedElement owner source
+  in observedLookup owner normalized (ownedPageElement normalized)
+
+{-@ observedOrigin :: owner:Atlas a s d o f
+      -> {result:SomePageElement s | result == originPageElement (atlasPageElements owner)} @-}
+observedOrigin :: Atlas a s d o f -> SomePageElement s
+observedOrigin owner = withOriginPageElement (atlasPageElements owner) $ \source ->
+  SomePageElement (observedLookup owner source (ownedPageElement source))
+
+{-@ observedAtlasOrigin :: owner:Atlas a s d o f
+      -> {result:SomePageElement s | result == originPageElement (atlasPageElements owner)} @-}
+observedAtlasOrigin :: Atlas a s d o f -> SomePageElement s
+observedAtlasOrigin = atlasOriginCell
 """
 
 ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS = {
-    "Atlas owned-element observation requires its actual domain": r"""
-{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard owner source = observedRaw owner source
-""",
-    "Atlas owned-element observation retains the complete raw source": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {result:PageElement s object | result /= ownedPageElement source} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard = observedRaw
-""",
-    "Atlas owned-element observation is valid at the actual owner": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {result:PageElement s object | not (pageElementTraceValid (atlasPageElements owner) result)} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard = observedRaw
-""",
-    "Atlas owned-element normalization requires its actual domain": r"""
-{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard owner source = observedNormalize owner source
-""",
-    "Atlas owned-element normalization retains the complete normalized source": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {result:PageElement s object |
-           result /= normalizeAtlasElement owner (ownedPageElement source)} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard = observedNormalize
-""",
-    "Atlas owned-element normalization retains the actual domain": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {domain:PageElementDomain s | domain /= ownedPageElementDomain source} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElementDomain s
-proofGuard = observedDomain
-""",
-    "Atlas owned-element normalization retains the original cell": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {cell:PageElementCell | cell /= rawCell (ownedPageElement source)} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElementCell
-proofGuard = observedCell
-""",
+    "Atlas owned-element " + claim: public_observation_guard(
+        ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observed" + method, original, changed,
+        delegate_postcondition=True)
+    for claim, method, original, changed in (
+        ("observation retains the complete raw source", "Raw", "result == ownedPageElement", "result /= ownedPageElement"),
+        ("observation is valid at the actual owner", "Raw", "pageElementTraceValid (atlasPageElements owner) result",
+         "not (pageElementTraceValid (atlasPageElements owner) result)"),
+        ("normalization retains the complete normalized source", "Normalize", "result ==", "result /="),
+        ("normalization retains the actual domain", "Domain", "domain ==", "domain /="),
+        ("normalization retains the original cell", "Cell", "cell ==", "cell /="),
+        ("lookup recovers the complete original", "Lookup", "== Just", "/= Just"),
+        ("lookup excludes a replacement with the same trace", "Lookup",
+         "Just (SomePageElement result)", "Just (SomePageElement candidate)"),
+        ("lookup recovers the normalized occurrence", "NormalizedLookup", "== Just", "/= Just"),
+        ("lookup recovers the owning origin", "Origin", "== originPageElement", "/= originPageElement"),
+        ("lookup agrees with the Atlas origin", "AtlasOrigin", "== originPageElement", "/= originPageElement"),
+    )
 }
+# Weaken input obligations only on direct calls into the owning API.
+for claim, method in (
+    ("observation requires its actual domain", "Raw"),
+    ("normalization requires its actual domain", "Normalize"),
+    ("lookup requires the actual domain", "Lookup"),
+    ("lookup requires the normalization domain", "NormalizedLookup"),
+):
+    ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element " + claim] = public_observation_guard(
+        ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observed" + method,
+        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)", "True")
 
 OWNING_TRANSPOSAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}

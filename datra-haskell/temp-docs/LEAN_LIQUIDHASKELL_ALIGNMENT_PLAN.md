@@ -535,7 +535,7 @@ for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,027 distinct qualified Lean names in the
-manifest and checks the axioms of 1,550 declarations. Its selection covers
+manifest and checks the axioms of 1,554 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -543,7 +543,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,396 use only
+Of these declarations, 154 require no axioms. The other 1,400 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -551,8 +551,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,550 roots and 657 other name checks. The
-shared run with 36 individual Atlas checks took 7.7 seconds.
+Both modes select the same 1,554 roots and 657 other name checks. The
+shared run with four individual Atlas lookup checks took 7.2 seconds.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1456,44 +1456,46 @@ memory-constrained export. Resource settings alone do not force a check.
 | Haskell root | Fresh checks / closure | Previous time for measured checks | Checks without timings |
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
+| `Atlas` | 0 / 40 | — | 0 |
+| `DataTransversal` | 0 / 79 | — | 0 |
 | `AtlasCoveredPageElement` | 0 / 47 | — | 0 |
-| `AtlasSequence.Inclusion` | 0 / 59 | — | 0 |
-| `AtlasSequence.Morphism` | 0 / 61 | — | 0 |
-| `AtlasSequence.MemberAction` | 0 / 62 | — | 0 |
-| `AtlasSequence.Order` | 0 / 80 | — | 0 |
-| `AtlasSequence` | 0 / 82 | — | 0 |
-| `AtlasMerge.Inclusion` | 0 / 56 | — | 0 |
-| `AtlasMerge.Component` | 0 / 57 | — | 0 |
-| `AtlasMerge.Order` | 0 / 69 | — | 0 |
-| `DatraOrdinal.Interval` | 0 / 5 | — | 0 |
-| `AtlasMerge.Preimage` | 0 / 50 | — | 0 |
-| `AtlasMerge.Naturality` | 0 / 59 | — | 0 |
-| `AtlasInclusionTrace` | 0 / 45 | — | 0 |
-| `AtlasMerge.Morphism` | 0 / 58 | — | 0 |
-| `AtlasOrderedInclusion` | 0 / 61 | — | 0 |
-| `AtlasMerge.InclusionAction` | 0 / 62 | — | 0 |
-| `AtlasMerge.Primitive` | 0 / 74 | — | 0 |
-| `Coalition.Element` | 18 / 84 | 1,333 s | 0 |
-| `Coalition.Action` | 16 / 82 | 1,129 s | 0 |
-| `StableAtlasTransversal.Core` | 19 / 88 | 1,477 s | 0 |
-| `StableAtlasTransversal` | 25 / 95 | 2,455 s | 0 |
-| `Coalition` | 27 / 97 | 2,724 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 45 / 117 | 4,059 s | 0 |
-| `DomanialInclusion.Internal` | 47 / 119 | 4,278 s | 0 |
-| `DomanialInclusion` | 53 / 127 | 5,590 s | 0 |
-| `Charter.Map.Witness` | 50 / 117 | 3,568 s | 0 |
-| `Charter` | 99 / 167 | 9,211 s | 0 |
-| `DomanialInclusion` + `Charter` | 134 / 208 | 13,688 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 0 / 99 | — | 0 |
-| `AtlasMerge` | 0 / 87 | — | 0 |
-| `AtlasConfederation.Presentation` | 0 / 42 | — | 0 |
-| `AtlasConfederation.Result` | 0 / 60 | — | 0 |
-| `AtlasConfederation.Internal` | 0 / 93 | — | 0 |
-| `AtlasConfederation` | 0 / 109 | — | 0 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 36 / 103 | 1,386 s | 15 |
+| `AtlasSequence.Inclusion` | 15 / 59 | 400 s | 0 |
+| `AtlasSequence.Morphism` | 17 / 61 | 472 s | 0 |
+| `AtlasSequence.MemberAction` | 18 / 62 | 532 s | 0 |
+| `AtlasSequence.Order` | 21 / 80 | 841 s | 0 |
+| `AtlasSequence` | 23 / 82 | 1,002 s | 0 |
+| `AtlasMerge.Inclusion` | 12 / 56 | 236 s | 0 |
+| `AtlasMerge.Component` | 13 / 57 | 313 s | 0 |
+| `AtlasMerge.Order` | 14 / 69 | 348 s | 0 |
+| `DatraOrdinal.Interval` | 1 / 5 | 2 s | 0 |
+| `AtlasMerge.Preimage` | 4 / 50 | 33 s | 0 |
+| `AtlasMerge.Naturality` | 15 / 59 | 486 s | 0 |
+| `AtlasInclusionTrace` | 2 / 45 | 29 s | 0 |
+| `AtlasMerge.Morphism` | 14 / 58 | 361 s | 0 |
+| `AtlasOrderedInclusion` | 2 / 61 | 237 s | 0 |
+| `AtlasMerge.InclusionAction` | 18 / 62 | 683 s | 0 |
+| `AtlasMerge.Primitive` | 15 / 74 | 609 s | 0 |
+| `Coalition.Element` | 6 / 84 | 841 s | 0 |
+| `Coalition.Action` | 4 / 82 | 510 s | 0 |
+| `StableAtlasTransversal.Core` | 8 / 88 | 1,129 s | 0 |
+| `StableAtlasTransversal` | 14 / 95 | 2,032 s | 0 |
+| `Coalition` | 16 / 97 | 2,301 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 33 / 117 | 3,809 s | 0 |
+| `DomanialInclusion.Internal` | 35 / 119 | 4,028 s | 0 |
+| `DomanialInclusion` | 43 / 127 | 5,343 s | 0 |
+| `Charter.Map.Witness` | 21 / 117 | 1,784 s | 0 |
+| `Charter` | 71 / 167 | 7,579 s | 0 |
+| `DomanialInclusion` + `Charter` | 112 / 208 | 12,643 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 40 / 99 | 1,996 s | 0 |
+| `AtlasMerge` | 28 / 87 | 1,324 s | 0 |
+| `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
+| `AtlasConfederation.Result` | 17 / 60 | 382 s | 0 |
+| `AtlasConfederation.Internal` | 13 / 93 | 1,621 s | 0 |
+| `AtlasConfederation` | 29 / 109 | 2,149 s | 0 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 23 / 103 | 1,169 s | 7 |
 
-The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`. Its focused
-plan reuses all 60 certificates. `AtlasConfederation.Internal` imports
+The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`.
+`AtlasConfederation.Internal` imports
 `StableAtlasTransversal.Core` directly for the stable arrow type. It needs
 no coalition construction or normalization wrapper.
 
@@ -3219,6 +3221,24 @@ without invoking the compiler. `testAtlasMembership` checks the restricted
 constructor, predicate constructor and stored presentation on pages 0, 1
 and 7, including the decoder miss at rank 3.
 
+[The Atlas ownership proofs](../../datra-lean/Executable/Atlas/Public.lean)
+also check lookup before and after normalization and at the actual origin.
+`ownedElement_lookup_iff` allows a candidate to supply the same page and
+position. Lookup returns that candidate exactly when the entire occurrence
+agrees with the owned input. The public client checks the distinction even
+when the trace matches. `testAtlasOwnedElements` uses the cell from page 1
+in place of the padded page 100 payload, keeping its coordinates and trace.
+Trace validation succeeds. The native lookup keeps the original value on
+page 100 and on its normalized page 2.
+
+`AtlasOwnedElementPublicGuard` rejects all 14 false claims. An unchanged
+replay reuses both checks in 0.3 seconds. The full-record
+recovery uses `ownedPageElementLookup` at the actual Atlas. The separate
+`atlasPageCell` contract gives trace and coordinate results. Its runtime
+test compares the chain and selected position independently of
+`Eq PageElementCell`. Propagating the full payload through the raw Atlas
+entry points remains part of the core work.
+
 ### Public Atlas morphisms and materialization
 
 [`Atlas.Morphism`](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs)
@@ -4417,6 +4437,9 @@ GHCRTS='-M24G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_BATCH_SIZE=16 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Materialized, symbolic and owning image observations
 make -C datra-haskell verify-liquid-plan MODULES='Atlas.Ownership AtlasTransversal.Image.Symbolic'
+GHCRTS='-M30G -K1G' make verify-proof-guards \
+  GUARD_CLIENTS=AtlasOwnedElementPublicGuard GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(materialized (image |identity image |output normalization )|symbolic composite image |owning image )' GUARD_BATCH_SIZE=43 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
@@ -4604,7 +4627,7 @@ The work code describes the obligation independently of its effort.
 | [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | Medium | Check the re-exported constructors and adjunction laws through the public `Charter` facade and its combined client. |
 | [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | Medium | Transfer the checked ranked coalition/component inverse and retained target into its stable assembly contract. |
 | [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | Medium | Thread the retained target, coalition insertion and component inverse evidence through the completed stable constructor. |
-| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Large | Complete the raw-interface review and propagate genuine native lookup/origin evidence through remaining Atlas constructors and eliminators. Trace validity and normalization do not certify an arbitrary cell payload. |
+| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Large | Complete the raw-interface review. Carry the full native cell through `atlasPageCell` and the remaining Atlas constructors and eliminators. Use a successful lookup or the actual origin as evidence. A matching trace permits a different payload. |
 | [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | Large | Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
 | [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Large | Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |
 | [Atlas.Morphism.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs) | C | Large | Finish the dependent-payload bridge and any remaining identity/composition assembly contracts over the actual owners. |
