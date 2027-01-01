@@ -34,6 +34,18 @@ theorem move (u : X ⟶ StaAtlTravInc.obj B) (a : B ⟶ C) (x : F.obj (op C)) :
 
 variable {R : Sort*}
 
+private theorem quotient_observer_iff {P : Sort*} (step : P → P → Prop) (read : P → R) :
+    (∀ ⦃p q⦄, step p q → read p = read q) ↔
+      ∃! observe : Quot step → R, ∀ p, observe (Quot.mk _ p) = read p := by
+  constructor
+  · intro law
+    refine ⟨Quot.lift read (fun _ _ h => law h), fun _ => rfl, ?_⟩
+    intro observe h
+    funext v
+    exact Quot.inductionOn v h
+  · rintro ⟨observe, h, _⟩ p q hstep
+    rw [← h p, ← h q, Quot.sound hstep]
+
 /-- The condition on a rank-polymorphic observer of the three fields. -/
 def Respects (read : Representative F X → R) : Prop :=
   ∀ ⦃p q⦄, Move F X p q → read p = read q
@@ -45,15 +57,8 @@ def eliminate (read : Representative F X → R) (law : Respects read) : Value F 
 each observation of values must agree across every single lookup. -/
 -- ALIGN: STADATRAV-ELIM.
 theorem factors_iff (read : Representative F X → R) :
-    Respects read ↔ ∃! observe : Value F X → R, ∀ p, observe (Quot.mk _ p) = read p := by
-  constructor
-  · intro law
-    refine ⟨eliminate read law, fun _ => rfl, ?_⟩
-    intro observe h
-    funext v
-    exact Quot.inductionOn v h
-  · rintro ⟨observe, h, _⟩ p q step
-    rw [← h p, ← h q, Quot.sound step]
+    Respects read ↔ ∃! observe : Value F X → R, ∀ p, observe (Quot.mk _ p) = read p :=
+  quotient_observer_iff _ read
 
 def Representative.reindex (f : Y ⟶ X) (p : Representative F X) : Representative F Y :=
   ⟨p.target, f ≫ p.arrow, p.value⟩
@@ -395,6 +400,47 @@ theorem finite_presheafCompose (g : Atlas.Hom D E) (f : Atlas.Hom A D) :
   change normalizedHom _ = normalizedHom _
   rw [Atlas.Hom.normalized_finiteSemantics, Atlas.Hom.normalized_finiteSemantics,
     Atlas.Hom.composition, Atlas.Hom.categoricalComposition]
+
+namespace Raw
+variable {V : Atlas → Type t}
+
+/-- The two paths formed by symbolic execution and by reindexing may
+have distinct syntax. Each presents the same lookup of a stable report. -/
+inductive Lookup (s : Action ops V) (A : Atlas) : Raw V A → Raw V A → Prop where
+  | symbolic {D E : Atlas} (u : Atlas.Hom A D) (a : Atlas.StableTransversal D E) (x : V E) :
+      Lookup s A ⟨atlasWitness E, AtlasHom.composeAtlasHoms a.underlying.underlying.underlying.hom u, x⟩
+        ⟨atlasWitness D, u, s.map a x⟩
+  | reindexed {D E : Atlas} (u : Atlas.Hom A D) (a : Atlas.StableTransversal D E) (x : V E) :
+      Lookup s A ⟨atlasWitness E, AtlasHom.presheafCompose a.underlying.underlying.underlying.hom u, x⟩
+        ⟨atlasWitness D, u, s.map a x⟩
+
+def Balanced (s : Action ops V) (read : Raw V A → R) : Prop :=
+  ∀ ⦃p q⦄, Lookup s A p q → read p = read q
+
+-- ALIGN: STADATRAV-OBSERVER.
+theorem balanced_iff (s : Action ops V) (read : Raw V A → R) :
+    Balanced s read ↔ ∃! observe : Quot (Lookup s A) → R,
+      ∀ p, observe (Quot.mk _ p) = read p :=
+  quotient_observer_iff _ read
+
+-- ALIGN: STADATRAV-OBSERVER-PRESENT.
+theorem present_balanced (F : StaDaTrav.{3}) (A : Atlas) :
+    Balanced (restrict F) (fun p : Raw (Reports F) A => p.present) := by
+  intro p q step
+  cases step with
+  | symbolic u a x => exact Raw.move_lookup (F := F) u a x
+  | reindexed u a x =>
+      refine Eq.trans ?_ (Raw.move_lookup (F := F) u a x)
+      simp only [Raw.present, finite_presheafCompose, Atlas.Hom.finiteSemantics_compose]
+
+-- ALIGN: STADATRAV-OBSERVER-OWNER.
+theorem cannot_read_owner (s : Action ops V) (a : Atlas.StableTransversal D E)
+    (different : D ≠ E) (x : V E) :
+    ¬ Balanced s (fun p : Raw V D => p.target.owner) := by
+  intro law
+  exact different (law (.symbolic .identity a x)).symm
+
+end Raw
 
 abbrev Extended (F : StaDaTrav.{3}) (A : Atlas) := Value F A.toSemantics
 

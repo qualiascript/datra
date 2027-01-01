@@ -46,14 +46,17 @@ def extend (s : Action ops A) : DataTransformation Arrow A :=
   ⟨⟨s.along⟩, fun _ => rfl, s.along_compose⟩
 
 -- ALIGN: DATRAV-MAP.
+-- ALIGN: STADATRAV-MAP.
 theorem extend_map (s : Action ops A) {X Y : O} (f : Arrow X Y) (x : A Y) :
     s.extend.action (.primitive f) x = s.map f x := rfl
 
 -- ALIGN: DATRAV-IDENTITY.
+-- ALIGN: STADATRAV-IDENTITY.
 theorem extend_identity (s : Action ops A) {X : O} (x : A X) :
     s.extend.action (.primitive ops.identity) x = x := s.identity x
 
 -- ALIGN: DATRAV-COMPOSE.
+-- ALIGN: STADATRAV-COMPOSE.
 theorem extend_composition (s : Action ops A) {X Y Z : O}
     (g : Arrow Y Z) (f : Arrow X Y) (x : A Z) :
     s.extend.action (.primitive (ops.compose g f)) x =

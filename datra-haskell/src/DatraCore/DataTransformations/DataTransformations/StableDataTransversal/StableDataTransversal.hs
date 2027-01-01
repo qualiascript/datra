@@ -1,3 +1,9 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | Presheaves on the category of stable Atlas transversals.
 module StableDataTransversal
   ( StableDataTransversalValue
@@ -13,6 +19,7 @@ module StableDataTransversal
   , ExtendedStableDataTransversal
   , LeftKanExtensionValue
   , leftKanExtensionValue
+  , KanObserver, kanObserver, kanObserverAction, kanObserverLookup
   , withLeftKanExtensionValue
   , extendStableDataTransversalToDataTransformation
   , extendStableDataTransversalHomToDataTransformation
@@ -38,5 +45,6 @@ import StableDataTransversal.Internal
   , stableDataTransversalHomNaturality
   , stableDataTransversalIdentity
   , stableDataTransversalExtensionFunctor
+  , KanObserver, kanObserver, kanObserverAction, kanObserverLookup
   , withLeftKanExtensionValue
   )

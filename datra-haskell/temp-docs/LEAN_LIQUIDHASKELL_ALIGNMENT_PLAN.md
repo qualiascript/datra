@@ -50,11 +50,11 @@ All 95 Cartography and all 29 coalition modules are aligned. The ranked
 and chained Dominion traversals share 126 modules. Their combined public
 client uses exactly the 139 modules required by the two constructors.
 
-All 62 `Atlases/Core` modules are aligned. Start with
-`StableDataTransversal.Internal`. Establish identity, composition,
-endpoint compatibility and naturality for the retained actions. Then
-require the observer to give equal results on both presentations of
-each stable lookup. The other open modules depend on this interface.
+All 62 `Atlases/Core` modules are aligned. In
+`StableDataTransversal.Internal`, verify the stored action and the
+two Kan lookup equations. Check endpoint compatibility and naturality
+of transformations, then verify the extension on those transformations.
+The other open modules depend on this interface.
 
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
@@ -535,7 +535,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,230 registered correspondences and zero
+The inventory check passes with 2,236 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -548,8 +548,8 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 2,208 distinct qualified Lean names in the
-manifest and checks the axioms of 1,862 declarations. Its selection covers
+The native audit resolves all 2,211 distinct qualified Lean names in the
+manifest and checks the axioms of 1,865 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -557,7 +557,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,708 use only
+Of these declarations, 154 require no axioms. The other 1,711 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -565,8 +565,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,862 roots and 657 other name checks. The
-shared run with five individual morphism checks takes 6.1 seconds.
+Both modes select the same 1,865 roots and 657 other name checks. The
+shared run with three individual Kan checks takes 5.5 seconds.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1578,50 +1578,50 @@ memory-constrained export. Resource settings alone do not force a check.
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
 | `Atlas` | 0 / 41 | — | 0 |
-| `DataTransversal` | 33 / 79 | 1,661 s | 0 |
-| `StableDataTransversal.Representative` | 6 / 41 | 98 s | 0 |
-| `AtlasCoveredPageElement` | 5 / 48 | 279 s | 0 |
-| `AtlasSequence.Inclusion` | 13 / 59 | 480 s | 0 |
-| `AtlasSequence.Morphism` | 15 / 61 | 560 s | 0 |
-| `AtlasSequence.MemberAction` | 16 / 62 | 620 s | 0 |
-| `AtlasSequence.Order` | 32 / 80 | 1,385 s | 0 |
-| `AtlasSequence` | 34 / 82 | 1,546 s | 0 |
-| `AtlasMerge.Inclusion` | 9 / 56 | 352 s | 0 |
-| `AtlasMerge.Component` | 10 / 57 | 429 s | 0 |
-| `AtlasMerge.Order` | 21 / 69 | 800 s | 0 |
+| `DataTransversal` | 19 / 79 | 1,212 s | 0 |
+| `StableDataTransversal.Representative` | 1 / 41 | 17 s | 0 |
+| `AtlasCoveredPageElement` | 3 / 48 | 186 s | 0 |
+| `AtlasSequence.Inclusion` | 11 / 59 | 387 s | 0 |
+| `AtlasSequence.Morphism` | 13 / 61 | 467 s | 0 |
+| `AtlasSequence.MemberAction` | 14 / 62 | 527 s | 0 |
+| `AtlasSequence.Order` | 19 / 80 | 954 s | 0 |
+| `AtlasSequence` | 21 / 82 | 1,115 s | 0 |
+| `AtlasMerge.Inclusion` | 7 / 56 | 259 s | 0 |
+| `AtlasMerge.Component` | 8 / 57 | 337 s | 0 |
+| `AtlasMerge.Order` | 9 / 69 | 379 s | 0 |
 | `DatraOrdinal.Interval` | 1 / 5 | 2 s | 0 |
-| `AtlasMerge.Preimage` | 7 / 50 | 98 s | 0 |
-| `AtlasMerge.Naturality` | 12 / 59 | 558 s | 0 |
-| `AtlasInclusionTrace` | 4 / 46 | 128 s | 0 |
-| `AtlasMerge.Morphism` | 11 / 58 | 485 s | 0 |
-| `AtlasOrderedInclusion` | 17 / 61 | 778 s | 0 |
-| `AtlasMerge.InclusionAction` | 15 / 62 | 762 s | 0 |
-| `AtlasMerge.Primitive` | 25 / 74 | 1,173 s | 0 |
-| `Coalition.Element` | 38 / 84 | 2,579 s | 0 |
-| `Coalition.Action` | 36 / 82 | 2,211 s | 0 |
-| `StableAtlasTransversal.Core` | 42 / 88 | 3,104 s | 0 |
-| `StableAtlasTransversal` | 49 / 95 | 4,202 s | 0 |
-| `Coalition` | 51 / 97 | 4,470 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 70 / 117 | 7,868 s | 0 |
-| `DomanialInclusion.Internal` | 72 / 119 | 8,257 s | 0 |
-| `DomanialInclusion` | 79 / 127 | 9,571 s | 0 |
-| `Charter.Map.Witness` | 71 / 117 | 5,986 s | 0 |
-| `Charter.Adjunction` | 114 / 160 | 14,215 s | 0 |
-| `Charter.Internal` | 120 / 166 | 15,622 s | 0 |
-| `Charter` | 121 / 167 | 15,912 s | 0 |
-| `DomanialInclusion` + `Charter` | 160 / 208 | 23,052 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 50 / 99 | 2,531 s | 0 |
-| `AtlasMerge` | 38 / 87 | 1,858 s | 0 |
+| `AtlasMerge.Preimage` | 3 / 50 | 31 s | 0 |
+| `AtlasMerge.Naturality` | 10 / 59 | 465 s | 0 |
+| `AtlasInclusionTrace` | 2 / 46 | 36 s | 0 |
+| `AtlasMerge.Morphism` | 9 / 58 | 393 s | 0 |
+| `AtlasOrderedInclusion` | 4 / 61 | 347 s | 0 |
+| `AtlasMerge.InclusionAction` | 13 / 62 | 669 s | 0 |
+| `AtlasMerge.Primitive` | 12 / 74 | 742 s | 0 |
+| `Coalition.Element` | 24 / 84 | 2,130 s | 0 |
+| `Coalition.Action` | 22 / 82 | 1,761 s | 0 |
+| `StableAtlasTransversal.Core` | 27 / 88 | 2,627 s | 0 |
+| `StableAtlasTransversal` | 34 / 95 | 3,725 s | 0 |
+| `Coalition` | 36 / 97 | 3,994 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 55 / 117 | 7,391 s | 0 |
+| `DomanialInclusion.Internal` | 57 / 119 | 7,781 s | 0 |
+| `DomanialInclusion` | 64 / 127 | 9,094 s | 0 |
+| `Charter.Map.Witness` | 56 / 117 | 5,509 s | 0 |
+| `Charter.Adjunction` | 99 / 160 | 13,738 s | 0 |
+| `Charter.Internal` | 105 / 166 | 15,146 s | 0 |
+| `Charter` | 106 / 167 | 15,435 s | 0 |
+| `DomanialInclusion` + `Charter` | 145 / 208 | 22,575 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 37 / 99 | 2,100 s | 0 |
+| `AtlasMerge` | 25 / 87 | 1,427 s | 0 |
 | `AtlasConfederation.Presentation` | 1 / 43 | 23 s | 0 |
-| `AtlasConfederation.Result` | 13 / 61 | 504 s | 0 |
-| `AtlasConfederation.Internal` | 46 / 93 | 3,510 s | 0 |
-| `AtlasConfederation` | 57 / 109 | 4,051 s | 0 |
-| `AtlasHorizontalSum.Internal` | 58 / 110 | 4,242 s | 0 |
-| `AtlasHorizontalSum` | 59 / 111 | 4,432 s | 0 |
-| `AtlasFederation.Internal` | 15 / 63 | 577 s | 0 |
-| `AtlasFederation` | 16 / 64 | 613 s | 0 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 55 / 103 | 3,250 s | 0 |
-| `RankedDominionAtlas` + `ChainedDominionAtlas` | 90 / 139 | 9,786 s | 0 |
+| `AtlasConfederation.Result` | 11 / 61 | 411 s | 0 |
+| `AtlasConfederation.Internal` | 31 / 93 | 3,033 s | 0 |
+| `AtlasConfederation` | 42 / 109 | 3,574 s | 0 |
+| `AtlasHorizontalSum.Internal` | 43 / 110 | 3,765 s | 0 |
+| `AtlasHorizontalSum` | 44 / 111 | 3,956 s | 0 |
+| `AtlasFederation.Internal` | 13 / 63 | 485 s | 0 |
+| `AtlasFederation` | 14 / 64 | 520 s | 0 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 41 / 103 | 2,800 s | 0 |
+| `RankedDominionAtlas` + `ChainedDominionAtlas` | 75 / 139 | 9,310 s | 0 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`.
 `AtlasConfederation.Internal` imports
@@ -1978,10 +1978,24 @@ that the full composite Atlas arrow determines the quotient value.
 four and incrementing gives nine on either presentation. Reversing the order
 gives ten. A further double and increment gives nineteen in both cases.
 `Raw.cannot_observe_target` rules out recovering the intermediate Atlas
-when a stable lookup changes it. The Haskell API still permits an arbitrary
-handler. Require a checked lookup equation for each observer and check
-the input actions, identities, composition and naturality on their actual
-endpoints before closing the module.
+when a stable lookup changes it.
+
+[`KanObserver`](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs)
+pairs a handler with the selected stable action and a law for each
+lookup. `withLeftKanExtensionValue` applies that handler to the stored
+presentation. `kanObserverLookup` relates two ways of extending the path
+to applying the stable action to the report. One path uses
+`composeAtlasHoms` and the other uses `presheafCompose`. This matters
+when the stable arrow is an identity and the path is a primitive.
+
+`Raw.balanced_iff` characterizes the observations that factor through
+the quotient generated by these native moves. `Raw.present_balanced`
+proves both paths present the same mathematical value. The native
+quotient makes no claim that every mathematical arrow is realizable.
+`Raw.cannot_read_owner` excludes observing the intermediate owner.
+The Lean build, Core tests and GHC typecheck of `KanObserverPublicGuard`
+pass. Full LiquidHaskell verification of the action, the observer and
+the seven negative cases is outstanding.
 
 ### Singleton reports, the Day unit and forgotten federations
 
@@ -4976,6 +4990,11 @@ make -C datra-haskell verify-liquid-plan MODULES='DataTransversal StableDataTran
 make -C datra-haskell verify-liquid-focused MODULES='DataTransversal StableDataTransversal.Representative' MAX_CHECKS=2
 GHCRTS='-M30G -K1G' make verify-proof-guards \
   GUARD_CLIENTS='DataTransversalPublicGuard KanRepresentativePublicGuard' GUARD_BATCH_SIZE=21 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=StableDataTransversal
+make -C datra-haskell verify-liquid-focused MODULES=StableDataTransversal MAX_CHECKS=4
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=78 \
+  GUARD_CLIENTS=KanObserverPublicGuard \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=DataTransformationMap
 make -C datra-haskell verify-liquid-focused MODULES=DataTransformationMap MAX_CHECKS=4

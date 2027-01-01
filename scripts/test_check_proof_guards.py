@@ -463,6 +463,22 @@ class BatchedGuardTests(unittest.TestCase):
                 self.assertIn("Predicate p c a", weakened)
                 self.assertIn(r"(\_ ", weakened)
 
+    def test_kan_observer_requires_both_moves_and_rejects_the_target(self):
+        source = guards.KAN_OBSERVER_PUBLIC_SOURCE
+        cases = guards.KAN_OBSERVER_PUBLIC_GUARDS
+        self.assertNotIn(".Internal", source)
+        self.assertIn("withLeftKanExtensionValue (leftKanExtensionValue", source)
+        self.assertIn("kanObserver s", source)
+        self.assertIn("atlasWitnessOwner w", cases["Kan observer cannot recover the intermediate owner"])
+        for dropped, retained in (("composeAtlasHoms", "presheafCompose"), ("presheafCompose", "composeAtlasHoms")):
+            guard = cases[f"Kan observer requires {dropped}"]
+            self.assertNotIn(dropped, guard)
+            self.assertIn(retained, guard)
+            self.assertIn("proofGuard = kanObserver", guard)
+            claim = cases[f"Kan observer respects {dropped}"]
+            self.assertEqual(claim.count("/="), 1)
+            self.assertIn("proofGuard = kanObserverLookup", claim)
+
     def test_kan_representative_checks_the_packaged_maps_and_both_endpoints(self):
         source = guards.KAN_REPRESENTATIVE_PUBLIC_SOURCE
         cases = guards.KAN_REPRESENTATIVE_PUBLIC_GUARDS

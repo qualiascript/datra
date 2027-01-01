@@ -1,7 +1,13 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
+
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Hidden representation of presheaves on stable Atlas transversals.
 module StableDataTransversal.Internal
@@ -18,6 +24,7 @@ module StableDataTransversal.Internal
   , ExtendedStableDataTransversal
   , LeftKanExtensionValue
   , leftKanExtensionValue
+  , KanObserver, kanObserver, kanObserverAction, kanObserverLookup
   , withLeftKanExtensionValue
   , extendStableDataTransversalToDataTransformation
   , extendStableDataTransversalHomToDataTransformation
@@ -26,6 +33,12 @@ module StableDataTransversal.Internal
   ) where
 
 import Atlas (AtlasHom, AtlasWitness)
+#ifdef DATRA_LIQUID
+import Atlas (composeAtlasHoms)
+import Atlas.Presheaf (presheafCompose)
+import StableAtlasTransversal
+  ( composeStableAtlasTransversals, identityStableAtlasTransversal, stableAtlasTransversalHom )
+#endif
 import Control.Category (Category (..))
 import Data.Kind (Type)
 import DataTransformation (DataTransformation, DataTransformationHom)
@@ -35,57 +48,68 @@ import StableDataTransversal.Representative
   ( StableDataTransversalValue, LeftKanExtensionValue (..), Presentation (..)
   , representativePresheaf, representativeHom )
 
+{-@ opaque-reflect identityStableAtlasTransversal @-}
+
+-- The rank-polymorphic component is applied at the same indices in each law.
+type role StableDataTransversalAction nominal
+data StableDataTransversalAction v = StableDataTransversalAction
+  (forall x y. StableAtlasTransversal x y -> StableDataTransversalValue v y -> StableDataTransversalValue v x)
+
+{-@ reflect applyStableAction @-}
+applyStableAction :: StableDataTransversalAction v -> StableAtlasTransversal x y
+  -> StableDataTransversalValue v y -> StableDataTransversalValue v x
+applyStableAction (StableDataTransversalAction action) arrow value = action arrow value
+
 type role StableDataTransversal nominal
-data StableDataTransversal (values :: Type) = StableDataTransversal
-  (forall source target.
-    StableAtlasTransversal source target
-    -> StableDataTransversalValue values target
-    -> StableDataTransversalValue values source)
-  (forall object. StableDataTransversalValue values object -> ())
-  (forall source middle target.
-    StableAtlasTransversal middle target
-    -> StableAtlasTransversal source middle
-    -> StableDataTransversalValue values target
-    -> ())
+{-@ data StableDataTransversal v = StableDataTransversal
+      { stableAction :: StableDataTransversalAction v
+      , stableIdentityLaw :: forall x. value:StableDataTransversalValue v x
+          -> {applyStableAction stableAction identityStableAtlasTransversal value == value}
+      , stableCompositionLaw :: forall x y z. g:StableAtlasTransversal y z -> f:StableAtlasTransversal x y
+          -> value:StableDataTransversalValue v z
+          -> {applyStableAction stableAction (composeStableAtlasTransversals g f) value
+                == applyStableAction stableAction f (applyStableAction stableAction g value)}
+      } @-}
+data StableDataTransversal v = StableDataTransversal
+  (StableDataTransversalAction v)
+  (forall x. StableDataTransversalValue v x -> ())
+  (forall x y z. StableAtlasTransversal y z -> StableAtlasTransversal x y -> StableDataTransversalValue v z -> ())
 
 -- | Construct a contravariant functor on stable Atlas transversals.
+{-@ reflect stableDataTransversal @-}
+{-@ stableDataTransversal ::
+      act:(forall x y. StableAtlasTransversal x y -> StableDataTransversalValue v y -> StableDataTransversalValue v x)
+      -> (forall x. value:StableDataTransversalValue v x -> {act identityStableAtlasTransversal value == value})
+      -> (forall x y z. g:StableAtlasTransversal y z -> f:StableAtlasTransversal x y -> value:StableDataTransversalValue v z
+            -> {act (composeStableAtlasTransversals g f) value == act f (act g value)})
+      -> StableDataTransversal v @-}
 -- ALIGN: STADATRAV-ACTION.
-stableDataTransversal
-  :: (forall source target.
-       StableAtlasTransversal source target
-       -> StableDataTransversalValue values target
-       -> StableDataTransversalValue values source)
-  -> (forall object. StableDataTransversalValue values object -> ())
-  -> (forall source middle target.
-       StableAtlasTransversal middle target
-       -> StableAtlasTransversal source middle
-       -> StableDataTransversalValue values target
-       -> ())
-  -> StableDataTransversal values
-stableDataTransversal = StableDataTransversal
+stableDataTransversal :: (forall x y. StableAtlasTransversal x y -> StableDataTransversalValue v y -> StableDataTransversalValue v x)
+  -> (forall x. StableDataTransversalValue v x -> ())
+  -> (forall x y z. StableAtlasTransversal y z -> StableAtlasTransversal x y -> StableDataTransversalValue v z -> ())
+  -> StableDataTransversal v
+stableDataTransversal act = StableDataTransversal (StableDataTransversalAction act)
 
-mapStableDataTransversal
-  :: StableDataTransversal values
-  -> StableAtlasTransversal source target
-  -> StableDataTransversalValue values target
-  -> StableDataTransversalValue values source
-mapStableDataTransversal (StableDataTransversal action _ _) = action
+{-@ reflect mapStableDataTransversal @-}
+-- ALIGN: STADATRAV-MAP.
+mapStableDataTransversal :: StableDataTransversal v -> StableAtlasTransversal x y
+  -> StableDataTransversalValue v y -> StableDataTransversalValue v x
+mapStableDataTransversal (StableDataTransversal act _ _) = applyStableAction act
 
-stableDataTransversalIdentity
-  :: StableDataTransversal values
-  -> StableDataTransversalValue values object
-  -> ()
-stableDataTransversalIdentity
-  (StableDataTransversal _ identityLaw _) = identityLaw
+{-@ stableDataTransversalIdentity :: d:StableDataTransversal v -> value:StableDataTransversalValue v x
+      -> {mapStableDataTransversal d identityStableAtlasTransversal value == value} @-}
+-- ALIGN: STADATRAV-IDENTITY.
+stableDataTransversalIdentity :: StableDataTransversal v -> StableDataTransversalValue v x -> ()
+stableDataTransversalIdentity (StableDataTransversal _ unit _) = unit
 
-stableDataTransversalComposition
-  :: StableDataTransversal values
-  -> StableAtlasTransversal middle target
-  -> StableAtlasTransversal source middle
-  -> StableDataTransversalValue values target
-  -> ()
-stableDataTransversalComposition
-  (StableDataTransversal _ _ compositionLaw) = compositionLaw
+{-@ stableDataTransversalComposition :: d:StableDataTransversal v -> g:StableAtlasTransversal y z -> f:StableAtlasTransversal x y
+      -> value:StableDataTransversalValue v z
+      -> {mapStableDataTransversal d (composeStableAtlasTransversals g f) value
+            == mapStableDataTransversal d f (mapStableDataTransversal d g value)} @-}
+-- ALIGN: STADATRAV-COMPOSE.
+stableDataTransversalComposition :: StableDataTransversal v -> StableAtlasTransversal y z -> StableAtlasTransversal x y
+  -> StableDataTransversalValue v z -> ()
+stableDataTransversalComposition (StableDataTransversal _ _ composition) = composition
 
 type role StableDataTransversalHom nominal nominal
 data StableDataTransversalHom (source :: Type) (target :: Type) where
@@ -160,6 +184,7 @@ instance Category StableDataTransversalHom where
 type ExtendedStableDataTransversal stableValues = LeftKanExtensionValue stableValues
 
 -- ALIGN: STADATRAV-REPRESENT.
+{-@ reflect leftKanExtensionValue @-}
 leftKanExtensionValue
   :: AtlasWitness target
   -> AtlasHom source target
@@ -168,19 +193,71 @@ leftKanExtensionValue
 leftKanExtensionValue witness arrow value =
   LeftKanExtensionValue (Presentation witness arrow value)
 
+-- | A stable lookup may act on the path or on the report. The
+-- presheaf action can retain a left identity which composition removes.
+-- Both presentations must give the result of moving the lookup.
+{-@ predicate KanLookup S H B C U F X =
+      H C (composeAtlasHoms (stableAtlasTransversalHom F) U) X == H B U (mapStableDataTransversal S F X)
+      && H C (presheafCompose (stableAtlasTransversalHom F) U) X == H B U (mapStableDataTransversal S F X) @-}
+type role KanObserver nominal nominal nominal
+{-@ data KanObserver v a r = KanObserver
+      { kanAction :: StableDataTransversal v
+      , kanRead :: forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r
+      , kanLaw :: forall b c. before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+           -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+           -> {KanLookup kanAction kanRead before after path f x}
+      } @-}
+data KanObserver v a r = KanObserver
+  (StableDataTransversal v)
+  (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+  (forall b c. AtlasWitness b -> AtlasWitness c -> AtlasHom a b
+    -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ())
+
+-- | Certify one observation for a specific presheaf. A handler that can
+-- distinguish the two intermediate owners does not respect the quotient.
+-- ALIGN: STADATRAV-OBSERVER.
+-- ALIGN: STADATRAV-OBSERVER-OWNER.
+{-@ reflect kanObserver @-}
+{-@ kanObserver :: s:StableDataTransversal v
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+      -> (forall b c. before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+           -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+           -> {KanLookup s h before after path f x})
+      -> {obs:KanObserver v a r | kanObserverAction obs == s} @-}
+kanObserver :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+  -> (forall b c. AtlasWitness b -> AtlasWitness c -> AtlasHom a b
+      -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ())
+  -> KanObserver v a r
+kanObserver s h law = KanObserver s h law
+
 -- ALIGN: STADATRAV-ELIM.
 -- ALIGN: STADATRAV-MOVE.
-withLeftKanExtensionValue
-  :: LeftKanExtensionValue stableValues source
-  -> (forall target.
-       AtlasWitness target
-       -> AtlasHom source target
-       -> StableDataTransversalValue stableValues target
-       -> result)
-  -> result
-withLeftKanExtensionValue
-    (LeftKanExtensionValue (Presentation target arrow value)) useValue =
-  useValue target arrow value
+{-@ reflect withLeftKanExtensionValue @-}
+withLeftKanExtensionValue :: LeftKanExtensionValue v a -> KanObserver v a r -> r
+withLeftKanExtensionValue (LeftKanExtensionValue (Presentation target path value))
+    (KanObserver _ observe _) = observe target path value
+
+-- | Recover the action for which the handler is certified.
+{-@ reflect kanObserverAction @-}
+kanObserverAction :: KanObserver v a r -> StableDataTransversal v
+kanObserverAction (KanObserver operation _ _) = operation
+
+-- ALIGN: STADATRAV-OBSERVER-PRESENT.
+{-@ kanObserverLookup :: observer:KanObserver v a r
+      -> before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+      -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+      -> {withLeftKanExtensionValue
+              (leftKanExtensionValue after (composeAtlasHoms (stableAtlasTransversalHom f) path) x) observer
+            == withLeftKanExtensionValue
+              (leftKanExtensionValue before path (mapStableDataTransversal (kanObserverAction observer) f x)) observer
+           && withLeftKanExtensionValue
+              (leftKanExtensionValue after (presheafCompose (stableAtlasTransversalHom f) path) x) observer
+            == withLeftKanExtensionValue
+              (leftKanExtensionValue before path (mapStableDataTransversal (kanObserverAction observer) f x)) observer} @-}
+kanObserverLookup :: KanObserver v a r -> AtlasWitness b -> AtlasWitness c
+  -> AtlasHom a b -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ()
+kanObserverLookup (KanObserver _ _ law) before after path f x = law before after path f x
 
 -- | Left Kan extend a presheaf on the wide stable-transversal subcategory to
 -- a presheaf on all Atlases.  Atlas reindexing precomposes the coend arrow;

@@ -2260,6 +2260,90 @@ for method in ("Map", "Endpoints", "Transport"):
             ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, f"ClientValid a (arrow{side} h)", "True")
 
 
+KAN_OBSERVER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module KanObserverPublicGuard where
+import Atlas (AtlasHom, composeAtlasHoms)
+import Atlas.Presheaf (presheafCompose)
+import Atlas.Witness (AtlasOwner, AtlasWitness, atlasWitnessOwner)
+import StableAtlasTransversal (StableAtlasTransversal, stableAtlasTransversalHom)
+import StableDataTransversal
+
+{-@ observedBuild :: s:StableDataTransversal v
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+      -> (forall b c. before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+           -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+           -> {h after (composeAtlasHoms (stableAtlasTransversalHom f) path) x == h before path (mapStableDataTransversal s f x)
+               && h after (presheafCompose (stableAtlasTransversalHom f) path) x == h before path (mapStableDataTransversal s f x)})
+      -> {obs:KanObserver v a r | kanObserverAction obs == s} @-}
+observedBuild :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+  -> (forall b c. AtlasWitness b -> AtlasWitness c -> AtlasHom a b
+       -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ())
+  -> KanObserver v a r
+observedBuild = kanObserver
+
+{-@ observedRead :: s:StableDataTransversal v
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+      -> law:(forall b c. before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+           -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+           -> {KanLookup s h before after path f x})
+      -> witness:AtlasWitness t -> represented:AtlasHom a t -> report:StableDataTransversalValue v t
+      -> {out:r | out == h witness represented report} @-}
+observedRead :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+  -> (forall b c. AtlasWitness b -> AtlasWitness c -> AtlasHom a b
+       -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ())
+  -> AtlasWitness t -> AtlasHom a t -> StableDataTransversalValue v t -> r
+observedRead s h law witness represented report =
+  withLeftKanExtensionValue (leftKanExtensionValue witness represented report) (kanObserver s h law)
+
+{-@ observedMove :: obs:KanObserver v a r
+      -> before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+      -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+      -> {withLeftKanExtensionValue (leftKanExtensionValue after (composeAtlasHoms (stableAtlasTransversalHom f) path) x) obs
+           == withLeftKanExtensionValue (leftKanExtensionValue before path (mapStableDataTransversal (kanObserverAction obs) f x)) obs
+         && withLeftKanExtensionValue (leftKanExtensionValue after (presheafCompose (stableAtlasTransversalHom f) path) x) obs
+           == withLeftKanExtensionValue (leftKanExtensionValue before path (mapStableDataTransversal (kanObserverAction obs) f x)) obs} @-}
+observedMove :: KanObserver v a r -> AtlasWitness b -> AtlasWitness c
+  -> AtlasHom a b -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ()
+observedMove = kanObserverLookup
+
+{-@ observedConstant :: s:StableDataTransversal v -> k:AtlasOwner -> value:LeftKanExtensionValue v a
+      -> {result:AtlasOwner | result == k} @-}
+observedConstant :: StableDataTransversal v -> AtlasOwner -> LeftKanExtensionValue v a -> AtlasOwner
+observedConstant s k value =
+  withLeftKanExtensionValue value (kanObserver s (\_ _ _ -> k) (\_ _ _ _ _ -> ()))
+"""
+
+
+KAN_OBSERVER_PUBLIC_GUARDS = {
+    "Kan observer retains its actual action": public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedBuild", "kanObserverAction obs ==", "kanObserverAction obs /="),
+    "Kan observer retains the applied handler": public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedRead", "out == h witness represented report", "out /= h witness represented report"),
+    "Kan observer cannot recover the intermediate owner": r"""
+{-@ proofGuard :: StableDataTransversal v -> KanObserver v a AtlasOwner @-}
+proofGuard :: StableDataTransversal v -> KanObserver v a AtlasOwner
+proofGuard s = kanObserver s (\w _ _ -> atlasWitnessOwner w) (\_ _ _ _ _ -> ())
+""",
+}
+for operation in ("composeAtlasHoms", "presheafCompose"):
+    path = f"({operation} (stableAtlasTransversalHom f) path)"
+    equation = f"h after {path} x == h before path (mapStableDataTransversal s f x)"
+    KAN_OBSERVER_PUBLIC_GUARDS[f"Kan observer requires {operation}"] = public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedBuild", equation, "True")
+    side = f"{path} x) obs\n           =="
+    KAN_OBSERVER_PUBLIC_GUARDS[f"Kan observer respects {operation}"] = public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedMove", side, side.replace("==", "/="))
+
+
 KAN_REPRESENTATIVE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -33238,6 +33322,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(ATLAS_FACADE_PUBLIC_SOURCE, ATLAS_FACADE_PUBLIC_GUARDS)
         check_group(DATA_TRANSVERSAL_PUBLIC_SOURCE, DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(KAN_REPRESENTATIVE_PUBLIC_SOURCE, KAN_REPRESENTATIVE_PUBLIC_GUARDS)
+        check_group(KAN_OBSERVER_PUBLIC_SOURCE, KAN_OBSERVER_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

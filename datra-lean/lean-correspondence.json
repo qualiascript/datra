@@ -14982,6 +14982,48 @@
       "lean_declaration": "extensionIso"
     },
     {
+      "id": "STADATRAV-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "mapStableDataTransversal",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend_map"
+    },
+    {
+      "id": "STADATRAV-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalIdentity",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend_identity"
+    },
+    {
+      "id": "STADATRAV-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "stableDataTransversalComposition",
+      "lean_namespace": "Datra.Executable.TransversalPresheaf.Action",
+      "lean_declaration": "extend_composition"
+    },
+    {
+      "id": "STADATRAV-OBSERVER",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "kanObserver",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "balanced_iff"
+    },
+    {
+      "id": "STADATRAV-OBSERVER-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "kanObserver",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "cannot_read_owner"
+    },
+    {
+      "id": "STADATRAV-OBSERVER-PRESENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
+      "haskell_declaration": "kanObserverLookup",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "present_balanced"
+    },
+    {
       "id": "STACONFDA-OBJECT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
       "haskell_declaration": "stableConfederalData",
@@ -18568,21 +18610,41 @@
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
       "module": "StableDataTransversal.Internal",
       "types": [
+        "StableDataTransversalAction",
         "StableDataTransversal",
         "StableDataTransversalHom",
+        "KanObserver",
         "StableDataTransversalExtensionFunctor"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "applyStableAction",
+        "stableDataTransversal",
+        "mapStableDataTransversal",
+        "leftKanExtensionValue",
+        "kanObserver",
+        "withLeftKanExtensionValue",
+        "kanObserverAction"
+      ],
+      "refinements": [
+        "stableDataTransversal",
+        "stableDataTransversalIdentity",
+        "stableDataTransversalComposition",
+        "kanObserver",
+        "kanObserverLookup"
+      ],
       "lean_target": "Datra.Executable.StableDataTransversal",
       "coverage": "partial",
       "aliases": [
         "ExtendedStableDataTransversal"
       ],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "KanLookup"
+      ],
       "refinement_aliases": [],
-      "opaque_reflected": []
+      "opaque_reflected": [
+        "identityStableAtlasTransversal"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
