@@ -50,11 +50,11 @@ All 95 Cartography and all 29 coalition modules are aligned. The ranked
 and chained Dominion traversals share 126 modules. Their combined public
 client uses exactly the 139 modules required by the two constructors.
 
-Finish `Atlas.Morphism.Internal` by identifying the complete action
-exposed by its continuation. A source and target owner and an object map
-can agree even when two components have different partial inverses.
-Transfer the raw component theorem through the materialized expression
-to the whole accepted image, including the chosen inverse.
+All 62 `Atlases/Core` modules are aligned. Start with
+`StableDataTransversal.Internal`. Establish identity, composition,
+endpoint compatibility and naturality for the retained actions. Then
+require the observer to give equal results on both presentations of
+each stable lookup. The other open modules depend on this interface.
 
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
@@ -535,12 +535,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,225 registered correspondences and zero
+The inventory check passes with 2,230 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 289 inventoried modules have executable models. Of these, 281 are
-aligned and eight are partial. Three need construction or contract work.
+All 289 inventoried modules have executable models. Of these, 282 are
+aligned and seven are partial. Two need construction or contract work.
 Three need representation changes for stable Kan observations, the
 Day tensor and the commutative monad. Both Kleisli
 modules need proof coverage.
@@ -548,8 +548,8 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 2,203 distinct qualified Lean names in the
-manifest and checks the axioms of 1,857 declarations. Its selection covers
+The native audit resolves all 2,208 distinct qualified Lean names in the
+manifest and checks the axioms of 1,862 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -557,7 +557,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,703 use only
+Of these declarations, 154 require no axioms. The other 1,708 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -565,8 +565,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,857 roots and 657 other name checks. The
-shared run with nine individual morphism checks takes 7.2 seconds.
+Both modes select the same 1,862 roots and 657 other name checks. The
+shared run with five individual morphism checks takes 6.1 seconds.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1578,14 +1578,14 @@ memory-constrained export. Resource settings alone do not force a check.
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
 | `Atlas` | 0 / 41 | — | 0 |
-| `DataTransversal` | 34 / 79 | 1,673 s | 0 |
+| `DataTransversal` | 33 / 79 | 1,661 s | 0 |
 | `StableDataTransversal.Representative` | 6 / 41 | 98 s | 0 |
 | `AtlasCoveredPageElement` | 5 / 48 | 279 s | 0 |
 | `AtlasSequence.Inclusion` | 13 / 59 | 480 s | 0 |
 | `AtlasSequence.Morphism` | 15 / 61 | 560 s | 0 |
 | `AtlasSequence.MemberAction` | 16 / 62 | 620 s | 0 |
-| `AtlasSequence.Order` | 33 / 80 | 1,397 s | 0 |
-| `AtlasSequence` | 35 / 82 | 1,557 s | 0 |
+| `AtlasSequence.Order` | 32 / 80 | 1,385 s | 0 |
+| `AtlasSequence` | 34 / 82 | 1,546 s | 0 |
 | `AtlasMerge.Inclusion` | 9 / 56 | 352 s | 0 |
 | `AtlasMerge.Component` | 10 / 57 | 429 s | 0 |
 | `AtlasMerge.Order` | 21 / 69 | 800 s | 0 |
@@ -1594,34 +1594,34 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasMerge.Naturality` | 12 / 59 | 558 s | 0 |
 | `AtlasInclusionTrace` | 4 / 46 | 128 s | 0 |
 | `AtlasMerge.Morphism` | 11 / 58 | 485 s | 0 |
-| `AtlasOrderedInclusion` | 18 / 61 | 790 s | 0 |
+| `AtlasOrderedInclusion` | 17 / 61 | 778 s | 0 |
 | `AtlasMerge.InclusionAction` | 15 / 62 | 762 s | 0 |
-| `AtlasMerge.Primitive` | 26 / 74 | 1,185 s | 0 |
-| `Coalition.Element` | 39 / 84 | 2,591 s | 0 |
-| `Coalition.Action` | 37 / 82 | 2,222 s | 0 |
-| `StableAtlasTransversal.Core` | 43 / 88 | 3,116 s | 0 |
-| `StableAtlasTransversal` | 50 / 95 | 4,213 s | 0 |
-| `Coalition` | 52 / 97 | 4,482 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 71 / 117 | 7,880 s | 0 |
-| `DomanialInclusion.Internal` | 73 / 119 | 8,269 s | 0 |
-| `DomanialInclusion` | 80 / 127 | 9,582 s | 0 |
-| `Charter.Map.Witness` | 72 / 117 | 5,998 s | 0 |
-| `Charter.Adjunction` | 115 / 160 | 14,226 s | 0 |
-| `Charter.Internal` | 121 / 166 | 15,634 s | 0 |
-| `Charter` | 122 / 167 | 15,924 s | 0 |
-| `DomanialInclusion` + `Charter` | 161 / 208 | 23,064 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 51 / 99 | 2,543 s | 0 |
-| `AtlasMerge` | 39 / 87 | 1,870 s | 0 |
+| `AtlasMerge.Primitive` | 25 / 74 | 1,173 s | 0 |
+| `Coalition.Element` | 38 / 84 | 2,579 s | 0 |
+| `Coalition.Action` | 36 / 82 | 2,211 s | 0 |
+| `StableAtlasTransversal.Core` | 42 / 88 | 3,104 s | 0 |
+| `StableAtlasTransversal` | 49 / 95 | 4,202 s | 0 |
+| `Coalition` | 51 / 97 | 4,470 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 70 / 117 | 7,868 s | 0 |
+| `DomanialInclusion.Internal` | 72 / 119 | 8,257 s | 0 |
+| `DomanialInclusion` | 79 / 127 | 9,571 s | 0 |
+| `Charter.Map.Witness` | 71 / 117 | 5,986 s | 0 |
+| `Charter.Adjunction` | 114 / 160 | 14,215 s | 0 |
+| `Charter.Internal` | 120 / 166 | 15,622 s | 0 |
+| `Charter` | 121 / 167 | 15,912 s | 0 |
+| `DomanialInclusion` + `Charter` | 160 / 208 | 23,052 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 50 / 99 | 2,531 s | 0 |
+| `AtlasMerge` | 38 / 87 | 1,858 s | 0 |
 | `AtlasConfederation.Presentation` | 1 / 43 | 23 s | 0 |
 | `AtlasConfederation.Result` | 13 / 61 | 504 s | 0 |
-| `AtlasConfederation.Internal` | 47 / 93 | 3,522 s | 0 |
-| `AtlasConfederation` | 58 / 109 | 4,062 s | 0 |
-| `AtlasHorizontalSum.Internal` | 59 / 110 | 4,254 s | 0 |
-| `AtlasHorizontalSum` | 60 / 111 | 4,444 s | 0 |
+| `AtlasConfederation.Internal` | 46 / 93 | 3,510 s | 0 |
+| `AtlasConfederation` | 57 / 109 | 4,051 s | 0 |
+| `AtlasHorizontalSum.Internal` | 58 / 110 | 4,242 s | 0 |
+| `AtlasHorizontalSum` | 59 / 111 | 4,432 s | 0 |
 | `AtlasFederation.Internal` | 15 / 63 | 577 s | 0 |
 | `AtlasFederation` | 16 / 64 | 613 s | 0 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 56 / 103 | 3,262 s | 0 |
-| `RankedDominionAtlas` + `ChainedDominionAtlas` | 91 / 139 | 9,798 s | 0 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 55 / 103 | 3,250 s | 0 |
+| `RankedDominionAtlas` + `ChainedDominionAtlas` | 90 / 139 | 9,786 s | 0 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`.
 `AtlasConfederation.Internal` imports
@@ -3627,17 +3627,36 @@ the target and the complete dependent insertion together. Identity,
 normalization and composition preserve this equality through the actual
 middle allocation. The Core test composes two doubling maps whose
 inverse callbacks differ on odd inputs. The composite sends 13 to
-52 and decodes 53 through 19 to 7.
+52 and decodes 53 through 19 to 7. The direct morphism, its selected
+primitive and the public callback must all give those results.
+
+`completeMorphismSyntax` returns the expression that was evaluated.
+`completeMorphismPrimitive` returns its selected action as one primitive.
+Both `withAtlasMorphismAction` and `withCompleteAtlasMorphismAction`
+retain that exact primitive. The joint callback also retains both factors
+and their composite. Two actions can have the same owners and object map
+and disagree on the inverse. The public client rejects that substitution.
+[Complete actions](../src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs)
+
+`complete_observations` identifies the erased expression, the page
+callback on arbitrary inputs and the full insertion on genuine inputs.
+The premise `RetainsComponents` applies separately to each leaf.
+`ofAction_retains` supplies it for the primitive built from the raw laws
+and target payload certificate. `materialize_image` and `compose_image`
+carry the insertion through materialization, identity removal and
+reassociation of symbolic arrows.
 
 The full checks pass 514 constraints in `Atlas.Morphism.LiquidInternal`,
-four in `Atlas.Morphism`, 400 in `Atlas.Morphism.Internal`, nine in
+four in `Atlas.Morphism`, 402 in `Atlas.Morphism.Internal`, 79 in
+`Atlas.Morphism.Complete`, 126 in `Atlas.Morphism.Data`, nine in
 `Atlas.Materialization` and 188 in `Atlas.Materialization.Composition`.
-The five public clients check primitive and identity actions, complete
-evaluation, composition, materialization and syntax elimination. They
-reject 59, 12, 33, 78 and 15 false claims respectively. The naturality
-checks remove individual premises at the public operation. With a
-batch size of 59, the first three clients check 104 claims in three
-positive baselines and three rejection batches.
+The six public clients check primitive and identity actions, complete
+evaluation, composition, dependent images, materialization and syntax
+elimination. They reject 59, 15, 33, 43, 78 and 15 false claims respectively.
+With a batch size of 78 the 243 cases require six positive baselines and
+six rejection batches. An unchanged replay takes 0.3 seconds with zero
+compiler calls. The naturality checks remove individual premises at the
+public operation.
 
 ### Evaluating Atlas morphisms on padded pages
 
@@ -4972,11 +4991,8 @@ make -C datra-haskell verify-liquid-focused MODULES=Atlas MAX_CHECKS=4
 make verify-proof-guards GUARD_BATCH_SIZE=16 GUARD_CLIENTS=AtlasEvaluationPublicGuard \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES='Atlas Atlas.Materialization.Composition'
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=59 \
-  GUARD_CLIENTS='PrimitiveMorphismPublicGuard CompleteActionPublicGuard CompositeActionPublicGuard' \
-  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make verify-proof-guards GUARD_BATCH_SIZE=16 \
-  GUARD_CLIENTS='MaterializationPublicGuard SyntaxIdentityPublicGuard' \
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=78 \
+  GUARD_CLIENTS='PrimitiveMorphismPublicGuard CompleteActionPublicGuard CompositeActionPublicGuard CompleteImagePublicGuard MaterializationPublicGuard SyntaxIdentityPublicGuard' \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements PageElements.TraceChain PageElements.Ownership'
 make verify-proof-guards GUARD_FILTER='^(page public |public page allocation |public normalization retains |final region indexing |public final page lookup )' GUARD_BATCH_SIZE=16 \
@@ -5061,7 +5077,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Medium | Retain the complete selected action at elimination and identify its normalized raw insertion with the entire accepted image through materialization and symbolic composition. |
 | [StableDataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs) | R | Large | Enforce the lookup equation on public observers. Check stored actions, transformations, endpoint agreement and extension laws against the [Kan quotient](#stable-lookups-and-the-kan-extension). Reject handlers that recover the intermediate target. |
 | [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C | Large | Check the actual federation, forgotten action and navigation-owner callback. Supply the native arrows required by `fromNative_onto_iff` and representative owners required by `covers_iff`. |
 | [HorizontalSum.Internal](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs) | R | Large | Replace direct representative inspection with a public eliminator satisfying both equations of `Native.factors_iff`. Require `Observation.along` for both reports. Check actual arrows and actions against `observe_map` and the unitors against `EmptyMap.dayIso`. |

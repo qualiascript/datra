@@ -11650,6 +11650,41 @@
       "lean_declaration": "action_realizes"
     },
     {
+      "id": "ATLAS-COMPLETE-PRIMITIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "completeMorphismPrimitive",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completePrimitive"
+    },
+    {
+      "id": "ATLAS-SELECTED-ACTION-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "withAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completePrimitive_image"
+    },
+    {
+      "id": "ATLAS-RAW-ACCEPTED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "completeAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageSyntax",
+      "lean_declaration": "complete_observations"
+    },
+    {
+      "id": "ATLAS-RAW-MATERIALIZED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "materializeAtlasHom",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageSyntax",
+      "lean_declaration": "materialize_image"
+    },
+    {
+      "id": "ATLAS-RAW-COMPOSED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "composeAtlasHoms",
+      "lean_namespace": "Datra.Executable.Atlas.RawImageSyntax",
+      "lean_declaration": "compose_image"
+    },
+    {
       "id": "ATLAS-IDENTITY-DATA-ACTION-ELIMINATION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
       "haskell_declaration": "withIdentityAtlasMorphismDataAction",
@@ -15722,6 +15757,7 @@
         "homTargetOwner",
         "mapAtlasMorphismObject",
         "completeMorphismSyntax",
+        "completeMorphismPrimitive",
         "identityCompleteAction",
         "composeCompleteAtlasMorphismActions",
         "completeAtlasMorphismAction",
@@ -15784,7 +15820,7 @@
         "materializedHomComposeObjects"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "AtlasEquality * as TypeEquality"

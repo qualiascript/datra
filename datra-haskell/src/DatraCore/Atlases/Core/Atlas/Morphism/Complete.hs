@@ -9,7 +9,7 @@
 
 -- | Retain one complete action for both elimination and dependent evaluation.
 module Atlas.Morphism.Complete
-  ( CompleteAtlasMorphismAction, completeAtlasMorphismAction, completeMorphismSyntax
+  ( CompleteAtlasMorphismAction, completeAtlasMorphismAction, completeMorphismSyntax, completeMorphismPrimitive
   , mapCompleteAtlasMorphismData, withCompleteAtlasMorphismAction
   , completePrimitiveMorphismDataAgrees, completeCompositeMorphismActions
   , composeCompleteAtlasMorphismActions, withCompleteCompositeActions ) where
@@ -19,7 +19,7 @@ import Atlas.Morphism
 import Atlas.Morphism.ActionData (mapAtlasMorphismActionData)
 import Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage, mapAtlasMorphismObject
-  , CompleteAtlasMorphismAction (..), completeMorphismSyntax, completeAtlasMorphismAction
+  , CompleteAtlasMorphismAction (..), completeMorphismSyntax, completeMorphismPrimitive, completeAtlasMorphismAction
   , composeCompleteAtlasMorphismActions, composeAtlasMorphisms
   , morphismSourceOwner, morphismTargetOwner, atlasMorphismSourceWitness
   , materializedImageSource, materializedImageObject
@@ -50,7 +50,8 @@ mapCompleteAtlasMorphismData (CompleteAtlasMorphismAction syntax action agrees) 
       -> (forall m so sf to tf.
            action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
              atlasOwner (atlasMorphismSource action) == morphismSourceOwner (completeMorphismSyntax packet)
-             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner (completeMorphismSyntax packet)}
+             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner (completeMorphismSyntax packet)
+             && PrimitiveAtlasMorphism action == completeMorphismPrimitive packet}
            -> (source:SomePageElement ss ->
                 {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject (completeMorphismSyntax packet) source})
            -> (forall object. source:{PageElement ss object |
@@ -99,10 +100,14 @@ completeCompositeMorphismActions second first =
       -> (forall n m mo mf to tf so sf mo2 mf2.
            secondAction:{AtlasMorphismAction n ma ta ms ts md td mo mf to tf |
              atlasOwner (atlasMorphismSource secondAction) == morphismSourceOwner (completeMorphismSyntax second)
-             && atlasOwner (atlasMorphismTarget secondAction) == morphismTargetOwner (completeMorphismSyntax second)}
+             && atlasOwner (atlasMorphismTarget secondAction) == morphismTargetOwner (completeMorphismSyntax second)
+             && PrimitiveAtlasMorphism secondAction == completeMorphismPrimitive second}
            -> firstAction:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
              atlasOwner (atlasMorphismSource firstAction) == morphismSourceOwner (completeMorphismSyntax first)
-             && atlasOwner (atlasMorphismTarget firstAction) == morphismTargetOwner (completeMorphismSyntax first)}
+             && atlasOwner (atlasMorphismTarget firstAction) == morphismTargetOwner (completeMorphismSyntax first)
+             && PrimitiveAtlasMorphism firstAction == completeMorphismPrimitive first
+             && PrimitiveAtlasMorphism (composeAtlasMorphismActions secondAction firstAction)
+                  == completeMorphismPrimitive (composeCompleteAtlasMorphismActions second first)}
            -> (forall object. source:{PageElement ms object |
                 atlasWitnessElementValid (atlasMorphismSourceWitness (completeMorphismSyntax second)) source}
                 -> {mapAtlasMorphismActionData secondAction source == mapCompleteAtlasMorphismData second source})

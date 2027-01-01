@@ -25,7 +25,7 @@ module Atlas.Morphism.Internal
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
   , symbolicHomComposeOwned, symbolicHomComposeTarget, symbolicHomComposeObjects, materializedHomComposeObjects, symbolicHomOwners
-  , CompleteAtlasMorphismAction (..), completeMorphismSyntax, completeAtlasMorphismAction
+  , CompleteAtlasMorphismAction (..), completeMorphismSyntax, completeMorphismPrimitive, completeAtlasMorphismAction
   , composeCompleteAtlasMorphismActions
   , withAtlasMorphismAction, mapAtlasMorphismObject, identityMorphismObjects, mapSymbolicHomElement, morphismObjectsNormalized, symbolicHomObjectsNormalized
   ) where
@@ -37,7 +37,7 @@ import Atlas.Morphism
   , mapAtlasMorphismActionElement, CompositeAtlasObjectMap, compositeActionObject
   , mapAtlasMorphismActionObject
   , OwnedAtlasInsertion, ownedInsertionSourceOwner, ownedInsertionTargetOwner
-  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping )
+  , ownedInsertionSource, ownedInsertionTarget )
 import Atlas.Witness.Internal
   (AtlasObjectEquality (..), withAtlasWitness, AtlasObject, AtlasObjectAtlasScope,
    AtlasObjectPaginationScope, AtlasObjectCellData, AtlasWitness, AtlasWitnessData (..),
@@ -195,6 +195,7 @@ identityAtlasHom = IdentityAtlasHom (AtlasEquality Refl)
 
 -- | Compose symbolic Atlas arrows, simplifying identity nodes eagerly.
 -- ALIGN: ATLASHOM-SYMBOLIC-COMPOSITION-OWNERS.
+-- ALIGN: ATLAS-RAW-COMPOSED-IMAGE.
 {-@ reflect composeAtlasHoms @-}
 {-@ composeAtlasHoms :: second:AtlasHom middle target -> first:AtlasHom source middle
       -> {hom:AtlasHom source target |
@@ -377,6 +378,13 @@ data CompleteAtlasMorphismAction sa ta ss ts sd td where
 completeMorphismSyntax :: CompleteAtlasMorphismAction sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
 completeMorphismSyntax (CompleteAtlasMorphismAction syntax _ _) = syntax
 
+-- | Repackage the exact stored action as a single primitive. The original
+-- expression remains available through completeMorphismSyntax.
+-- ALIGN: ATLAS-COMPLETE-PRIMITIVE.
+{-@ reflect completeMorphismPrimitive @-}
+completeMorphismPrimitive :: CompleteAtlasMorphismAction sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+completeMorphismPrimitive (CompleteAtlasMorphismAction _ action _) = PrimitiveAtlasMorphism action
+
 {-@ reflect identityCompleteAction @-}
 {-@ identityCompleteAction :: owner:Atlas a s d o f
       -> {packet:CompleteAtlasMorphismAction a a s s d d |
@@ -405,6 +413,7 @@ composeCompleteAtlasMorphismActions
 
 -- ALIGN: ATLAS-COMPLETE-ACTION-PACKET.
 -- ALIGN: ATLAS-CHECKED-RAW-SYNTAX.
+-- ALIGN: ATLAS-RAW-ACCEPTED-IMAGE.
 {-@ reflect completeAtlasMorphismAction @-}
 {-@ completeAtlasMorphismAction :: syntax:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible syntax}
       -> {packet:CompleteAtlasMorphismAction sa ta ss ts sd td | completeMorphismSyntax packet == syntax} @-}
@@ -419,13 +428,15 @@ completeAtlasMorphismAction (CompositeAtlasMorphism second first) =
 -- object map and composed data insertion. Restrictions such as Charter must
 -- be applied here: intermediate factors need not preserve the restricted data.
 -- ALIGN: ATLAS-COMPLETE-ACTION.
+-- ALIGN: ATLAS-SELECTED-ACTION-IMAGE.
 -- ALIGN: ATLAS-COMPLETE-ACTION-OWNERS. ALIGN: ATLAS-COMPLETE-ACTION-OBJECT.
 {-@ withAtlasMorphismAction :: forall <p :: result -> Bool>.
       morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
       -> (forall m so sf to tf.
            action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
              atlasOwner (atlasMorphismSource action) == morphismSourceOwner morphism
-             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner morphism}
+             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner morphism
+             && PrimitiveAtlasMorphism action == completeMorphismPrimitive (completeAtlasMorphismAction morphism)}
            -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject morphism source})
            -> result<p>)
       -> result<p> @-}
@@ -785,6 +796,7 @@ composeAtlasMorphisms second first = CompositeAtlasMorphism second first
 -- ALIGN: ATLAS-FINITE-NORMALIZED-EQUIVALENCE.
 -- ALIGN: ATLASHOM-MATERIALIZE-COMPOSE.
 -- ALIGN: ATLASHOM-MATERIALIZE.
+-- ALIGN: ATLAS-RAW-MATERIALIZED-IMAGE.
 -- ALIGN: ATLAS-RESTRICT-TALL.
 -- ALIGN: ATLAS-TALL-RESTRICT.
 -- ALIGN: ATLAS-CONCRETE-IDENTITY.

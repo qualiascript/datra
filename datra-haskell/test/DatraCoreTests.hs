@@ -10,6 +10,7 @@ import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
 import qualified Atlas.Ownership as AtlasOwnership
 import Atlas.Morphism (composeAtlasMorphismActions, identityAtlasMorphismAction)
+import qualified Atlas.Morphism.Complete as MorphismComplete
 import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
 import AtlasConfederation
@@ -2353,14 +2354,19 @@ testAtlas =
                               (const (doubleWithOddPreimage (Just oddResult)))
                               (\_ _ -> ()) (\_ _ -> ()))
                           aliasComposite = composeAtlasMorphisms (aliasDouble 19) (aliasDouble 7)
-                      withAtlasMorphismImage (mapAtlasMorphismData aliasComposite padded) $ \stored ->
-                        let component = ownedInsertionMapping stored in
-                        assert "normalized composition retains successful off-image preimages in reverse order"
-                          ( pageElementPage (ownedInsertionTarget stored) == 0
-                            && applyInsertion component (TestCellData 13) == TestCellData 52
-                            && preimage component (TestCellData 52) == Just (TestCellData 13)
-                            && preimage component (TestCellData 53) == Just (TestCellData 7)
-                          )
+                          packet = MorphismComplete.completeAtlasMorphismAction aliasComposite
+                      forM_ [ ("normalized composition", aliasComposite)
+                            , ("complete primitive", MorphismComplete.completeMorphismPrimitive packet)
+                            , ("selected action", withAtlasMorphismAction aliasComposite (\action _ -> atlasMorphism action))
+                            ] $ \(route, morphism) ->
+                        withAtlasMorphismImage (mapAtlasMorphismData morphism padded) $ \stored ->
+                          let component = ownedInsertionMapping stored in
+                          assert (route ++ " retains successful off-image preimages in reverse order")
+                            ( pageElementPage (ownedInsertionTarget stored) == 0
+                              && applyInsertion component (TestCellData 13) == TestCellData 52
+                              && preimage component (TestCellData 52) == Just (TestCellData 13)
+                              && preimage component (TestCellData 53) == Just (TestCellData 7)
+                            )
                       let inputImage = TransversalPayload.TransversalImage padded (TestCellData 17)
                           firstImage = MaterializedImage.mapMaterializedTransversalImage
                             valueAtlas targetAtlas doubling inputImage

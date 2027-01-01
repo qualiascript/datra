@@ -7867,6 +7867,42 @@ observedPacketImage :: CompleteAtlasMorphismAction sa ta ss ts sd td -> PageElem
   -> AtlasMorphismImage sa ta ss ts sd td object
 observedPacketImage = mapCompleteAtlasMorphismData
 
+{-@ observedPacketPrimitive :: packet:CompleteAtlasMorphismAction sa ta ss ts sd td
+      -> {selected:AtlasMorphism sa ta ss ts sd td | selected == completeMorphismPrimitive packet} @-}
+observedPacketPrimitive :: CompleteAtlasMorphismAction sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+observedPacketPrimitive packet =
+  withCompleteAtlasMorphismAction packet (\action _ _ -> atlasMorphism action)
+
+{-@ observedFirstPrimitive :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {selected:AtlasMorphism sa ma ss ms sd md | selected == completeMorphismPrimitive first} @-}
+observedFirstPrimitive :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> AtlasMorphism sa ma ss ms sd md
+observedFirstPrimitive second first =
+  withCompleteCompositeActions second first $ \secondAction firstAction _ _ _ ->
+    atlasMorphism firstAction
+
+{-@ observedSecondPrimitive :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {selected:AtlasMorphism ma ta ms ts md td | selected == completeMorphismPrimitive second} @-}
+observedSecondPrimitive :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> AtlasMorphism ma ta ms ts md td
+observedSecondPrimitive second first =
+  withCompleteCompositeActions second first $ \secondAction firstAction _ _ _ ->
+    atlasMorphism secondAction
+
+{-@ observedComposedPrimitive :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {selected:AtlasMorphism sa ta ss ts sd td | selected == completeMorphismPrimitive (composeCompleteAtlasMorphismActions second first)} @-}
+observedComposedPrimitive :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> AtlasMorphism sa ta ss ts sd td
+observedComposedPrimitive second first =
+  withCompleteCompositeActions second first $ \secondAction firstAction _ _ _ ->
+    atlasMorphism (composeAtlasMorphismActions secondAction firstAction)
+
 {-@ observedPacketElimination :: packet:CompleteAtlasMorphismAction sa ta ss ts sd td
       -> source:{PageElement ss object | atlasWitnessElementValid (atlasMorphismSourceWitness (completeMorphismSyntax packet)) source}
       -> {image:AtlasMorphismImage sa ta ss ts sd td object | image == mapCompleteAtlasMorphismData packet source} @-}
@@ -8019,6 +8055,16 @@ observedCompositeResult second first _ callback =
 """
 
 COMPLETE_IMAGE_PUBLIC_GUARDS = {
+    'complete image selection retains the packet primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedPacketPrimitive', 'selected ==', 'selected /='),
+    'complete image selection retains the first primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedFirstPrimitive', 'selected ==', 'selected /='),
+    'complete image selection retains the second primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedSecondPrimitive', 'selected ==', 'selected /='),
+    'complete image selection retains the composed primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedComposedPrimitive', 'selected ==', 'selected /='),
+    'complete image selection requires the middle owner': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedComposedPrimitive', 'morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)', 'True'),
     'complete image composite retains its exact packet': public_observation_guard(
         COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositePacket', 'packet == composeCompleteAtlasMorphismActions', 'packet /= composeCompleteAtlasMorphismActions'),
     'complete image composite packet requires matching owners': public_observation_guard(
@@ -8231,6 +8277,26 @@ COMPLETE_ACTION_PUBLIC_SOURCE = r"""
 module CompleteActionPublicGuard where
 import Atlas
 import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
+import Atlas.Morphism.Complete (completeAtlasMorphismAction, completeMorphismPrimitive)
+
+{-@ observedSelectedAction :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
+      -> {selected:AtlasMorphism sa ta ss ts sd td |
+           selected == completeMorphismPrimitive (completeAtlasMorphismAction morphism)} @-}
+observedSelectedAction :: AtlasMorphism sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+observedSelectedAction morphism =
+  withAtlasMorphismAction morphism (\action _ -> atlasMorphism action)
+
+{-@ observedDistinctActions :: other:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible other}
+      -> actual:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible actual
+          && morphismSourceOwner other == morphismSourceOwner actual
+          && morphismTargetOwner other == morphismTargetOwner actual
+          && mapAtlasMorphismObject other == mapAtlasMorphismObject actual}
+      -> {selected:AtlasMorphism sa ta ss ts sd td |
+           selected == completeMorphismPrimitive (completeAtlasMorphismAction actual)} @-}
+observedDistinctActions :: AtlasMorphism sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+  -> AtlasMorphism sa ta ss ts sd td
+observedDistinctActions _ actual =
+  withAtlasMorphismAction actual (\action _ -> atlasMorphism action)
 
 {-@ observedSourceOwner :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
       -> {owner:AtlasOwner | owner == morphismSourceOwner morphism} @-}
@@ -8284,6 +8350,12 @@ def complete_action_guard(name, old, new):
 
 
 COMPLETE_ACTION_PUBLIC_GUARDS = {
+    "complete evaluation retains the entire selected primitive": complete_action_guard(
+        "observedSelectedAction", "selected ==", "selected /="),
+    "complete action selection requires compatible owners": complete_action_guard(
+        "observedSelectedAction", "MorphismCompatible morphism", "True"),
+    "complete actions can differ despite matching owners and object maps": complete_action_guard(
+        "observedDistinctActions", "completeAtlasMorphismAction actual", "completeAtlasMorphismAction other"),
     "complete object evaluation requires owner compatibility": complete_action_guard(
         "observedObject", "MorphismCompatible morphism", "True"),
     "complete object evaluation retains the actual map": complete_action_guard(

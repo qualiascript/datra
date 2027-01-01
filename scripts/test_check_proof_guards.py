@@ -825,6 +825,20 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(premise.format(other.title()), guard)
         self.assertIn("result /= preimage (composeInsertions", cases["composite component retains the chosen inverse"])
 
+    def test_complete_selection_distinguishes_maps_from_actions(self):
+        alternative = guards.COMPLETE_ACTION_PUBLIC_GUARDS[
+            "complete actions can differ despite matching owners and object maps"]
+        self.assertIn("mapAtlasMorphismObject other == mapAtlasMorphismObject actual", alternative)
+        self.assertIn("completeAtlasMorphismAction other", alternative)
+        self.assertIn("withAtlasMorphismAction actual", alternative)
+        for part in ("packet", "first", "second", "composed"):
+            guard = guards.COMPLETE_IMAGE_PUBLIC_GUARDS[
+                f"complete image selection retains the {part} primitive"]
+            self.assertIn("selected /= completeMorphismPrimitive", guard)
+            self.assertIn("withComplete", guard)
+            if part == "composed":
+                self.assertIn("composeAtlasMorphismActions secondAction firstAction", guard)
+
     def test_morphism_client_checks_the_owned_mapping_in_both_directions(self):
         source = guards.PRIMITIVE_MORPHISM_PUBLIC_SOURCE
         cases = guards.PRIMITIVE_MORPHISM_PUBLIC_GUARDS

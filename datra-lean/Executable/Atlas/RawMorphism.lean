@@ -1,3 +1,4 @@
+import Executable.Atlas.CompleteAction
 import Executable.Atlas.Public
 import Executable.Atlas.RawImageSyntax
 import Executable.Atlas.IncludedPagination
@@ -189,13 +190,13 @@ theorem Realizes.composite {a : RawImageAction X Y} {b : RawImageAction Y Z}
     rfl
 
 /-- The page projection keeps the same raw callback outside the owning domain. -/
-def asObject (laws : r.Laws) (owns : r.PreservesPayload) :
-    RawObject.Primitive X.toAtlas Y.toAtlas :=
-  ⟨r.asPrimitive laws owns, r.object, r.trace, fun _ => rfl⟩
+def Realizes.asObject {r : RawImageAction X Y} {p : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas}
+    (ok : r.Realizes p) : RawObject.Primitive X.toAtlas Y.toAtlas :=
+  ⟨p, r.object, r.trace, fun x => congrArg Observation.target (ok x)⟩
 
 -- ALIGN: ATLAS-OWNED-PRIMITIVE-PAGE.
 theorem asObject_preserves (laws : r.Laws) (owns : r.PreservesPayload) :
-    RawObject.PreservesArrows (.primitive (r.asObject laws owns)) := by
+    RawObject.PreservesArrows (.primitive (r.asPrimitive_realizes laws owns).asObject) := by
   intro x y h
   exact ⟨(laws.page h).precedes, (laws.page h).transported⟩
 
@@ -229,5 +230,121 @@ theorem action_realizes (op : Operation allocation X Y) (ok : RetainsComponents 
   | identity => exact RawImageAction.identity_realizes _
   | composite second first ih₂ ih₁ => exact (ih₂ ok.1).composite (ih₁ ok.2)
 
+/-- Project each leaf to the unindexed callback used by the page evaluator.
+This is defined even when the particular input has no valid trace. -/
+def pageOperation {X Y : Index} : (op : Operation allocation X Y) → RetainsComponents op →
+    RawObject.Operation (allocation X).toAtlas (allocation Y).toAtlas
+  | .primitive p, ok => .primitive (RawImageAction.Realizes.asObject (r := p.raw) (p := p.operation) ok)
+  | .identity, _ => .identity
+  | .composite second first, ok => .composite (pageOperation second ok.1) (pageOperation first ok.2)
+
+theorem pageOperation_erase (op : Operation allocation X Y) (ok : RetainsComponents op) :
+    RawObject.erase (pageOperation op ok) = erase op := by
+  induction op with
+  | primitive | identity => rfl
+  | composite second first ih₂ ih₁ => exact congrArg₂ AtlasMorphism.composite (ih₂ ok.1) (ih₁ ok.2)
+
+theorem pageOperation_object (op : Operation allocation X Y) (ok : RetainsComponents op) :
+    RawObject.object (pageOperation op ok) = (action op).normalized.object := by
+  induction op with
+  | primitive => rfl
+  | identity =>
+      funext x
+      change normalizeElement _ x = normalizeElement _ (normalizeElement _ x)
+      exact (PageElement.normalize_idempotent _ _ _).symm
+  | composite second first ih₂ ih₁ =>
+      funext x
+      change RawObject.object (pageOperation second ok.1) (RawObject.object (pageOperation first ok.2) x) = _
+      rw [ih₁ ok.2, ih₂ ok.1]
+      rfl
+
 end Atlas.RawImageSyntax
+
+namespace Atlas.Morphism
+variable {S T : Type} {X : AtlasAllocation S} {Y : AtlasAllocation T}
+
+/-- Hide the map index while retaining the very same action. -/
+-- ALIGN: ATLAS-COMPLETE-PRIMITIVE.
+def completePrimitive (packet : CompleteAction X Y) : Morphism X.toAtlas Y.toAtlas :=
+  .primitive packet.action
+
+-- ALIGN: ATLAS-SELECTED-ACTION-IMAGE.
+theorem completePrimitive_image (op : Morphism X.toAtlas Y.toAtlas) (x : X.toAtlas.Element) :
+    (completePrimitive (completeAction (X := X) (Y := Y) op)).acceptedImage x = op.acceptedImage x :=
+  congrArg acceptImage (op.action_image x)
+
+end Atlas.Morphism
+
+namespace Atlas.RawImageAction
+variable {S T : Type} {X : AtlasAllocation S} {Y : AtlasAllocation T}
+
+def fromImage {x : X.toAtlas.Element} (image : Morphism.AcceptedImage X Y x) :
+    Observation X Y x.val :=
+  ⟨image.target.val, image.target.traceValid Y.toAtlas.pagination.folio.valid, image.insertion⟩
+
+theorem indexed_normalized (p : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas) (x : X.toAtlas.Element) :
+    indexed (X := X) (Y := Y) p.normalized x =
+      fromImage (Morphism.acceptedImage (.primitive p) x) := by
+  rfl
+
+end Atlas.RawImageAction
+
+namespace Atlas.RawImageSyntax
+variable {Index : Type*} {Owner : Index → Type} {allocation : ∀ i, AtlasAllocation (Owner i)}
+  {X M Y : Index}
+
+def observation (op : Operation allocation X Y) (x : (allocation X).toAtlas.Element) :=
+  (action op).normalized.observe x.val (x.traceValid (allocation X).toAtlas.pagination.folio.valid)
+
+/-- Erasure, raw page evaluation and complete data evaluation all use the
+same stored actions. Only the last assertion requires an owning input. -/
+-- ALIGN: ATLAS-RAW-ACCEPTED-IMAGE.
+theorem complete_observations (op : Operation allocation X Y) (ok : RetainsComponents op) :
+    RawObject.erase (pageOperation op ok) = erase op ∧
+    RawObject.object (pageOperation op ok) = (action op).normalized.object ∧
+    ∀ x : (allocation X).toAtlas.Element,
+      observation op x = RawImageAction.fromImage ((erase op).acceptedImage x) := by
+  refine ⟨pageOperation_erase op ok, pageOperation_object op ok, fun x => ?_⟩
+  unfold observation
+  rw [(action_realizes op ok).normalized x, RawImageAction.indexed_normalized]
+  exact congrArg RawImageAction.fromImage (Morphism.completePrimitive_image (erase op) x)
+
+-- ALIGN: ATLAS-RAW-MATERIALIZED-IMAGE.
+theorem materialize_image (f : Arrow allocation X Y) (ok : RetainsComponents f.materialize)
+    (x : (allocation X).toAtlas.Element) :
+    observation f.materialize x = RawImageAction.fromImage ((hom f).acceptedImage x) := by
+  rw [(complete_observations _ ok).2.2 x, erase_materialize]
+  rfl
+
+theorem compose_retains (second : Arrow allocation M Y) (first : Arrow allocation X M)
+    (s : RetainsComponents second.materialize) (f : RetainsComponents first.materialize) :
+    RetainsComponents (AtlasHom.composeAtlasHoms second first).materialize ∧
+      hom (AtlasHom.composeAtlasHoms second first) = AtlasHom.composeAtlasHoms (hom second) (hom first) := by
+  induction first generalizing Y with
+  | identity => cases second <;> exact ⟨s, rfl⟩
+  | primitive op =>
+      cases second with
+      | identity => exact ⟨f, rfl⟩
+      | primitive | composite => exact ⟨⟨s, f⟩, rfl⟩
+  | composite middle first ih _ =>
+      cases second with
+      | identity => exact ⟨f, rfl⟩
+      | primitive op =>
+          obtain ⟨retains, eq⟩ := ih (.primitive op) s f.1
+          exact ⟨⟨retains, f.2⟩, congrArg (fun t => AtlasHom.composite t (hom first)) eq⟩
+      | composite last next =>
+          obtain ⟨retains, eq⟩ := ih (.composite last next) s f.1
+          exact ⟨⟨retains, f.2⟩, congrArg (fun t => AtlasHom.composite t (hom first)) eq⟩
+
+-- ALIGN: ATLAS-RAW-COMPOSED-IMAGE.
+theorem compose_image (second : Arrow allocation M Y) (first : Arrow allocation X M)
+    (s : RetainsComponents second.materialize) (f : RetainsComponents first.materialize)
+    (x : (allocation X).toAtlas.Element) :
+    observation (AtlasHom.composeAtlasHoms second first).materialize x =
+      RawImageAction.fromImage (Hom.acceptedImage (AtlasHom.composeAtlasHoms (hom second) (hom first)) x) := by
+  obtain ⟨ok, eq⟩ := compose_retains second first s f
+  rw [materialize_image _ ok, eq]
+
+end Atlas.RawImageSyntax
+
 end Datra.Executable
