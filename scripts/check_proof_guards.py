@@ -24535,11 +24535,438 @@ proofGuard pages next transition = appendPage pages next transition
         FOLIO_PUBLIC_SOURCE, "observedTarget", "orderedSource mapping", "orderedTarget mapping"),
 })
 
-PAGE_ARROW_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/PageElements/Structure.hs"
-PAGE_ARROW_GUARDS = {
+PAGE_STRUCTURE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module PageStructurePublicGuard where
+import PageElements.Structure
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+{-@ predicate GuardTraceShape X =
+      len (pageElementTrace X) == pageElementPage X + 1
+      && traceStartsWith (pageElementPosition X) (pageElementTrace X) @-}
+
+{-@ observedBuild :: page:Natural -> rest:[Ordinal] -> cell:PageElementCell
+          -> {result:PageElement scope object | pageElementPage result == page
+              && pageElementPosition result == pageElementCellPosition cell
+              && traceStartsWith (pageElementCellPosition cell) (pageElementTrace result)
+              && traceTail (pageElementTrace result) == rest
+              && pageElementCell result == cell} @-}
+observedBuild :: Natural -> [Ordinal] -> PageElementCell -> PageElement scope object
+observedBuild = pageElementAt
+
+{-@ observedNormalize :: end:Natural -> lim:Int -> x:PageElement s a
+          -> {result:PageElement s a |
+                pageElementPage result == clampPage (pageElementPage x) end
+                && pageElementPosition result == pageElementPosition x
+                && pageElementTrace result == trimTrace lim (pageElementTrace x)
+                && pageElementCell result == pageElementCell x} @-}
+observedNormalize :: Natural -> Int -> PageElement s a -> PageElement s a
+observedNormalize = normalizePageElementAt
+
+{-@ observedCell :: see:(PageElementCell -> a)
+          -> end:Natural -> lim:Int -> x:PageElement s b -> {result:a | result == see (pageElementCell x)} @-}
+observedCell :: (PageElementCell -> a) -> Natural -> Int -> PageElement s b -> a
+observedCell see end lim x = see (pageElementCell (normalizePageElementAt end lim x))
+
+{-@ observedHide :: x:PageElement s a -> {result:SomePageElement s |
+          somePageElementPage result == pageElementPage x
+          && somePageElementPosition result == pageElementPosition x
+          && somePageElementTrace result == pageElementTrace x
+          && somePageElementCell result == pageElementCell x} @-}
+observedHide :: PageElement s a -> SomePageElement s
+observedHide = somePageElement
+
+{-@ observedEliminate :: packed:SomePageElementArrow s
+          -> ({source:SomePageElement s | source == somePageElementArrowSource packed}
+            -> {target:SomePageElement s | target == somePageElementArrowTarget packed}
+            -> r) -> r @-}
+observedEliminate :: SomePageElementArrow s -> (SomePageElement s -> SomePageElement s -> r) -> r
+observedEliminate packed use =
+  withPageElementArrow packed (\arrow ->
+    use (somePageElement (arrowSource arrow)) (somePageElement (arrowTarget arrow)))
+
+{-@ observedTypedRelation :: x:PageElement s a -> y:PageElement s b
+          -> {result:Bool | result == (pageElementPage y <= pageElementPage x
+                    && traceSuffix (pageElementTrace x) (pageElementTrace y))} @-}
+observedTypedRelation :: PageElement s a -> PageElement s b -> Bool
+observedTypedRelation x y = pageElementPrecedes x y && pageElementTransported x y
+
+{-@ observedHiddenRelation :: x:PageElement s a -> y:PageElement s b
+          -> {result:Bool | result == (pageElementPrecedes x y && pageElementTransported x y)} @-}
+observedHiddenRelation :: PageElement s a -> PageElement s b -> Bool
+observedHiddenRelation x y =
+  somePageElementPrecedes (somePageElement x) (somePageElement y)
+    && somePageElementTransported (somePageElement x) (somePageElement y)
+
+{-@ observedPosition :: page:Natural -> x:PageElement s a
+          -> {result:Maybe Ordinal | result == tracePosition
+              (if page <= pageElementPage x then pageElementPage x - page else 0) (pageElementTrace x)} @-}
+observedPosition :: Natural -> PageElement s a -> Maybe Ordinal
+observedPosition = positionAtPage
+
+{-@ observedNormalizeSomePageElementAt :: finalPage:Natural -> traceLimit:Int -> x:SomePageElement scope
+          -> {result:SomePageElement scope |
+               somePageElementPage result == clampPage (somePageElementPage x) finalPage
+               && somePageElementPosition result == somePageElementPosition x
+               && somePageElementTrace result == trimTrace traceLimit (somePageElementTrace x)
+               && somePageElementCell result == somePageElementCell x} @-}
+observedNormalizeSomePageElementAt
+  :: Natural
+  -> Int
+  -> SomePageElement scope
+  -> SomePageElement scope
+observedNormalizeSomePageElementAt = normalizeSomePageElementAt
+
+{-@ observedPageElementArrow :: sourceValue:PageElement scope source
+      -> targetValue:{PageElement scope target |
+           pageElementPrecedes sourceValue targetValue
+           && pageElementTransported sourceValue targetValue}
+      -> { arrowValue:PageElementArrow scope source target |
+           arrowSource arrowValue == sourceValue
+           && arrowTarget arrowValue == targetValue } @-}
+observedPageElementArrow
+  :: PageElement scope source
+  -> PageElement scope target
+  -> PageElementArrow scope source target
+observedPageElementArrow = pageElementArrow
+
+{-@ observedSomePageElementArrow :: sourceValue:SomePageElement scope
+      -> targetValue:{SomePageElement scope |
+           somePageElementPrecedes sourceValue targetValue
+           && somePageElementTransported sourceValue targetValue}
+      -> {result:SomePageElementArrow scope |
+           somePageElementArrowSource result == sourceValue
+           && somePageElementArrowTarget result == targetValue} @-}
+observedSomePageElementArrow
+  :: SomePageElement scope
+  -> SomePageElement scope
+  -> SomePageElementArrow scope
+observedSomePageElementArrow = somePageElementArrow
+
+{-@ observedNormalizePageElementArrowAt :: finalPage:Natural -> traceLimit:Int
+          -> sourceArrow:PageElementArrow scope source target
+          -> {result:PageElementArrow scope source target |
+               arrowSource result == normalizePageElementAt finalPage traceLimit (arrowSource sourceArrow)
+               && arrowTarget result == normalizePageElementAt finalPage traceLimit (arrowTarget sourceArrow)} @-}
+observedNormalizePageElementArrowAt
+  :: Natural
+  -> Int
+  -> PageElementArrow scope source target
+  -> PageElementArrow scope source target
+observedNormalizePageElementArrowAt = normalizePageElementArrowAt
+
+{-@ observedPageElementArrowEndpoints :: sourceValue:PageElement scope source
+      -> targetValue:{PageElement scope target |
+           pageElementPrecedes sourceValue targetValue
+           && pageElementTransported sourceValue targetValue}
+      -> { proof:() |
+           arrowSource (pageElementArrow sourceValue targetValue) == sourceValue
+           && arrowTarget (pageElementArrow sourceValue targetValue) == targetValue } @-}
+observedPageElementArrowEndpoints
+  :: PageElement scope source
+  -> PageElement scope target
+  -> ()
+observedPageElementArrowEndpoints = pageElementArrowEndpoints
+
+{-@ observedPageElementArrowThin :: first:PageElementArrow scope source target
+      -> second:{PageElementArrow scope source target |
+           arrowSource second == arrowSource first
+           && arrowTarget second == arrowTarget first}
+      -> { proof:() | first == second } @-}
+observedPageElementArrowThin
+  :: PageElementArrow scope source target
+  -> PageElementArrow scope source target
+  -> ()
+observedPageElementArrowThin = pageElementArrowThin
+
+{-@ observedPageElementArrowLeftIdentity :: arrowValue:PageElementArrow scope source target
+      -> { proof:() |
+           composePageElementArrows
+             (identityPageElementArrow (arrowTarget arrowValue))
+             arrowValue
+           == arrowValue } @-}
+observedPageElementArrowLeftIdentity
+  :: PageElementArrow scope source target
+  -> ()
+observedPageElementArrowLeftIdentity = pageElementArrowLeftIdentity
+
+{-@ observedPageElementArrowRightIdentity :: arrowValue:PageElementArrow scope source target
+      -> { proof:() |
+           composePageElementArrows
+             arrowValue
+             (identityPageElementArrow (arrowSource arrowValue))
+           == arrowValue } @-}
+observedPageElementArrowRightIdentity
+  :: PageElementArrow scope source target
+  -> ()
+observedPageElementArrowRightIdentity = pageElementArrowRightIdentity
+
+{-@ observedPageElementArrowAssociativity :: third:PageElementArrow scope secondMiddle target
+      -> second:PageElementArrow scope firstMiddle secondMiddle
+      -> first:PageElementArrow scope source firstMiddle
+      -> { proof:() |
+           composePageElementArrows third
+             (composePageElementArrows second first)
+           == composePageElementArrows
+                (composePageElementArrows third second) first } @-}
+observedPageElementArrowAssociativity
+  :: PageElementArrow scope secondMiddle target
+  -> PageElementArrow scope firstMiddle secondMiddle
+  -> PageElementArrow scope source firstMiddle
+  -> ()
+observedPageElementArrowAssociativity = pageElementArrowAssociativity
+
+{-@ observedComposePageElementArrows :: second:PageElementArrow scope middle target
+      -> first:{PageElementArrow scope source middle |
+           arrowTarget first == arrowSource second}
+      -> { composite:PageElementArrow scope source target |
+           arrowSource composite == arrowSource first
+           && arrowTarget composite == arrowTarget second } @-}
+observedComposePageElementArrows
+  :: PageElementArrow scope middle target
+  -> PageElementArrow scope source middle
+  -> PageElementArrow scope source target
+observedComposePageElementArrows = composePageElementArrows
+
+{-@ observedPageElementArrowPosition :: arrow:{PageElementArrow scope source target |
+               GuardTraceShape (arrowSource arrow)
+               && GuardTraceShape (arrowTarget arrow)}
+          -> {positionAtPage (pageElementPage (arrowTarget arrow)) (arrowSource arrow)
+               == Just (pageElementPosition (arrowTarget arrow))} @-}
+observedPageElementArrowPosition :: PageElementArrow scope source target -> ()
+observedPageElementArrowPosition = pageElementArrowPosition
+
+{-@ observedPageElementPrecedesTransitive :: sourceValue:PageElement scope source
+      -> middleValue:{PageElement scope middle |
+           pageElementPrecedes sourceValue middleValue}
+      -> targetValue:{PageElement scope target |
+           pageElementPrecedes middleValue targetValue}
+      -> { proof:() |
+           pageElementPrecedes sourceValue targetValue } @-}
+observedPageElementPrecedesTransitive
+  :: PageElement scope source
+  -> PageElement scope middle
+  -> PageElement scope target
+  -> ()
+observedPageElementPrecedesTransitive = pageElementPrecedesTransitive
+
+{-@ observedPageElementTransportedTransitive :: sourceValue:PageElement scope source
+      -> middleValue:{PageElement scope middle |
+           pageElementTransported sourceValue middleValue}
+      -> targetValue:{PageElement scope target |
+           pageElementTransported middleValue targetValue}
+      -> { proof:() |
+           pageElementTransported sourceValue targetValue } @-}
+observedPageElementTransportedTransitive
+  :: PageElement scope source
+  -> PageElement scope middle
+  -> PageElement scope target
+  -> ()
+observedPageElementTransportedTransitive = pageElementTransportedTransitive
+
+{-@ observedNormalizePageElementReachableAt :: finalPage:Natural
+      -> traceLimit:Int
+      -> value:PageElement scope object
+      -> { proof:() |
+           pageElementPrecedes value
+             (normalizePageElementAt finalPage traceLimit value)
+           && pageElementTransported value
+             (normalizePageElementAt finalPage traceLimit value) } @-}
+observedNormalizePageElementReachableAt
+  :: Natural
+  -> Int
+  -> PageElement scope object
+  -> ()
+observedNormalizePageElementReachableAt = normalizePageElementReachableAt
+
+{-@ observedNormalizeSomePageElementPreservesArrowAt :: finalPage:Natural
+      -> traceLimit:Int
+      -> sourceValue:SomePageElement scope
+      -> targetValue:{SomePageElement scope |
+           somePageElementPrecedes sourceValue targetValue
+           && somePageElementTransported sourceValue targetValue}
+      -> { proof:() |
+           somePageElementPrecedes
+             (normalizeSomePageElementAt finalPage traceLimit sourceValue)
+             (normalizeSomePageElementAt finalPage traceLimit targetValue)
+           && somePageElementTransported
+             (normalizeSomePageElementAt finalPage traceLimit sourceValue)
+             (normalizeSomePageElementAt finalPage traceLimit targetValue) } @-}
+observedNormalizeSomePageElementPreservesArrowAt
+  :: Natural
+  -> Int
+  -> SomePageElement scope
+  -> SomePageElement scope
+  -> ()
+observedNormalizeSomePageElementPreservesArrowAt = normalizeSomePageElementPreservesArrowAt
+
+{-@ observedNormalizePageElementIdempotentAt :: finalPage:Natural
+      -> traceLimit:Int
+      -> value:PageElement scope object
+      -> { proof:() |
+           normalizePageElementAt finalPage traceLimit
+             (normalizePageElementAt finalPage traceLimit value)
+           == normalizePageElementAt finalPage traceLimit value } @-}
+observedNormalizePageElementIdempotentAt
+  :: Natural
+  -> Int
+  -> PageElement scope object
+  -> ()
+observedNormalizePageElementIdempotentAt = normalizePageElementIdempotentAt
+
+{-@ observedNormalizePageElementArrowIdempotentAt :: finalPage:Natural -> traceLimit:Int
+          -> arrow:PageElementArrow scope source target
+          -> {normalizePageElementArrowAt finalPage traceLimit (normalizePageElementArrowAt finalPage traceLimit arrow)
+               == normalizePageElementArrowAt finalPage traceLimit arrow} @-}
+observedNormalizePageElementArrowIdempotentAt :: Natural -> Int -> PageElementArrow scope source target -> ()
+observedNormalizePageElementArrowIdempotentAt = normalizePageElementArrowIdempotentAt
+
+{-@ observedTrimTraceWithinLength :: limit:Int -> values:{[Ordinal] | len values <= limit}
+          -> {trimTrace limit values == values} @-}
+observedTrimTraceWithinLength :: Int -> [Ordinal] -> ()
+observedTrimTraceWithinLength = trimTraceWithinLength
+
+{-@ observedTrimTraceToSuffix :: source:[Ordinal] -> target:{[Ordinal] | traceSuffix source target}
+          -> limit:{Int | limit == len target} -> {trimTrace limit source == target} @-}
+observedTrimTraceToSuffix :: [Ordinal] -> [Ordinal] -> Int -> ()
+observedTrimTraceToSuffix = trimTraceToSuffix
+
+{-@ observedTrimTraceIdempotent :: limit:Int
+      -> values:[Ordinal]
+      -> { proof:() |
+           trimTrace limit (trimTrace limit values) == trimTrace limit values } @-}
+observedTrimTraceIdempotent :: Int -> [Ordinal] -> ()
+observedTrimTraceIdempotent = trimTraceIdempotent
+
+{-@ observedTrimTraceIsSuffix :: limit:Int
+      -> values:[Ordinal]
+      -> { proof:() | traceSuffix values (trimTrace limit values) } @-}
+observedTrimTraceIsSuffix :: Int -> [Ordinal] -> ()
+observedTrimTraceIsSuffix = trimTraceIsSuffix
+
+{-@ observedTraceSuffixSameLength :: source:[Ordinal]
+          -> target:{[Ordinal] | traceSuffix source target && len source == len target}
+          -> {source == target} @-}
+observedTraceSuffixSameLength :: [Ordinal] -> [Ordinal] -> ()
+observedTraceSuffixSameLength = traceSuffixSameLength
+
+{-@ observedTraceSuffixDropHead :: source:[Ordinal]
+          -> target:{[Ordinal] | traceSuffix source target && len target < len source}
+          -> {traceSuffix (traceTail source) target} @-}
+observedTraceSuffixDropHead :: [Ordinal] -> [Ordinal] -> ()
+observedTraceSuffixDropHead = traceSuffixDropHead
+
+{-@ observedTrimTracePreservesSuffix :: limit:Int
+      -> source:[Ordinal]
+      -> target:{[Ordinal] | traceSuffix source target}
+      -> { proof:() |
+           traceSuffix (trimTrace limit source) (trimTrace limit target) } @-}
+observedTrimTracePreservesSuffix :: Int -> [Ordinal] -> [Ordinal] -> ()
+observedTrimTracePreservesSuffix = trimTracePreservesSuffix
+
+{-@ observedClampPageBelowSource :: finalPage:Natural
+      -> page:Natural
+      -> { proof:() | clampPage page finalPage <= page } @-}
+observedClampPageBelowSource :: Natural -> Natural -> ()
+observedClampPageBelowSource = clampPageBelowSource
+
+{-@ observedTraceSuffixTransitive :: source:[Ordinal]
+      -> middle:{[Ordinal] | traceSuffix source middle}
+      -> target:{[Ordinal] | traceSuffix middle target}
+      -> { proof:() | traceSuffix source target } @-}
+observedTraceSuffixTransitive :: [Ordinal] -> [Ordinal] -> [Ordinal] -> ()
+observedTraceSuffixTransitive = traceSuffixTransitive
+"""
+
+PAGE_STRUCTURE_GUARDS = {
+    f"page structure {label}": public_observation_guard(
+        PAGE_STRUCTURE_PUBLIC_SOURCE, "observed" + observation, field + " ==", field + " /=")
+    for label, observation, field in (
+        ("constructor page", "Build", "pageElementPage result"),
+        ("constructor position", "Build", "pageElementPosition result"),
+        ("constructor history", "Build", "traceTail (pageElementTrace result)"),
+        ("constructor cell", "Build", "pageElementCell result"),
+        ("normalized page", "Normalize", "pageElementPage result"),
+        ("normalized position", "Normalize", "pageElementPosition result"),
+        ("normalized trace", "Normalize", "pageElementTrace result"),
+        ("normalized cell", "Normalize", "pageElementCell result"),
+        ("arbitrary cell observer", "Cell", "result"),
+        ("hidden page", "Hide", "somePageElementPage result"),
+        ("hidden position", "Hide", "somePageElementPosition result"),
+        ("hidden trace", "Hide", "somePageElementTrace result"),
+        ("hidden cell", "Hide", "somePageElementCell result"),
+        ("unpacked source", "Eliminate", "source"),
+        ("unpacked target", "Eliminate", "target"),
+        ("typed relation", "TypedRelation", "result"),
+        ("hidden relation", "HiddenRelation", "result"),
+        ("trace index", "Position", "result"),
+        ("hidden normalized page", "NormalizeSomePageElementAt", "somePageElementPage result"),
+        ("hidden normalized position", "NormalizeSomePageElementAt", "somePageElementPosition result"),
+        ("hidden normalized trace", "NormalizeSomePageElementAt", "somePageElementTrace result"),
+        ("hidden normalized cell", "NormalizeSomePageElementAt", "somePageElementCell result"),
+        ("arrow source", "PageElementArrow", "arrowSource arrowValue"),
+        ("arrow target", "PageElementArrow", "arrowTarget arrowValue"),
+        ("packed source", "SomePageElementArrow", "somePageElementArrowSource result"),
+        ("packed target", "SomePageElementArrow", "somePageElementArrowTarget result"),
+        ("normalized source", "NormalizePageElementArrowAt", "arrowSource result"),
+        ("normalized target", "NormalizePageElementArrowAt", "arrowTarget result"),
+        ("endpoint source", "PageElementArrowEndpoints", "arrowSource (pageElementArrow sourceValue targetValue)"),
+        ("endpoint target", "PageElementArrowEndpoints", "arrowTarget (pageElementArrow sourceValue targetValue)"),
+        ("thin arrows", "PageElementArrowThin", "first"),
+        ("composition source", "ComposePageElementArrows", "arrowSource composite"),
+        ("composition target", "ComposePageElementArrows", "arrowTarget composite"),
+        ("exact suffix", "TrimTraceToSuffix", "trimTrace limit source"),
+        ("equal length", "TraceSuffixSameLength", "source"),
+    )
+}
+PAGE_STRUCTURE_GUARDS.update({
+    f"page structure {label}": public_observation_guard(
+        PAGE_STRUCTURE_PUBLIC_SOURCE, "observed" + observation, "==", "/=")
+    for label, observation in (
+        ("left identity", "PageElementArrowLeftIdentity"),
+        ("right identity", "PageElementArrowRightIdentity"),
+        ("associativity", "PageElementArrowAssociativity"),
+        ("arrow position", "PageElementArrowPosition"),
+        ("normalization idempotent", "NormalizePageElementIdempotentAt"),
+        ("arrow normalization idempotent", "NormalizePageElementArrowIdempotentAt"),
+        ("short trace", "TrimTraceWithinLength"),
+        ("trim idempotent", "TrimTraceIdempotent"),
+    )
+})
+PAGE_STRUCTURE_GUARDS.update({
+    f"page structure {label}": public_observation_guard(
+        PAGE_STRUCTURE_PUBLIC_SOURCE, "observed" + observation, expression, f"not ({expression})")
+    for label, observation, expression in (
+        ("constructor head", "Build", "traceStartsWith (pageElementCellPosition cell) (pageElementTrace result)"),
+        ("page transitive", "PageElementPrecedesTransitive", "pageElementPrecedes sourceValue targetValue"),
+        ("transport transitive", "PageElementTransportedTransitive", "pageElementTransported sourceValue targetValue"),
+        ("normalization reachable", "NormalizePageElementReachableAt",
+         "pageElementTransported value\n             (normalizePageElementAt finalPage traceLimit value)"),
+        ("hidden arrow preservation", "NormalizeSomePageElementPreservesArrowAt",
+         "somePageElementTransported\n             (normalizeSomePageElementAt finalPage traceLimit sourceValue)"
+         "\n             (normalizeSomePageElementAt finalPage traceLimit targetValue)"),
+        ("trim suffix", "TrimTraceIsSuffix", "traceSuffix values (trimTrace limit values)"),
+        ("suffix drop head", "TraceSuffixDropHead", "traceSuffix (traceTail source) target"),
+        ("trim preserves suffix", "TrimTracePreservesSuffix", "traceSuffix (trimTrace limit source) (trimTrace limit target)"),
+        ("suffix transitive", "TraceSuffixTransitive", "traceSuffix source target"),
+    )
+})
+PAGE_STRUCTURE_GUARDS.update({
+    "page structure page clamp": public_observation_guard(
+        PAGE_STRUCTURE_PUBLIC_SOURCE, "observedClampPageBelowSource", "<=", ">"),
+    "page structure composition needs aligned endpoints": public_observation_guard(
+        PAGE_STRUCTURE_PUBLIC_SOURCE, "observedComposePageElementArrows", "arrowTarget first == arrowSource second", "True"),
     "arrow position requires the source trace shape": """
 {-@ proofGuard :: arrow:{PageElementArrow scope source target |
-      PageElementTraceShape (arrowTarget arrow)}
+      GuardTraceShape (arrowTarget arrow)}
       -> {positionAtPage (pageElementPage (arrowTarget arrow)) (arrowSource arrow)
            == Just (pageElementPosition (arrowTarget arrow))} @-}
 proofGuard :: PageElementArrow scope source target -> ()
@@ -24547,13 +24974,13 @@ proofGuard arrow = pageElementArrowPosition arrow
 """,
     "arrow position requires the target trace shape": """
 {-@ proofGuard :: arrow:{PageElementArrow scope source target |
-      PageElementTraceShape (arrowSource arrow)}
+      GuardTraceShape (arrowSource arrow)}
       -> {positionAtPage (pageElementPage (arrowTarget arrow)) (arrowSource arrow)
            == Just (pageElementPosition (arrowTarget arrow))} @-}
 proofGuard :: PageElementArrow scope source target -> ()
 proofGuard arrow = pageElementArrowPosition arrow
 """,
-}
+})
 
 TERRITORY_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasDerived/AtlasTerritory/AtlasTerritory.hs"
 TERRITORY_GUARDS = {
@@ -30691,6 +31118,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(FOLIO_PRESENTATION_PUBLIC_SOURCE, FOLIO_PRESENTATION_PUBLIC_GUARDS)
         check_group(FOLIO_PUBLIC_SOURCE, FOLIO_PUBLIC_GUARDS)
         check_group(PAGE_TRACE_PUBLIC_SOURCE, PAGE_TRACE_GUARDS)
+        check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -30728,7 +31156,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (RANK_IMAGE_SOURCE, RANK_IMAGE_GUARDS),
                                     (MERGE_SOURCE, MERGE_GUARDS),
                                     (EXTENT_SOURCE, EXTENT_GUARDS),
-                                    (PAGE_ARROW_SOURCE, PAGE_ARROW_GUARDS),
                                     (TERRITORY_SOURCE, TERRITORY_GUARDS),
                                     (PAGE_API_SOURCE, PAGE_API_GUARDS),
                                     (PAGINATION_API_SOURCE, PAGINATION_API_GUARDS),

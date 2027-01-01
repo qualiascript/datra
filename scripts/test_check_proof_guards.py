@@ -534,6 +534,20 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_page_structure_checks_preserve_cells_and_both_hidden_endpoints(self):
+        source = guards.PAGE_STRUCTURE_PUBLIC_SOURCE
+        cases = guards.PAGE_STRUCTURE_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 8])
+        self.assertIn("result /= see (pageElementCell x)", cases["page structure arbitrary cell observer"])
+        self.assertIn("somePageElementCell result /= somePageElementCell x",
+                      cases["page structure hidden normalized cell"])
+        for end in ("source", "target"):
+            self.assertIn(f"{end} /= somePageElementArrow{end.title()} packed",
+                          cases[f"page structure unpacked {end}"])
+            self.assertIn(f"arrow position requires the {end} trace shape", cases)
+
     def test_native_trace_guards_cover_both_lookup_paths_and_the_chosen_inverse(self):
         source = guards.PAGE_TRACE_PUBLIC_SOURCE
         cases = guards.PAGE_TRACE_GUARDS

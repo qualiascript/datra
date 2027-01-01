@@ -34,12 +34,12 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-All 45 `AtlasTransposals` modules are aligned. Check `PageElements.Structure`
-and `PageElements` next. Both can use the verified Folio and trace lookup
-interfaces. Cover the scalar operations and the fields returned by the
-public eliminators. Keep the review of arbitrary existential payloads
-in `PageElements.Internal` separate. Recheck the cost of the Atlas facade
-checks once the PageElements work is complete.
+All 45 `AtlasTransposals` modules are aligned. Check the public
+`PageElements` interface next. Reuse the checked Folio, trace lookup
+and `PageElements.Structure` contracts to verify the eliminators, the
+final-page lookup and normalization with the domain's actual trace limit.
+Keep the proof of ownership for arbitrary cells in `PageElements.Internal`
+separate. Recheck the cost of the Atlas facade checks after this work.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -503,12 +503,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,941 registered correspondences and zero
+The inventory check passes with 1,948 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 253 are marked aligned,
-21 partial and 13 pending. Of the partial modules, eight need proof or observation
+Of 287 inventoried modules, 254 are marked aligned,
+20 partial and 13 pending. Of the partial modules, seven need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -516,14 +516,15 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,919 distinct qualified Lean names in the
-manifest and checks the axioms of 1,029 declarations. Its selection covers
+The native audit resolves all 1,926 distinct qualified Lean names in the
+manifest and checks the axioms of 1,054 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
-interval lookup, native trace chains, page and Atlas construction,
+interval lookup, native trace chains, raw page elements and hidden arrows,
+page and Atlas construction,
 materialization at fixed indices, chained Dominion Atlases and coalization.
-Of these declarations, 94 require no axioms. The other 935 use only
+Of these declarations, 97 require no axioms. The other 957 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -735,7 +736,7 @@ still available. `ownedTransposalLookup` recovers the entire raw source
 for any normalized owning input. The
 [Lean lookup](../../datra-lean/Executable/Atlas/TransposalLookup.lean)
 commutes with erasure and preserves absence as well as success.
-The full checks pass 392 constraints in `PageElements.Internal`, 66 in
+The full checks pass 404 constraints in `PageElements.Internal`, 62 in
 `PageElements.Ownership` and 65 in `AtlasTransposal.Element.Ownership`.
 The page-element client checks 19 altered claims and four rejected
 constructor or role uses. The transposal client rejects all 17 altered
@@ -1474,8 +1475,8 @@ The category instance delegates directly to the checked identity and composition
 workers. The Lean interpretation proves the corresponding syntax and semantic
 equations. Core tests exercise both operations through `Control.Category`.
 
-A source edit to `PageElements.Internal` reaches 62 other unfinished modules.
-`Atlas.Internal` reaches 55 and `DatraOrdinal` reaches 68. Review required
+A source edit to `PageElements.Internal` reaches 31 other unfinished modules.
+`Atlas.Internal` reaches 26 and `DatraOrdinal` reaches 33. Review required
 foundational contract changes together, then reuse current certificates and
 finish consumers before opening unrelated proof work.
 [Proof planner](../../scripts/check_liquid_modules.py)
@@ -2477,7 +2478,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the eight P-only rows alongside the constructor that consumes its
+Close each of the seven P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2688,6 +2689,36 @@ constraints. Two public clients cover 21 and 25 rejections, respectively.
 They include inconsistent cached lengths, missing order evidence, the
 chosen inverse and swapped endpoints. At batch size 16 the two baselines
 and four rejection batches are reusable with current interfaces.
+
+### Raw page elements and hidden arrows
+
+[`PageElements.Structure`](../src/DatraCore/Atlases/Core/PageElements/Structure.hs)
+builds an occurrence with `pageElementAt`. Its position is the position
+of the supplied cell. The trace starts there and retains the supplied
+history as its tail. The [Lean reconstruction](../../datra-lean/Executable/PageElements/Structure.lean)
+recovers the complete raw occurrence from the cell and that history.
+`normalizePageElementAt` clamps the page and trims the trace to a signed
+limit. It preserves the position and the actual cell. After hiding the
+object token, any observation of the cell returns the same value.
+
+`somePageElementArrowSource` and `somePageElementArrowTarget` retain both
+packed endpoints. The callback of `withPageElementArrow` sees those same
+endpoints and the arrow between them. Lean uses `CategoryTheory.Arrow`
+to prove that packing followed by elimination agrees with calling the
+callback directly, and that repacking returns the original arrow.
+
+Raw Haskell equality ignores the cell. In `sameScalars_different_payload`,
+the unique singleton element and zero on the natural-number spine agree
+on page, position and trace. Their chain order types differ. The core
+test `testPageElementPayload` uses `withPageElementValue` to observe that
+difference through normalization, including a negative limit and both
+endpoints of a hidden arrow. Proving that a cell belongs to a particular
+owner still requires the lookup evidence in `PageElements.Internal`.
+
+The implementation checks 230 LiquidHaskell constraints. A public client
+checks 89 constraints and rejects 56 incorrect laws in four batches.
+The combined 235 checks for ordinal, Dominion, consolidation, Folio,
+trace and raw page operations reuse all 28 cached checks in 0.3 seconds.
 
 ### Native trace lookup and the chosen successor
 
@@ -3672,8 +3703,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 804
-  compiler calls across 3,380 guards. A batch size of eight schedules 976 calls.
+  clients. The default batch of 16 independent public cases schedules 807
+  compiler calls across 3,434 guards. A batch size of eight schedules 982 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3797,8 +3828,8 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module AtlasTransposal --module OrderedAtlasTransposal \
   --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal \
   --module Consolidation.Core --module Folio.Presentation --module Folio.Internal \
-  --module PageElements.TraceChain > /tmp/DatraAuditNames.lean
-for name in Consolidation.identity_interpretation Coconsolidation.identity_interpretation \
+  --module PageElements.TraceChain --module PageElements.Structure > /tmp/DatraAuditNames.lean
+for name in PageElement.withArrow_repack Consolidation.identity_interpretation Coconsolidation.identity_interpretation \
     Consolidation.transport_does_not_determine_preimage \
     ConsolidationTransport.identity_comp ConsolidationTransport.comp_identity ConsolidationTransport.comp_assoc \
     Coconsolidation.identity_comp Coconsolidation.comp_identity Coconsolidation.comp_assoc; do
@@ -4083,7 +4114,9 @@ make -C datra-haskell verify-liquid-plan MODULES=DataTransformation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^presheaf hom ' GUARD_BATCH_SIZE=32 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements PageElements.TraceChain'
+make -C datra-haskell verify-liquid-plan MODULES='Folio PageElements PageElements.TraceChain PageElements.Ownership'
+make verify-proof-guards GUARD_FILTER='^(page structure |arrow position requires )' GUARD_BATCH_SIZE=16 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make verify-proof-guards GUARD_FILTER='(^(folio (presentation |public |steps |origins |append )|opaque folio accessors )|^(trace public |padded trace lookup |trace consolidations |trace monotonicity |trace preimages |trace predecessors |native trace chains ))' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell check-alignment \
@@ -4225,7 +4258,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Medium | Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
 | [PageElements](../src/DatraCore/Atlases/Core/PageElements/PageElements.hs) | P | Medium | Close public-interface coverage and prove retained observations without exposing private constructors. |
 | [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | Medium | Close complete facade correspondence under compatibility and source-owner agreement. |
 | [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | Medium | Close facade observation coverage rather than bypassing it through LiquidInternal. |

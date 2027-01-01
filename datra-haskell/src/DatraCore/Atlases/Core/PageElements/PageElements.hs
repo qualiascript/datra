@@ -213,13 +213,16 @@ finalPageElementIndex
   :: PageElements scope origin final -> PageElement scope object -> Maybe (ChainIndex final)
 finalPageElementIndex = Internal.finalPageElementIndex
 
--- | Retain the normalization bound and unchanged cell position at the public interface.
+-- | Clamp the page and trim the trace while retaining the position and stored cell.
 {-@ reflect normalizePageElement @-}
 {-@ normalizePageElement :: category:PageElements scope origin final
       -> occurrence:PageElement scope object
       -> {result:PageElement scope object |
            pageElementPage result <= folioLength (pageElementsFolio category) - 1
            && pageElementPage result == Trace.clampPage (pageElementPage occurrence) (folioLength (pageElementsFolio category) - 1)
-           && pageElementPosition result == pageElementPosition occurrence} @-}
+           && pageElementPosition result == pageElementPosition occurrence
+           && Trace.pageElementCell result == Trace.pageElementCell occurrence
+           && Trace.pageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (Trace.pageElementTrace occurrence)} @-}
 normalizePageElement :: PageElements scope origin final -> PageElement scope object -> PageElement scope object
 normalizePageElement = Internal.normalizePageElement

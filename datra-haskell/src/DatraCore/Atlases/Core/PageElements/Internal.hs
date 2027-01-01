@@ -129,6 +129,7 @@ import Folio.Presentation (FolioData (..), FolioStep (..), SingletonOrigin (..),
 import Numeric.Natural (Natural)
 import PageElements.Structure
   ( PageElement (..)
+  , somePageElementCell
   , PageElementCell (..)
   , PageElementArrow
   , SomePageElement (..)
@@ -613,10 +614,6 @@ pageElementIndexCell :: PageElementIndex scope -> PageElementCell
 pageElementIndexCell (PageElementIndex index) =
   prefixValueCell (indexedPrefix index) (indexedValue index)
 
-{-@ reflect somePageElementCell @-}
-somePageElementCell :: SomePageElement scope -> PageElementCell
-somePageElementCell (SomePageElement source) = pageElementCell source
-
 -- | Observe success and failure without exposing either hidden carrier type.
 {-@ reflect pageElementIndexTraceResult @-}
 pageElementIndexTraceResult :: Maybe (PageElementIndex scope) -> Maybe [Ordinal]
@@ -924,7 +921,8 @@ prependCopies count value values =
       -> (forall object. occurrence:{PageElement scope object | SomePageElement occurrence == selected
            && pageElementPage occurrence == Trace.somePageElementPage selected
            && pageElementPosition occurrence == Trace.somePageElementPosition selected
-           && pageElementTrace occurrence == Trace.somePageElementTrace selected} -> result)
+           && pageElementTrace occurrence == Trace.somePageElementTrace selected
+           && pageElementCell occurrence == somePageElementCell selected} -> result)
       -> result @-}
 withPageElement
   :: SomePageElement scope
@@ -934,6 +932,11 @@ withPageElement (SomePageElement element) useElement = useElement element
 
 -- | Recover the existential page carrier and cell value represented by a page
 -- element for the duration of a rank-2 callback.
+{-@ withPageElementValue :: occurrence:PageElement scope object
+      -> (forall cell. page:Chain cell
+            -> {value:cell | PageElementCell page value == pageElementCell occurrence}
+            -> result)
+      -> result @-}
 withPageElementValue
   :: PageElement scope object
   -> (forall cell. Chain cell -> cell -> result)
@@ -951,7 +954,10 @@ withPageElementValue
       -> {result:PageElement scope object |
            pageElementPage result <= folioLength (pageElementsFolio category) - 1
            && pageElementPage result == Trace.clampPage (pageElementPage occurrence) (folioLength (pageElementsFolio category) - 1)
-           && pageElementPosition result == pageElementPosition occurrence} @-}
+           && pageElementPosition result == pageElementPosition occurrence
+           && pageElementCell result == pageElementCell occurrence
+           && pageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (pageElementTrace occurrence)} @-}
 normalizePageElement
   :: PageElements scope origin final
   -> PageElement scope object
@@ -963,6 +969,14 @@ normalizePageElement category occurrence =
        (fromIntegral (folioLength pages)) occurrence
 
 -- | Normalize an existential page element.
+{-@ normalizeSomePageElement :: category:PageElements scope origin final
+      -> occurrence:SomePageElement scope -> {result:SomePageElement scope |
+           Trace.somePageElementPage result == Trace.clampPage (Trace.somePageElementPage occurrence)
+             (folioLength (pageElementsFolio category) - 1)
+           && Trace.somePageElementPosition result == Trace.somePageElementPosition occurrence
+           && somePageElementCell result == somePageElementCell occurrence
+           && Trace.somePageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (Trace.somePageElementTrace occurrence)} @-}
 normalizeSomePageElement
   :: PageElements scope origin final
   -> SomePageElement scope

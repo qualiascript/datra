@@ -4174,6 +4174,55 @@
       "lean_declaration": "traceStartsWith_iff_head"
     },
     {
+      "id": "PE-RAW-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "atCell_fields"
+    },
+    {
+      "id": "PE-RAW-RECONSTRUCT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "atCell_occurrence"
+    },
+    {
+      "id": "PE-SCALAR-EQUALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "sameScalars_different_payload"
+    },
+    {
+      "id": "PE-RAW-NORMALIZE-FIELDS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "normalizePageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "normalize_fields"
+    },
+    {
+      "id": "PE-HIDDEN-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "normalizeSomePageElementAt",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "normalize_observe"
+    },
+    {
+      "id": "PE-HIDDEN-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "somePageElementArrow",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "packArrow_endpoints"
+    },
+    {
+      "id": "PE-HIDDEN-ELIMINATE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "withPageElementArrow",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "withArrow_pack"
+    },
+    {
       "id": "PE-CONSTRUCTED-TRACE-HEAD",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
       "haskell_declaration": "pageElement",
@@ -14455,7 +14504,6 @@
         "pageElementIndexPosition",
         "pageElementIndexTrace",
         "pageElementIndexCell",
-        "somePageElementCell",
         "pageElementIndexTraceResult",
         "originPageElement",
         "folioOriginElement",
@@ -14510,7 +14558,9 @@
         "folioTraceLengthPositive",
         "prependCopies",
         "withPageElement",
+        "withPageElementValue",
         "normalizePageElement",
+        "normalizeSomePageElement",
         "normalizePageElementArrow"
       ],
       "lean_target": "Datra.Executable.PageElement",
@@ -14544,6 +14594,7 @@
         "somePageElementPage",
         "somePageElementPosition",
         "somePageElementTrace",
+        "somePageElementCell",
         "traceStartsWith",
         "tracePosition",
         "positionAtPage",
@@ -14561,6 +14612,8 @@
         "normalizePageElementArrowAt",
         "traceTail",
         "pageElementArrow",
+        "somePageElementArrowSource",
+        "somePageElementArrowTarget",
         "identityPageElementArrow",
         "composePageElementArrows"
       ],
@@ -14584,6 +14637,7 @@
         "clampPageIdempotent",
         "clampPagePreservesPrecedes",
         "normalizePageElementAt",
+        "normalizeSomePageElementAt",
         "normalizePageElementIdempotentAt",
         "normalizePageElementReachableAt",
         "normalizePageElementPreservesArrowAt",
@@ -14597,6 +14651,7 @@
         "pageElementPrecedesTransitive",
         "pageElementArrow",
         "somePageElementArrow",
+        "withPageElementArrow",
         "composePageElementArrows",
         "pageElementArrowEndpoints",
         "pageElementArrowThin",
@@ -14605,7 +14660,7 @@
         "pageElementArrowAssociativity"
       ],
       "lean_target": "Datra.Executable.PageElement",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"

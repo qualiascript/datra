@@ -984,8 +984,34 @@ testPageElements =
                     (fiveToOrigin == directFiveToOrigin)
       _ -> fail "test setup failed: expected cell occurrences"
 
+-- Raw equality ignores the existential payload, so observe its chain and value.
+testPageElementPayload :: IO ()
+testPageElementPayload = do
+  let zero = finiteOrdinal 0
+      build cell = RawPageElement.pageElementAt 2 [zero, zero] cell :: PageElement () ()
+      narrow = build (RawPageElement.PageElementCell unitChain ())
+      wide = build (RawPageElement.PageElementCell spine 0)
+      normalize = RawPageElement.normalizePageElementAt 0 1
+      atOrigin = normalize narrow
+      packed = RawPageElement.somePageElementArrow
+        (RawPageElement.somePageElement wide) (RawPageElement.somePageElement atOrigin)
+  assert "scalar equality cannot distinguish chains at the same position"
+    (narrow == wide && cellObservation narrow == (finiteOrdinal 1, zero)
+      && cellObservation wide == (omega, zero))
+  assert "normalization trims traces while retaining the stored cell"
+    (all (\x -> cellObservation (normalize x) == cellObservation x
+      && RawPageElement.pageElementTrace (normalize x) == [zero]
+      && null (RawPageElement.pageElementTrace (RawPageElement.normalizePageElementAt 0 (-1) x)))
+      [narrow, wide])
+  RawPageElement.withPageElementArrow packed $ \edge -> do
+    let reduced = RawPageElement.normalizePageElementArrowAt 0 1 edge
+    assert "the hidden arrow retains both original payloads after normalization"
+      (cellObservation (arrowSource reduced) == cellObservation wide
+        && cellObservation (arrowTarget reduced) == cellObservation narrow)
+
 testStoredFolioConvention :: IO ()
 testStoredFolioConvention = do
+  testPageElementPayload
   let onePage = singletonFolio unitChain
       twoPages = appendPage onePage unitChain
         (Consolidation.op (identityConsolidation :: Consolidation () ()))
