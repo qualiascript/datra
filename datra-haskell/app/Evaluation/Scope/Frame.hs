@@ -29,14 +29,17 @@ import DatraTypes.Scope
   , DeclarationGroup
   , DeclarationOccurrence
   , DependentDeclarationBinding
+  , GroupAdmissionStatus (..)
   , Scope
   , ScopedDependentDeclaration
   , blockEntryIsBlockWide
   )
 import Evaluation.Scope.Internal
-  ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
-  , DependentDeclarationBinding (SourceDeclarationBinding)
+  ( DependentDeclarationBinding (SourceDeclarationBinding)
+  , Scope (scopeEvidencePolicy)
   , ScopedDependentDeclaration (..)
+  , applyDeclarationEvidencePolicy
+  , makeDeclarationGroup
   )
 import Evaluation.Scope
   ( enterScopeAt
@@ -83,24 +86,26 @@ frameVisibilitySlices isForward entries items =
           restXs = case xs of _ : r -> r; [] -> []
       in foldl' (flip (:)) fwd seenRev : go nextSeen restEntries restXs restFwds
 
--- | Lazily tie one owning frame's publications in exact source order.
--- Each declaration sees all strictly earlier declarations and all @let@
--- declarations anywhere in the frame without forcing schemas or bodies.
+-- | Lazily tie one owning frame's publications in exact source order,
+-- inheriting @base@'s opaque 'DeclarationEvidencePolicy'. Each declaration
+-- sees all strictly earlier declarations and all @let@ declarations anywhere
+-- in the frame without forcing schemas or bodies.
 tieFrameDeclarations
   :: Scope
   -> [DeclarationPublication]
   -> [(DeclarationPublication, ScopedDependentDeclaration)]
 tieFrameDeclarations base publications = tied
   where
+    policy = scopeEvidencePolicy base
     tied = zipWith tieOne publications
       (frameVisibilitySlices publicationIsLet publications tied)
     tieOne pub visible =
-      ( pub
-      , ScopedDependentDeclaration
-          (publicationOccurrence pub)
-          (installFrameLayer base (map snd visible))
-          (SourceDeclarationBinding (publicationEntry pub))
-      )
+      let scoped = ScopedDependentDeclaration
+            (publicationOccurrence pub)
+            (installFrameLayer base (map snd visible))
+            (SourceDeclarationBinding (publicationEntry pub))
+            (applyDeclarationEvidencePolicy policy scoped)
+      in (pub, scoped)
 
 -- | Construct the frame-layer scope visible at a cursor split into strictly
 -- earlier entries (reversed) and at-or-later entries (in source order).
@@ -119,12 +124,12 @@ frameLayerScopeAt base seenRev remaining =
     )
 
 installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
-installFrameLayer base = flip pushLocalDeclarationGroup base . UncheckedDeclarations
+installFrameLayer base =
+  flip pushLocalDeclarationGroup base . makeDeclarationGroup GroupUnchecked
 
 -- | Admit a frame of @(isForwardVisible, binding)@ entries: proves name
--- disjointness on provisional scopes, then builds lazy per-declaration
--- evidence (name branches, canonical proof, and implementation memo) over the
--- finalized 'AdmittedDeclarations' scopes.
+-- disjointness on lazily-cached provisional scopes, then builds lazy
+-- per-declaration evidence over the finalized 'GroupAdmitted' scopes.
 admitDeclarationFrame
   :: (DeclarationGroup -> Scope -> Scope)
   -> ([ScopedDependentDeclaration] -> Either InterpretingError ())
@@ -137,9 +142,11 @@ admitDeclarationFrame contextualize prove finalizeEvidence enclosing entries = d
   let completed = zipWith complete (frameVisibilitySlices isForward allocatedEntries completed) provisional
       complete visible scoped =
         let finalizedScoped = scoped
-              { scopedDeclarationCapturedScope = install (AdmittedDeclarations visible) }
-        in (finalizedScoped, finalizeEvidence finalizedScoped)
-      finalGroup = AdmittedDeclarations completed
+              { scopedDeclarationCapturedScope = install (makeDeclarationGroup GroupAdmitted visible)
+              , scopedDeclarationEvidence = Just (finalizeEvidence finalizedScoped)
+              }
+        in finalizedScoped
+      finalGroup = makeDeclarationGroup GroupAdmitted completed
   pure (finalGroup, install finalGroup)
   where
     (allocated, allocatedEntries) = reserveDeclarationOccurrences entries enclosing
@@ -147,7 +154,12 @@ admitDeclarationFrame contextualize prove finalizeEvidence enclosing entries = d
     provisional = zipWith makeProvisional allocatedEntries
       (frameVisibilitySlices isForward allocatedEntries provisional)
     makeProvisional (occ, (_, binding)) visible =
-      ScopedDependentDeclaration occ (install (UncheckedDeclarations visible)) binding
+      let scoped = ScopedDependentDeclaration
+            occ
+            (install (makeDeclarationGroup GroupUnchecked visible))
+            binding
+            (Just (finalizeEvidence scoped))
+      in scoped
     install group = pushLocalDeclarationGroup group (contextualize group allocated)
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
@@ -168,7 +180,8 @@ installUncheckedDeclarationGroup identity enclosing entries =
     entered = enterScopeAt identity enclosing
     (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
     publications = map (uncurry DeclarationPublication) allocatedEntries
-    group = UncheckedDeclarations (map snd (tieFrameDeclarations allocated publications))
+    group = makeDeclarationGroup GroupUnchecked
+      (map snd (tieFrameDeclarations allocated publications))
 
 -- | Install admitted block entries in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@ (used for closed-block

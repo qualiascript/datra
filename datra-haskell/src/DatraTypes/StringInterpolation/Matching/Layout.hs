@@ -14,6 +14,7 @@ module StringInterpolation.Matching.Layout
   , CaptureExtent (..)
   , SyntaxNode
   , syntaxNode
+  , syntaxNodeFirstUnit
   , syntaxNodeIsPhrase
   , syntaxNodeUnits
   , PrefixCandidate
@@ -134,6 +135,9 @@ data SyntaxNode = SyntaxNode
   , nodeShape :: !NodeShape
   , nodeUnits :: !(NonEmpty SyntaxUnit)
   }
+
+syntaxNodeFirstUnit :: SyntaxNode -> SyntaxUnit
+syntaxNodeFirstUnit = NonEmpty.head . nodeUnits
 
 syntaxNodeUnits :: SyntaxNode -> [SyntaxUnit]
 syntaxNodeUnits = NonEmpty.toList . nodeUnits

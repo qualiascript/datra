@@ -19,7 +19,10 @@ import Data.Foldable (asum, toList)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (Expression)
 import DatraLanguage.SlotIndex (indexTraversable, nextSlot)
-import StringInterpolation.Matching (MatchContinuation (..))
+import StringInterpolation.Matching
+  ( MatchContinuation (..)
+  , MatcherSelectionMode (AllMatchers)
+  )
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (declarationAcceptsName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
@@ -29,7 +32,6 @@ import SyntaxRewriting.Candidates
   , TargetResolution (TargetObserved)
   , candidateStateScope
   , candidatesFor
-  , enumerateDeclarationStructuralCandidates
   , rebaseCandidateState
   , refreshSelectedCandidate
   )
@@ -136,7 +138,7 @@ leafAcceptsPhraseRestart (LeafHeldCandidate held) =
 
 declarationMatchesPhrase :: Scope -> Expression -> Bool
 declarationMatchesPhrase singleDeclScope expr =
-  not (null (candidatesFor enumerateDeclarationStructuralCandidates singleDeclScope expr))
+  not (null (candidatesFor AllMatchers singleDeclScope expr))
 
 leafMatchesWake
   :: ScopedDependentDeclaration

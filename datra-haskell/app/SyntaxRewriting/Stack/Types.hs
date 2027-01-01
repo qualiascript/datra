@@ -39,6 +39,7 @@ module SyntaxRewriting.Stack.Types
   , HoldPhrasePolicy (..)
   , ApplyArgMode (..)
   , SingleChildFrame (..)
+  , ContainerAnalysis (..)
   , ContainerFrame (..)
   , SomeContainerFrame (..)
   , ParentFrame (..)
@@ -335,7 +336,16 @@ data SingleChildFrame
   | ApplyHeadFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [Expression]
   | ApplyArgFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] RewriteOutcome ApplyArgMode [Expression]
 
--- | Shape-preserving frame for an in-progress container of shape @f@.
+-- | Analyzed per-slot scopes and publications cached on 'ContainerFrame'.
+data ContainerAnalysis f = ContainerAnalysis
+  { analysisScopes :: f Scope
+  , analysisPublications :: [(ContainerSlotIndex, SlotPublication)]
+  }
+
+-- | Shape-preserving frame for an in-progress container of shape @f@, caching
+-- its analyzed per-slot scopes and publications so sibling steps reuse tied
+-- declarations and their lazy evidence thunks without recomputing on every
+-- return/wake/advance transition.
 data ContainerFrame f = ContainerFrame
   { cfSpec :: ContainerSpec f
   , cfScope :: Scope
@@ -346,6 +356,7 @@ data ContainerFrame f = ContainerFrame
   , cfCurrentDeferred :: Seq SlotDeferredWork
   , cfCells :: f SlotCell
   , cfPendingWakes :: [FrameWake]
+  , cfAnalysis :: ContainerAnalysis f
   }
 
 data SomeContainerFrame where

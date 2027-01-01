@@ -25,7 +25,10 @@ import DatraLanguage.AST.Surface
   , pattern AccessExpression
   , pattern UnresolvedSyntaxLiteral
   )
-import StringInterpolation.Matching (MatchContinuation (..))
+import StringInterpolation.Matching
+  ( MatchContinuation (..)
+  , MatcherSelectionMode (..)
+  )
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope (scopeHasDeclarationName)
@@ -43,8 +46,6 @@ import SyntaxRewriting.Candidates
   , candidateStateRejections
   , candidateStateScope
   , candidatesFor
-  , enumerateDeclarationStructuralCandidates
-  , enumerateOperandStructuralCandidates
   , evaluateCandidateCaptures
   , initialCandidateState
   )
@@ -71,7 +72,10 @@ import SyntaxRewriting.Observe
   , settleHeldCandidate
   , tryOpenFinalizedIsolatedSource
   )
-import SyntaxRewriting.Stack.Container (containerHasOtherPublishingSlot)
+import SyntaxRewriting.Stack.Container
+  ( containerHasOtherPublishingSlot
+  , makeContainerFrame
+  )
 import SyntaxRewriting.Stack.ContainerEngine
   ( enterContainer
   , processContainerWakes
@@ -182,7 +186,7 @@ evalExpr env expr maybeOcc frames = case expr of
   AccessExpression receiver selector ->
     let frame = AccessReceiverFrame env selector maybeOcc
     in evalExpr env receiver Nothing (pushFrame (FrameSingle frame) frames)
-  _ -> case candidatesFor enumerateDeclarationStructuralCandidates env expr of
+  _ -> case candidatesFor AllMatchers env expr of
     [] -> continueAfterCandidates AllowHoldPhrase env expr maybeOcc [] frames
     candidates ->
       searchCandidates env expr maybeOcc (initialCandidateSearch RewritePhrase candidates) frames
@@ -341,17 +345,10 @@ commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix
     Nothing -> do
       slot0Occ <- freshOccurrence
       let (spec, trailingSlots) = continuationSequenceContainer PrefixSelection [after]
-          seqFrame = ContainerFrame
-            { cfSpec = spec
-            , cfScope = preEnv
-            , cfOccurrence = maybeOcc
-            , cfRejections = rejections
-            , cfFocus = zeroSlot
-            , cfCurrentSplice = SlotSpliceable
-            , cfCurrentDeferred = Seq.empty
-            , cfCells = CellActive SlotSpliceable : [CellPending s e | (s, e) <- trailingSlots]
-            , cfPendingWakes = []
-            }
+          seqFrame = makeContainerFrame spec preEnv maybeOcc rejections
+            zeroSlot SlotSpliceable Seq.empty
+            (CellActive SlotSpliceable : [CellPending s e | (s, e) <- trailingSlots])
+            []
           withSeq = pushFrame (FrameContainer (SomeContainerFrame seqFrame)) frames
       case before of
         [] -> finishLeaf candidateEnv expr (Just slot0Occ) prefix [] withSeq
@@ -437,7 +434,7 @@ continueApplication env origExpr maybeOcc rejections fnOutcome remaining frames 
       let bindings = applicationArgumentBindings eval env fnOutcome
           argEnv = extendNamedBindings bindings env
           suffix = unresolvedApplicationFrom remaining
-      case candidatesFor enumerateOperandStructuralCandidates argEnv suffix of
+      case candidatesFor ExtentMatchersOnly argEnv suffix of
         [] ->
           let frame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome RewritePlainArg later
           in evalExpr argEnv argument Nothing (pushFrame (FrameSingle frame) frames)
@@ -624,7 +621,7 @@ openScopeTarget env maybeOcc sourceOutcome mode restFrames = do
     HeldAccessOpen selector rejections ->
       case classifyAccessReceiver eval env sourceOutcome of
         AccessAsProvider providerScope ->
-          let candidates = candidatesFor enumerateDeclarationStructuralCandidates providerScope selector
+          let candidates = candidatesFor AllMatchers providerScope selector
               search = initialCandidateSearch (RewriteQualifiedPhrase sourceExpr) candidates
           in searchCandidates env selector maybeOcc search restFrames
         AccessAsMap ->

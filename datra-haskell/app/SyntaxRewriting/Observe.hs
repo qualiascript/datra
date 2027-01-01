@@ -5,6 +5,7 @@ module SyntaxRewriting.Observe
   , selectCandidate
   , bindingsFromObservation
   , namedBindingsFor
+  , expressionMayProduceNamedBindings
   , applicationArgumentBindings
   , expectedHole
   , decideCandidate
@@ -78,6 +79,7 @@ import Evaluation.Expression.Recursion (lazyRecursivePrefix)
 import Evaluation.Scope
   ( AccessReceiverView (..)
   , accessReceiverView
+  , cachedBranchSlotTarget
   , declarationGroupScope
   , openIsolatedProvider
   , resolveLocalDeclarationBranch
@@ -200,11 +202,13 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
     let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
           (structuralCandidateDeclarationBranch candidate)
         outcome = do
-          prepared <- prepareDependentSlotWith
-            (observeSyntaxTarget evaluate
-              (scopedDependentDeclarationBranchDeclaration liveBranch)
-              slot)
-            dependentSlot
+          prepared <- case cachedBranchSlotTarget liveBranch slot of
+            Just cached -> cached
+            Nothing -> prepareDependentSlotWith
+              (observeSyntaxTarget evaluate
+                (scopedDependentDeclarationBranchDeclaration liveBranch)
+                slot)
+              dependentSlot
           expectedType <- preparedDependentSlotExpectedType prepared
           pure (prepared, expectedType)
     in either classifyInterpretingError SemanticProved outcome
@@ -598,6 +602,25 @@ expressionMayProduceProvider expr = case expr of
   DeclarationBranchApplication {} -> True
   MapSpecification {} -> True
   _ -> False
+
+-- | Positive whitelist of core expression forms that can evaluate to a value
+-- carrying named argument-schema bindings (reusing 'expressionMayProduceProvider'
+-- for dynamic/reference forms plus map, declaration, union, and overload forms).
+expressionMayProduceNamedBindings :: Expression -> Bool
+expressionMayProduceNamedBindings expr
+  | expressionMayProduceProvider expr = True
+  | otherwise = case expr of
+      DeclarationExpression {} -> True
+      AtlasMap {} -> True
+      ArgumentativeMap {} -> True
+      CoalizedMap {} -> True
+      MapConcatenation {} -> True
+      Overload {} -> True
+      SafeOverload {} -> True
+      MaybeThen {} -> True
+      EitherType {} -> True
+      OptionalType {} -> True
+      _ -> False
 
 -- | Classify a 'SemanticObservationOf Scope' into either a hard
 -- 'SyntaxRewriteFailure', a suspendable 'MissingDeclaration', or the opened

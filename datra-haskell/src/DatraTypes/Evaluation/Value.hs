@@ -144,7 +144,12 @@ module Evaluation.Value
   , DeclarationCanonicalEvidence (..)
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
-  , DeclarationNameEvidence (..)
+  , PreparedBranchCache
+  , DeclarationNameEvidence
+  , declarationNameSelector
+  , declarationBranchCaches
+  , declarationCanonicalEvidence
+  , declarationMemoizedImplementation
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
   , ScopeActivation
@@ -155,6 +160,10 @@ module Evaluation.Value
   , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
+  , DeclarationEvidencePolicy
+  , noDeclarationEvidence
+  , makeDeclarationEvidencePolicy
+  , applyDeclarationEvidencePolicy
   , Scope (..)
   , ContextualTarget (..)
   , ContextualChain
@@ -165,7 +174,8 @@ module Evaluation.Value
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
   , OpenedDeclarationProvider (..)
-  , DeclarationGroup (..)
+  , GroupAdmissionStatus (..)
+  , DeclarationGroup
   , ScopeProtection
   , scopeProtectionOccurrences
   , LazyMember (..)

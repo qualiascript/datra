@@ -16,7 +16,8 @@ import DatraTypes.Scope
   ( DeclarationGroup
   , Scope
   , ScopedDependentDeclaration
-  , declarationGroupEntries
+  , declarationGroupMembers
+  , scopedDeclarationEvidence
   )
 import Evaluation.Scope.Internal
   ( DependentDeclarationBinding (..)
@@ -62,29 +63,29 @@ captureDeclarationFamily = do
   projectEntry <- captureDeclarationProjections
   let buildFamily group = enumeratedDeclarationFamily namespace enumeration
         where
-          entries = declarationGroupEntries group
+          members = declarationGroupMembers group
           namespace = namedNamespaceFromSelector (declarationGroupSkeletonLang group) selectMember
           selectMember name = fmap (selectedMemberValue . snd) <$> selectDeclarationMemberInGroup
-            (\decl adm -> selectMemberValue selectMemberM decl adm name)
+            (\decl -> selectMemberValue selectMemberM decl name)
             name
             group
           enumeration = combineDeclarationFamilyEnumerations
-            (map (uncurry projectEntry) entries)
+            (map projectEntry members)
   pure buildFamily
 
 captureDeclarationProjections
-  :: EvalM (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> DeclarationFamilyEnumeration)
+  :: EvalM (ScopedDependentDeclaration -> DeclarationFamilyEnumeration)
 captureDeclarationProjections = do
-  evalValueBranch <- captureEval (\(scoped, admitted, branchOrdinal, branch, implementation) ->
-    evaluatePreparedValueBranch scoped admitted branchOrdinal branch implementation)
-  evalSourceBranch <- captureEval (\(scoped, admitted, branchOrdinal, maybeAnn, implementation, writtenSource, branch) ->
-    evaluatePreparedSourceBranch scoped admitted (scopedDependentDeclarationScope scoped)
+  evalValueBranch <- captureEval (\(scoped, branchOrdinal, branch, implementation) ->
+    evaluatePreparedValueBranch scoped branchOrdinal branch implementation)
+  evalSourceBranch <- captureEval (\(scoped, branchOrdinal, maybeAnn, implementation, writtenSource, branch) ->
+    evaluatePreparedSourceBranch scoped (scopedDependentDeclarationScope scoped)
       branchOrdinal maybeAnn implementation writtenSource branch (preparedDeclarationCaptures branch) [])
-  evalSourceMember <- captureEval (\(scoped, admitted, maybeAnn, implementation, witness, name) ->
-    evaluateDeclarationValueMember scoped admitted maybeAnn implementation witness name)
+  evalSourceMember <- captureEval (\(scoped, maybeAnn, implementation, witness, name) ->
+    evaluateDeclarationValueMember scoped maybeAnn implementation witness name)
   prepBranch <- captureEval (\(scoped, template) ->
     prepareDependentDeclarationBranch scoped template)
-  let projectEntry scoped admitted =
+  let projectEntry scoped =
         case scopedDeclarationBinding scoped of
           EvaluatedDeclarationBinding _ _ implementation ->
             evaluatedProjections implementation
@@ -110,7 +111,7 @@ captureDeclarationProjections = do
           CapturePlaceholderBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
         where
           writtenBranches = scopedIdentifierBranches scoped
-          branches = case admitted of
+          branches = case scopedDeclarationEvidence scoped of
             Just evidence -> declarationPreparedBranches evidence
             Nothing -> map (\tpl -> prepBranch (scoped, tpl)) writtenBranches
           branchEntries = zipWith
@@ -120,7 +121,7 @@ captureDeclarationProjections = do
           evaluatedProjections implementation =
             let descriptors = Right
                   (declarationDescriptorProjection branchEntries (\branchOrdinal name _ branch ->
-                    NamedMember name <$> evalValueBranch (scoped, admitted, branchOrdinal, branch, implementation)))
+                    NamedMember name <$> evalValueBranch (scoped, branchOrdinal, branch, implementation)))
             in makeDeclarationFamilyEnumeration descriptors (ordinalAvailable <$> descriptors)
           familyCaptured = scopedDependentDeclarationFamilyScope scoped
           projectionMode
@@ -133,9 +134,9 @@ captureDeclarationProjections = do
             describe evaluateMember
             where
               describe branchOrdinal name writtenSource branch =
-                NamedMember name <$> evalSourceBranch (scoped, admitted, branchOrdinal, maybeAnn, implementation, writtenSource, branch)
+                NamedMember name <$> evalSourceBranch (scoped, branchOrdinal, maybeAnn, implementation, writtenSource, branch)
               evaluateMember branchOrdinal name branch values =
-                evalSourceMember (scoped, admitted, maybeAnn, implementation, DeclarationSourceWitness branchOrdinal branch values, name)
+                evalSourceMember (scoped, maybeAnn, implementation, DeclarationSourceWitness branchOrdinal branch values, name)
   pure projectEntry
 
 -- | Build a finite descriptor collection and an independent ordinal view.

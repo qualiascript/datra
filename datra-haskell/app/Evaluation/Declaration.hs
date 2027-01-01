@@ -72,6 +72,7 @@ import DatraTypes.Scope
   , Scope
   , ScopedDependentDeclaration
   , scopeActivation
+  , scopedDeclarationEvidence
   , scopedDeclarationOccurrence
   )
 import Evaluation.Declaration.Branch
@@ -345,14 +346,13 @@ installPayloadScope scoped captured absentScope input = do
 evaluateDeclarationPayload
   :: MemberDemand
   -> ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> Maybe Scope
   -> Maybe Expression
   -> Expression
   -> DeclarationPayloadInput
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue
-evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation implementation
+evaluateDeclarationPayload demand scoped mAbsentScope maybeAnnotation implementation
     input template = do
   let absentScope = fromMaybe captured mAbsentScope
   installed <- installPayloadScope scoped captured absentScope input
@@ -366,7 +366,7 @@ evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation i
       evaluateAnnotation annExpr
     _ -> do
       unseeded <- isUnseededEval
-      implementationValue <- case admitted >>= declarationMemoizedImplementation of
+      implementationValue <- case scopedDeclarationEvidence scoped >>= declarationMemoizedImplementation of
         Just memoized | canUseMemoizedImplementation unseeded installed implementation ->
           liftEitherEval memoized
         _ -> evaluateDeclarationDefinitionActive scoped implementationScope implementation
@@ -413,27 +413,25 @@ absentBranchCaptureBindings scoped absentScope captures syntaxBindings =
 evaluateSourceWitnessPayload
   :: MemberDemand
   -> ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> Maybe Expression
   -> Expression
   -> PreparedDependentDeclaration
   -> [InterpretedValue]
   -> EvalM InterpretedValue
-evaluateSourceWitnessPayload demand scoped admitted maybeAnnotation implementation branch values = do
+evaluateSourceWitnessPayload demand scoped maybeAnnotation implementation branch values = do
   let captures = preparedDeclarationCaptures branch
       template = preparedDeclarationTemplate branch
   prepared <- liftEitherEval (prepareDependentSlotWitnessCaptures captures values)
   evaluateDeclarationPayload
-    demand scoped admitted Nothing maybeAnnotation implementation
+    demand scoped Nothing maybeAnnotation implementation
     (branchPayloadInput Nothing prepared [])
     template
 
 evaluateCanonicalWitnessPayload
   :: ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> DeclarationSourceWitness
   -> EvalM InterpretedValue
-evaluateCanonicalWitnessPayload scoped admitted (DeclarationSourceWitness _ branch values) =
+evaluateCanonicalWitnessPayload scoped (DeclarationSourceWitness _ branch values) =
   case scopedDependentDeclarationEvaluatedImplementation scoped of
     Just (InterpretedDependentDeclarationValue payload) ->
       applyDeclarationCallableToValues (scopedDependentDeclarationScope scoped) payload values
@@ -441,7 +439,7 @@ evaluateCanonicalWitnessPayload scoped admitted (DeclarationSourceWitness _ bran
     Nothing -> case scopedDependentDeclarationSource scoped of
       Nothing -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
       Just (maybeAnn, impl) ->
-        evaluateSourceWitnessPayload DemandMemberValue scoped admitted maybeAnn impl branch values
+        evaluateSourceWitnessPayload DemandMemberValue scoped maybeAnn impl branch values
 
 -- | Apply a declaration's callable payload to positional capture values using
 -- a fresh per-call 'EvaluationIdentity'. Non-function payloads or zero-capture

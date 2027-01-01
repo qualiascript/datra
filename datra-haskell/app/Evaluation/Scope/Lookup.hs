@@ -27,7 +27,6 @@ import DatraLanguage.AST
 import DatraLanguage.Cursor (Zipper (..), zipperPositions)
 import DatraTypes
   ( DeclarationCanonicalEvidence
-  , DeclarationNameEvidence (..)
   , InterpretedValue
   , InterpretingError (..)
   , LazyMember (demandNamedMember)
@@ -37,6 +36,9 @@ import DatraTypes
   , decideValueSubfederation
   , decisionProved
   , decisionRefuted
+  , declarationCanonicalEvidence
+  , declarationNameSelector
+  , declarationPreparedBranches
   , langFiniteKeysOverlapping
   , namedNamespaceMatchingKeys
   , selectNamedNamespaceMember
@@ -46,7 +48,9 @@ import DatraTypes.Scope
   , DeclarationRole (SyntaxRuleDeclaration, ValueDeclaration)
   , Scope
   , ScopedDependentDeclaration
-  , declarationGroupEntries
+  , declarationGroupIsAdmitted
+  , declarationGroupMembers
+  , scopedDeclarationEvidence
   )
 import Evaluation.Scope.Internal
   ( DeclarationLayerImportPolicy (StrictImport)
@@ -55,14 +59,15 @@ import Evaluation.Scope.Internal
   , DependentDeclarationLayerContent (..)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
+  , declarationGroupHasProtected
+  , declarationGroupNameCandidates
   , layerContent
   , layerDeclarationGroup
   )
 import Evaluation.Scope.Refinement (refineValueInScope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
-  ( declarationAcceptsName
-  , declarationBranchSkeletonLang
+  ( declarationBranchSkeletonLang
   , declarationIsCanonicalValue
   , declarationRole
   , declarationStaticNameLang
@@ -90,17 +95,13 @@ data SelectedMember = SelectedMember
 data SelectMember = SelectMember
   { selectMemberValue
       :: ScopedDependentDeclaration
-      -> Maybe DeclarationNameEvidence
       -> Strings.NonEmptyDatraString
       -> Either InterpretingError (Maybe SelectedMember)
   , selectProtectionContract
       :: ScopedDependentDeclaration
-      -> Maybe DeclarationNameEvidence
       -> Strings.NonEmptyDatraString
       -> Either InterpretingError (Maybe LazyMember)
   }
-
-type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
 
 data LexicalMember = LexicalMember
   { lexicalDeclaration :: Maybe ScopedDependentDeclaration
@@ -205,13 +206,15 @@ recoverVisibleDeclarationInScope scope recoverFromCanonical =
           let conflictingLayers =
                 innerLayersRev
                   <> [peer | isStrictLayer layer, peer <- outerLayers, isStrictLayer peer]
-              (literalEntries, parameterizedEntries) = partition (scopedDeclarationHasNoCaptures . fst)
-                [ entry
-                | entry@(scoped, _) <- declarationGroupEntries group
+              (literalEntries, parameterizedEntries) = partition scopedDeclarationHasNoCaptures
+                [ scoped
+                | scoped <- declarationGroupMembers group
                 , declarationIsCanonicalValue scoped
                 ]
-              tryEntry (_, admitted) = do
-                canonical <- either (const Nothing) Just =<< declarationCanonicalEvidence =<< admitted
+              tryEntry scoped = do
+                canonical <- either (const Nothing) Just
+                  =<< declarationCanonicalEvidence
+                  =<< scopedDeclarationEvidence scoped
                 rawName <- recoverFromCanonical canonical
                 name <- Strings.nonEmptyFromText rawName
                 if not (layerExposesName layer name) || any (layerBindsName name) conflictingLayers
@@ -224,13 +227,13 @@ layerBindsName name layer
   | not (layerExposesName layer name) = False
   | otherwise = case layerContent layer of
       DeclarationGroupLayer group ->
-        any entryBinds (declarationGroupEntries group)
+        any entryBinds (declarationGroupNameCandidates name group)
       ValueNamespaceLayer ns -> either (const False) isJust (selectNamedNamespaceMember ns name)
   where
     textName = Strings.nonEmptyStringToText name
-    entryBinds (scoped, admitted)
-      | not (declarationAcceptsName name scoped) = False
-      | Just evidence <- admitted, Right Nothing <- declarationNameSelector evidence textName = False
+    entryBinds scoped
+      | Just evidence <- scopedDeclarationEvidence scoped
+      , Right Nothing <- declarationNameSelector evidence textName = False
       | otherwise = True
 
 -- | Discover all visible, non-@rule@ candidate keys in @scope@ overlapping
@@ -246,15 +249,15 @@ scopeLookupCandidateKeys queryLang scope =
       filter (layerExposesName layer) <$>
         case layerContent layer of
           DeclarationGroupLayer group ->
-            concat <$> traverse entryLookupKeys (declarationGroupEntries group)
+            concat <$> traverse entryLookupKeys (declarationGroupMembers group)
           ValueNamespaceLayer ns ->
             namedNamespaceMatchingKeys queryLang ns
 
-    entryLookupKeys (scoped, mEvidence)
+    entryLookupKeys scoped
       | not (isValueDeclaration scoped) = Right []
       | Just domain <- declarationStaticNameLang scoped =
           langFiniteKeysOverlapping (Strings.nonEmptyLangToLang domain) queryLang
-      | Just evidence <- mEvidence =
+      | Just evidence <- scopedDeclarationEvidence scoped =
           concat <$> traverse branchKeys
             (zip (scopedIdentifierBranches scoped) (declarationPreparedBranches evidence))
       | otherwise =
@@ -288,10 +291,11 @@ selectLexicalMember select scope name = runMaybeT $ do
         | outerLayer <- outer
         , layerExposesName outerLayer name
         , Just group <- [layerDeclarationGroup outerLayer]
-        , guarded <- nameCandidates name group
+        , declarationGroupHasProtected group
+        , guarded <- declarationGroupNameCandidates name group
         ]
   protectedContracts <- lift $ catMaybes <$>
-    traverse (\(decl, adm) -> selectProtectionContract select decl adm name) outerCandidates
+    traverse (\decl -> selectProtectionContract select decl name) outerCandidates
   if isStrictLayer layer
     then do
       peer <- lift $ runMaybeT $
@@ -312,7 +316,7 @@ selectMember name select layer
       DeclarationGroupLayer group ->
         fmap (\(decl, selected) -> (Just decl, selected))
           <$> selectDeclarationMemberInGroup
-                (\declaration admitted -> selectMemberValue select declaration admitted name)
+                (\declaration -> selectMemberValue select declaration name)
                 name
                 group
       ValueNamespaceLayer ns ->
@@ -335,29 +339,26 @@ selectFirstLayer select = go
 -- | Resolve one declaration within a group from its name evidence. The
 -- selected result carries a deferred payload.
 selectDeclarationMemberInGroup
-  :: (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> Either InterpretingError (Maybe result))
+  :: (ScopedDependentDeclaration -> Either InterpretingError (Maybe result))
   -> Strings.NonEmptyDatraString
   -> DeclarationGroup
   -> Either InterpretingError (Maybe (ScopedDependentDeclaration, result))
 selectDeclarationMemberInGroup prepare name group =
-  select Nothing (nameCandidates name group)
+  select Nothing (declarationGroupNameCandidates name group)
   where
+    admitted = declarationGroupIsAdmitted group
     select selected [] = Right selected
-    select selected ((declaration, admitted) : remaining)
+    select selected (declaration : remaining)
       | Just (first, _) <- selected
-      , Just _ <- admitted
+      , admitted
       , isValueDeclaration first
       , isValueDeclaration declaration =
           select selected remaining
       | otherwise = do
-          member <- prepare declaration admitted
+          member <- prepare declaration
           case (selected, member) of
             (_, Nothing) -> select selected remaining
             (Nothing, Just found) -> select (Just (declaration, found)) remaining
             (Just (first, _), Just _) ->
               Left (OverlappingNames (NameOverlap (Just (Strings.nonEmptyStringToText name))
                 ((,) <$> scopedDependentDeclarationHead first <*> scopedDependentDeclarationHead declaration)))
-
-nameCandidates :: Strings.NonEmptyDatraString -> DeclarationGroup -> [DeclarationCandidate]
-nameCandidates candidate group =
-  filter (declarationAcceptsName candidate . fst) (declarationGroupEntries group)

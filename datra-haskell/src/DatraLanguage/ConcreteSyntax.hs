@@ -43,7 +43,7 @@ data StructuralDelimiter
   | CloseBrace
   | OpenBracket
   | CloseBracket
-  deriving (Bounded, Enum, Eq, Show)
+  deriving (Bounded, Enum, Eq, Ord, Show)
 
 delimiterCharacter :: StructuralDelimiter -> Char
 delimiterCharacter OpenParenthesis = '('

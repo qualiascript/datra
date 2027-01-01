@@ -22,12 +22,14 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
   , runEval
+  , unseededDeclarationEvidencePolicy
   )
 import Evaluation.Scope
   ( evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
   , extendDependentDeclarations
   , isolatedScopeAt
+  , withDeclarationEvidencePolicy
   )
 import Evaluation.Scope.Refinement (evaluateConditionalCall)
 
@@ -38,7 +40,9 @@ datraDeclaration = hostValue >>= canonicalMember "Datra"
 datraHostScope :: Either InterpretingError Scope
 datraHostScope = do
   host <- datraDeclaration
-  pure (extendDependentDeclarations [host] (isolatedScopeAt rootEvaluationIdentity))
+  let base = withDeclarationEvidencePolicy unseededDeclarationEvidencePolicy
+        (isolatedScopeAt rootEvaluationIdentity)
+  pure (extendDependentDeclarations [host] base)
 
 hostValue :: Either InterpretingError InterpretedValue
 hostValue = do

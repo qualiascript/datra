@@ -18,6 +18,7 @@ module Evaluation.Expression
   , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
+  , unseededDeclarationEvidencePolicy
   ) where
 
 import Control.Monad (foldM)
@@ -49,10 +50,14 @@ import Evaluation.Declaration
   ( applyDeclarationValue
   , attachDeclarationMemo
   , captureDeclarationArgument
+  , evaluateDeclarationDefinitionActive
   , evaluateDeclarationSchemaFor
   )
 import Evaluation.Declaration.Admission (declarationNameEvidenceFor, proveDeclarationNames)
-import Evaluation.Declaration.Canonical (attachDeclarationCanonicalEvidence)
+import Evaluation.Declaration.Canonical
+  ( attachDeclarationCanonicalEvidence
+  , buildDeclarationCanonicalEvidence
+  )
 import Evaluation.Declaration.Invoke
   ( captureSelectMember
   , evaluateSelectedDeclarationBranch
@@ -78,6 +83,10 @@ import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
+import Evaluation.Scope.Internal
+  ( DependentDeclarationBinding (EvaluatedDeclarationBinding, SourceDeclarationBinding)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  )
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
   , selectUnprotectedDeclaration
@@ -92,6 +101,47 @@ evalCapabilities = makeEvalCapabilities
   evalExpressionM
   admitDeclarationScopeWithinM
   withBlockThisM
+
+buildDeclarationEvidenceWith
+  :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
+  -> (ScopedDependentDeclaration -> DeclarationNameEvidence -> Maybe (Either InterpretingError DeclarationCanonicalEvidence))
+  -> (ScopedDependentDeclaration -> Maybe (Either InterpretingError InterpretedValue))
+  -> ScopedDependentDeclaration
+  -> DeclarationNameEvidence
+buildDeclarationEvidenceWith evalSchemaFor attachCanonical attachMemo scoped = finalized
+  where
+    raw = declarationNameEvidenceFor evalSchemaFor scoped
+    finalized = withDeclarationDerivedEvidence
+      (attachCanonical scoped finalized)
+      (attachMemo scoped)
+      raw
+
+-- | Opaque lazy evidence policy installed on root scopes ('DatraHost' and
+-- standalone families) and inherited automatically by all child scopes.
+unseededDeclarationEvidencePolicy :: DeclarationEvidencePolicy
+unseededDeclarationEvidencePolicy = makeDeclarationEvidencePolicy unseededEvidence
+  where
+    unseededEvidence scoped = case scopedDeclarationBinding scoped of
+      SourceDeclarationBinding {} -> Just (buildUnseeded scoped)
+      EvaluatedDeclarationBinding {} -> Just (buildUnseeded scoped)
+      _ -> Nothing
+    buildUnseeded scoped =
+      let occId = occurrenceEvaluationIdentity (scopedDeclarationOccurrence scoped)
+          evalSchemaFor decl slot expr =
+            runEval (occurrenceEvaluationIdentity (scopedDeclarationOccurrence decl))
+              (scopedDependentDeclarationFamilyScope decl)
+              (evaluateDeclarationSchemaFor decl slot expr)
+          attachCanonical decl evidence
+            | declarationIsCanonicalValue decl =
+                Just (runEval occId (scopedDependentDeclarationScope decl)
+                  (buildDeclarationCanonicalEvidence decl evidence))
+            | otherwise = Nothing
+          attachMemo decl = case scopedDependentDeclarationSource decl of
+            Just (_, impl) ->
+              Just (runEval occId (scopedDependentDeclarationScope decl)
+                (evaluateDeclarationDefinitionActive decl (scopedDependentDeclarationScope decl) impl))
+            Nothing -> Nothing
+      in buildDeclarationEvidenceWith evalSchemaFor attachCanonical attachMemo scoped
 
 -- | Run an 'EvalM' computation at a concrete identity and scope with a fresh
 -- 'ResolutionStack' and no active declaration owner.
@@ -144,9 +194,11 @@ dependentDeclarationFamilyValueForBindings
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValueForBindings identity bindings =
-  runEval identity (isolatedScopeAt identity) $ do
+  let baseScope = withDeclarationEvidencePolicy unseededDeclarationEvidencePolicy
+        (isolatedScopeAt identity)
+  in runEval identity baseScope $ do
     buildFamily <- captureDeclarationFamily
-    let group = uncheckedDeclarationGroup identity bindings
+    let group = uncheckedDeclarationGroupIn baseScope bindings
     pure (dependentDeclarationFamilyValue group (buildFamily group))
 
 evalInContextualContinuationScopeM
@@ -399,20 +451,22 @@ admitDeclarationScopeWithinM
   -> [BlockEntry Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitDeclarationScopeWithinM enclosing entries = do
+  unseeded <- isUnseededEval
   evalSchema <- captureEval (\(scoped, slot, expr) -> evaluateDeclarationSchemaFor scoped slot expr)
   attachCanonical <- captureEval (\(scoped, evidence) -> attachDeclarationCanonicalEvidence scoped evidence)
   attachMemo <- captureEval attachDeclarationMemo
   withThis <- captureBlockThis
   let evalSchemaFor scoped slot expr = evalSchema (scoped, slot, expr)
-      finalizeEvidence scoped =
-        let raw = declarationNameEvidenceFor evalSchemaFor scoped
-            finalized = raw
-              { declarationCanonicalEvidence =
-                  either (Just . Left) id (attachCanonical (scoped, finalized))
-              , declarationMemoizedImplementation =
-                  either (Just . Left) id (attachMemo scoped)
-              }
-        in finalized
+      finalizeEvidence scoped
+        | unseeded
+        , Just evidence <- applyDeclarationEvidencePolicy unseededDeclarationEvidencePolicy scoped =
+            evidence
+        | otherwise =
+            buildDeclarationEvidenceWith
+              evalSchemaFor
+              (\decl ev -> either (Just . Left) id (attachCanonical (decl, ev)))
+              (\decl -> either (Just . Left) id (attachMemo decl))
+              scoped
   liftEitherEval $ admitDeclarationFrame withThis
     (proveDeclarationNames evalSchemaFor)
     finalizeEvidence
@@ -440,8 +494,7 @@ withReferencedDeclarationBranch reference consume = do
 -- | Demand a retained singleton literal declaration directly through the recursive evaluator.
 evaluateSingletonDeclarationValue
   :: ScopedDependentDeclaration
-  -> Maybe DeclarationNameEvidence
   -> Either InterpretingError (Maybe InterpretedValue)
-evaluateSingletonDeclarationValue scoped admitted =
+evaluateSingletonDeclarationValue scoped =
   runEval rootEvaluationIdentity (scopedDependentDeclarationScope scoped)
-    (DeclarationInvoke.evaluateSingletonDeclarationValue scoped admitted)
+    (DeclarationInvoke.evaluateSingletonDeclarationValue scoped)

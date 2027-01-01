@@ -9,7 +9,6 @@ import DatraTypes
   ( ScopeActivation
   , ProtectedOutcome (..)
   , Decision (..)
-  , DeclarationNameEvidence (..)
   , DeclarationSourceWitness (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (functionDomain, functionCodomain)

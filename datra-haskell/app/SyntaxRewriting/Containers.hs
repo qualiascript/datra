@@ -74,6 +74,7 @@ import SyntaxRewriting.Capture (bindDeclarationCaptureParameters)
 import SyntaxRewriting.Candidates (candidateStateAtTopLevel)
 import SyntaxRewriting.Observe
   ( bindingsFromObservation
+  , expressionMayProduceNamedBindings
   , finalizeOrdinary
   , finalizeOrdinaryWith
   , namedBindingsFor
@@ -217,12 +218,22 @@ sequenceContainerSpec :: SequenceResultMode -> OutcomeSelection -> ContainerSpec
 sequenceContainerSpec resultMode selection = ContainerSpec
   { containerAnalyzeSlots = analyzeSequenceSlots
   , containerSlotCanPublish = const True
-  , containerSlotBindings = namedBindingsFor
+  , containerSlotBindings = sequenceSlotBindings
   , containerProvisionalPublications = const []
   , containerFinalize = finalizeSequence resultMode selection
   , containerSpeculation = Just sequenceSpeculation
   , containerLineSplice = Just (SequenceLineSplice sequenceEntrySpliceability)
   }
+
+-- | Sequence slots that already published their declarations into the owning
+-- frame via 'analyzeSequenceSlots' are bound lazily as source declarations and
+-- must not be eagerly evaluated here; non-schema value forms cannot produce
+-- named bindings.
+sequenceSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
+sequenceSlotBindings evaluate environment outcome
+  | not (null (outcomePublishedDeclarations outcome)) = []
+  | not (expressionMayProduceNamedBindings (outcomeExpression outcome)) = []
+  | otherwise = namedBindingsFor evaluate environment outcome
 
 -- | Whether a sequence slot's declarations publish into its enclosing
 -- sequence. Opaque (parenthesized) multi-element maps @(a := 1; b := 2)@

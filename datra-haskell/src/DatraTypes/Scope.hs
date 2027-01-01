@@ -25,15 +25,16 @@ module DatraTypes.Scope
   , DeclarationOccurrence
   , ScopedDependentDeclaration
   , scopedDeclarationOccurrence
+  , scopedDeclarationEvidence
   , ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
-  , scopedDependentDeclarationBranchEvidence
   , OpenedDeclarationProvider (..)
+  , GroupAdmissionStatus (..)
   , DeclarationGroup
+  , declarationGroupIsAdmitted
   , declarationGroupMembers
-  , declarationGroupEntries
   ) where
 
 import DatraLanguage.DependentDeclaration
@@ -54,19 +55,23 @@ import DatraLanguage.DependentDeclaration
 import Evaluation.Value
   ( ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
   , Scope
   , scopeActivation
+  , DeclarationEvidencePolicy
+  , noDeclarationEvidence
+  , makeDeclarationEvidencePolicy
   , ContextualTarget (..)
   , ContextualChain
   , DependentDeclarationBinding
   , DeclarationOccurrence
   , ScopedDependentDeclaration
   , scopedDeclarationOccurrence
+  , scopedDeclarationEvidence
   , OpenedDeclarationProvider (..)
+  , GroupAdmissionStatus (..)
   , DeclarationGroup
+  , declarationGroupIsAdmitted
   , declarationGroupMembers
-  , declarationGroupEntries
   )

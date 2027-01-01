@@ -163,6 +163,7 @@ import DatraTypes.Scope
   , Scope
   , ScopedDependentDeclaration
   , declarationGroupMembers
+  , scopedDeclarationEvidence
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Evaluation
@@ -3389,8 +3390,9 @@ testInstallBlockPublicationsPreservesAdmittedLayers = do
           occ : _ -> Just occ
           [] -> Nothing
       hasEvidenceFor occ scope =
-        any (\b -> scopedDeclarationOccurrence (scopedDependentDeclarationBranchDeclaration b) == occ
-              && isJust (scopedDependentDeclarationBranchEvidence b))
+        any (\b -> let decl = scopedDependentDeclarationBranchDeclaration b
+                   in scopedDeclarationOccurrence decl == occ
+                      && isJust (scopedDeclarationEvidence decl))
           (scopeDependentDeclarationBranches scope)
 
   occA <- maybe (assertFailure "expected admitted alpha" >> fail "unreachable") pure (lookupOcc "alpha" admittedScope)

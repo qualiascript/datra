@@ -12,6 +12,11 @@ module StringInterpolation.Matching
   , compileLiteralMatcher
   , compileIdentifierApplicationMatcher
   , matcherProposesExtent
+  , MatcherSelectionMode (..)
+  , MatcherIndex
+  , emptyMatcherIndex
+  , buildMatcherIndex
+  , selectLayeredMatcherSelections
   , DeclarativeMatch
   , declarativeMatchSource
   , declarativeMatchCaptures
@@ -31,6 +36,12 @@ import DatraLanguage.Cursor
   , cursorOffset
   , cursorStart
   )
+import DatraLanguage.SlotIndex
+  ( PriorityKeyIndex
+  , buildPriorityKeyIndex
+  , emptyPriorityKeyIndex
+  , queryPriorityKeyIndex
+  )
 import StringInterpolation.Matching.Layout
   ( CaptureExtent (..)
   , MatchContinuation (..)
@@ -42,6 +53,7 @@ import StringInterpolation.Matching.Layout
   , prefixEndOffset
   , prefixExpression
   , syntaxNode
+  , syntaxNodeFirstUnit
   , syntaxNodeIsPhrase
   , syntaxNodeUnits
   )
@@ -49,17 +61,71 @@ import StringInterpolation.Matching.Pattern
   ( CompiledPattern (..)
   , CompiledStep (..)
   , DeclarativeMatcher
+  , MatcherLeadKey (..)
   , MatcherPart (..)
+  , SyntaxLexeme
   , compileDeclarationBranchMatcher
   , compileIdentifierApplicationMatcher
   , compileLiteralMatcher
   , compiledMatcherPattern
+  , matcherLeadKey
   , matcherProposesExtent
   , matchesToken
+  , unitLeadLexeme
   )
 
+-- | Whether matching tests all compiled matchers or only those anchoring
+-- concrete syntax (operand-extent matching).
+data MatcherSelectionMode
+  = AllMatchers
+  | ExtentMatchersOnly
+  deriving (Eq, Show)
+
+data IndexedMatcher owner capture = IndexedMatcher
+  { indexedMatcherProposesExtent :: !Bool
+  , indexedMatcherOwner :: !owner
+  , indexedMatcherPattern :: !(CompiledPattern capture)
+  }
+
+-- | Opaque leading-lexeme dispatch index built once per declaration group.
+-- Preserves exact declaration priority order across lexeme-anchored and
+-- wildcard-leading matchers via 'PriorityKeyIndex'.
+newtype MatcherIndex owner capture =
+  MatcherIndex (PriorityKeyIndex SyntaxLexeme () (IndexedMatcher owner capture))
+
+emptyMatcherIndex :: MatcherIndex owner capture
+emptyMatcherIndex = MatcherIndex emptyPriorityKeyIndex
+
+buildMatcherIndex
+  :: [(owner, DeclarativeMatcher capture)]
+  -> MatcherIndex owner capture
+buildMatcherIndex = MatcherIndex . buildPriorityKeyIndex classify
+  where
+    classify (owner, matcher) =
+      let entry = IndexedMatcher
+            { indexedMatcherProposesExtent = matcherProposesExtent matcher
+            , indexedMatcherOwner = owner
+            , indexedMatcherPattern = compiledMatcherPattern matcher
+            }
+      in case matcherLeadKey matcher of
+          MatcherUnmatchable -> ([], Nothing, entry)
+          MatcherLeadLexeme lexeme -> ([lexeme], Nothing, entry)
+          MatcherLeadWildcard -> ([], Just (), entry)
+
+indexCandidatesFor
+  :: MatcherSelectionMode
+  -> Maybe SyntaxLexeme
+  -> MatcherIndex owner capture
+  -> [IndexedMatcher owner capture]
+indexCandidatesFor mode mLead (MatcherIndex index) =
+  filter accepts (queryPriorityKeyIndex mLead (const True) index)
+  where
+    accepts entry = case mode of
+      AllMatchers -> True
+      ExtentMatchersOnly -> indexedMatcherProposesExtent entry
+
 -- | Opaque finalized match produced solely by
--- 'enumerateDeclarativeMatcherSelections'.
+-- 'selectLayeredMatcherSelections' / 'enumerateDeclarativeMatcherSelections'.
 data DeclarativeMatch capture = DeclarativeMatch
   { declarativeMatchSource :: !Expression
   , declarativeMatchCaptures :: ![MatchedCapture capture]
@@ -74,6 +140,27 @@ data MatchedCapture capture = MatchedCapture
   }
   deriving (Eq, Show)
 
+-- | Select matches across ordered scope layers using precompiled
+-- 'MatcherIndex'es, building the root 'SyntaxNode' once and computing
+-- 'prefixCandidates' lazily only if at least one candidate matcher matches
+-- the root's leading lexeme.
+selectLayeredMatcherSelections
+  :: MatcherSelectionMode
+  -> [(layerMeta, MatcherIndex owner capture)]
+  -> Expression
+  -> [(layerMeta, owner, DeclarativeMatch capture)]
+selectLayeredMatcherSelections mode layers expressionValue =
+  [ (layerMeta, indexedMatcherOwner entry, DeclarativeMatch (prefixExpression prefix) captures (prefixContinuation prefix))
+  | (layerMeta, index) <- layers
+  , entry <- indexCandidatesFor mode mLead index
+  , prefix <- prefixes
+  , captures <- matchCompiledPattern (indexedMatcherPattern entry) rootNode prefix
+  ]
+  where
+    rootNode = syntaxNode expressionValue
+    mLead = unitLeadLexeme (syntaxNodeFirstUnit rootNode)
+    prefixes = prefixCandidates rootNode
+
 -- | Test owners in declaration order against longest-first structural prefixes
 -- of a single 'SyntaxNode' built once for @expressionValue@.
 enumerateDeclarativeMatcherSelections
@@ -81,14 +168,10 @@ enumerateDeclarativeMatcherSelections
   -> Expression
   -> [(owner, DeclarativeMatch capture)]
 enumerateDeclarativeMatcherSelections matchers expressionValue =
-  [ (owner, DeclarativeMatch (prefixExpression prefix) captures (prefixContinuation prefix))
-  | (owner, matcher) <- matchers
-  , prefix <- prefixes
-  , captures <- matchCompiledPattern (compiledMatcherPattern matcher) rootNode prefix
+  [ (owner, matched)
+  | ((), owner, matched) <-
+      selectLayeredMatcherSelections AllMatchers [((), buildMatcherIndex matchers)] expressionValue
   ]
-  where
-    rootNode = syntaxNode expressionValue
-    prefixes = prefixCandidates rootNode
 
 matchCompiledPattern
   :: CompiledPattern capture

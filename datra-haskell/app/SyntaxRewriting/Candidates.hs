@@ -1,7 +1,5 @@
 module SyntaxRewriting.Candidates
   ( candidatesFor
-  , enumerateDeclarationStructuralCandidates
-  , enumerateOperandStructuralCandidates
   , CandidateState
   , initialCandidateState
   , candidateStateScope
@@ -40,21 +38,19 @@ import DatraTypes
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch
-  , scopeDependentDeclarationBranches
+  ( scopeMatcherLayers
   , scopedDependentDeclarationBranchValue
   )
+import Evaluation.Scope.Internal (withBranchProvider)
 import StringInterpolation
   ( DeclarativeCapture (..)
   , declarativeCaptureSlot
   )
 import StringInterpolation.Matching
   ( CaptureExtent (..)
-  , DeclarativeMatcher
   , MatchedCapture (..)
-  , compileDeclarationBranchMatcher
-  , enumerateDeclarativeMatcherSelections
-  , matcherProposesExtent
+  , MatcherSelectionMode
+  , selectLayeredMatcherSelections
   )
 import SyntaxRewriting.Capture (forwardsCapturePublications, prepareCapture)
 import SyntaxRewriting.Observe
@@ -97,12 +93,15 @@ import SyntaxRewriting.Types
   )
 
 candidatesFor
-  :: ([ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate])
+  :: MatcherSelectionMode
   -> Scope
   -> Expression
   -> [StructuralCandidate]
-candidatesFor enumerate environment =
-  enumerate (scopeDependentDeclarationBranches environment)
+candidatesFor mode environment expressionValue =
+  [ StructuralCandidate (withBranchProvider provider scopedBranch) matched
+  | (provider, scopedBranch, matched) <-
+      selectLayeredMatcherSelections mode (scopeMatcherLayers environment) expressionValue
+  ]
 
 -- | Opaque rebasable state threaded through one candidate capture pass.
 -- Passed explicitly into every resumption so suspended continuations never
@@ -461,34 +460,3 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
         _ -> Just (False, capture)
       modify' (<> Any capAdvanced)
       pure (updatedCapture, advanceCaptureContinuation updatedCapture cont)
-
-enumerateDeclarationStructuralCandidates
-  :: [ScopedDependentDeclarationBranch]
-  -> Expression
-  -> [StructuralCandidate]
-enumerateDeclarationStructuralCandidates = enumerateCandidates (const True)
-
--- | Ordinary application can propose an operand extent from concrete syntax.
--- Capture-only declarations are checked once the operand has its own extent.
-enumerateOperandStructuralCandidates
-  :: [ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate]
-enumerateOperandStructuralCandidates = enumerateCandidates matcherProposesExtent
-
-enumerateCandidates
-  :: (DeclarativeMatcher DeclarativeCapture -> Bool)
-  -> [ScopedDependentDeclarationBranch]
-  -> Expression
-  -> [StructuralCandidate]
-enumerateCandidates acceptsMatcher branches expressionValue =
-  [ StructuralCandidate scopedBranch matched
-  | (scopedBranch, matched) <-
-      enumerateDeclarativeMatcherSelections matchers expressionValue
-  ]
-  where
-    matchers =
-      [ (scopedBranch, matcher)
-      | scopedBranch <- branches
-      , let matcher = compileDeclarationBranchMatcher
-              (scopedDependentDeclarationBranchValue scopedBranch)
-      , acceptsMatcher matcher
-      ]

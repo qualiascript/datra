@@ -255,7 +255,18 @@ module DatraTypes
   , DeclarationCanonicalEvidence
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
-  , DeclarationNameEvidence (..)
+  , PreparedBranchCache
+  , makePreparedBranchCache
+  , preparedBranchCacheValue
+  , DeclarationNameEvidence
+  , makeDeclarationNameEvidence
+  , withDeclarationDerivedEvidence
+  , declarationNameSelector
+  , declarationBranchCaches
+  , declarationPreparedBranches
+  , declarationBranchSlotTarget
+  , declarationCanonicalEvidence
+  , declarationMemoizedImplementation
   , clearDeclarationDerivedEvidence
   , DisjointnessDecision (..)
   , decideFederationDisjointness
@@ -1093,7 +1104,18 @@ import Evaluation.Value
   , DeclarationCanonicalEvidence
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
-  , DeclarationNameEvidence (..)
+  , PreparedBranchCache
+  , makePreparedBranchCache
+  , preparedBranchCacheValue
+  , DeclarationNameEvidence
+  , makeDeclarationNameEvidence
+  , withDeclarationDerivedEvidence
+  , declarationNameSelector
+  , declarationBranchCaches
+  , declarationPreparedBranches
+  , declarationBranchSlotTarget
+  , declarationCanonicalEvidence
+  , declarationMemoizedImplementation
   , clearDeclarationDerivedEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)

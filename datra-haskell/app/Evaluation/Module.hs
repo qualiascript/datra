@@ -9,7 +9,7 @@ module Evaluation.Module
 import DatraTypes
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
-import DatraTypes.Scope (Scope, declarationGroupEntries)
+import DatraTypes.Scope (Scope, declarationGroupMembers)
 import Evaluation.Expression
   ( executeExpressionBlockAt
   , executeExpressionInScopeAt
@@ -38,9 +38,9 @@ prepareModule mode base (ModuleSource path expression) = do
   let bodyId :& wrapperId :& _ = forkIdentities (moduleEvaluationIdentity path)
   result <- executeExpressionInScopeAt bodyId base expression
   declarations <- requireDeclarations result
-  selected <- case declarationGroupEntries declarations of
-    [(declaration, admitted)] -> do
-      singletonValue <- evaluateSingletonDeclarationValue declaration admitted
+  selected <- case declarationGroupMembers declarations of
+    [declaration] -> do
+      singletonValue <- evaluateSingletonDeclarationValue declaration
       case singletonValue of
         Just value -> do
           prepared <- case interpretedExpressionBlock value of

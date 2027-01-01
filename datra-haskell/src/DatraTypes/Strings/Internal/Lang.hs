@@ -20,6 +20,7 @@ module DatraTypes.Strings.Internal.Lang
   , langRepeat
   , langConcat
   , langUnion
+  , declarationSkeletonLang
   , langNullable
   , langAlphabet
   , langSingleLiteral
@@ -164,6 +165,17 @@ rawConcat pieces =
 
 langUnion :: [StringLang] -> StringLang
 langUnion = StringLang . rawUnion . map unStringLang
+
+-- | O(1)-lazy skeleton 'StringLang' for unevaluated template declaration heads:
+-- literal chunks are exact while capture holes remain @Σ*@.
+declarationSkeletonLang :: [Either NonEmptyDatraString ()] -> StringLang
+declarationSkeletonLang pieces =
+  langConcat
+    [ case piece of
+        Left literal -> langLiteral literal
+        Right () -> langStr
+    | piece <- pieces
+    ]
 
 rawUnion :: [RawStringLang] -> RawStringLang
 rawUnion branches =
