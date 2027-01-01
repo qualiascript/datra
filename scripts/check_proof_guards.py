@@ -1899,13 +1899,16 @@ ATLAS_FACADE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple-local" @-}
 module AtlasFacadePublicGuard where
 import Atlas
-import DomanialInsertion.Core (DomanialInsertion, applyInsertion)
+import Chain (Chain, chainOrderType)
+import DatraOrdinal (Ordinal, ordinalLT)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Numeric.Natural (Natural)
 import Dominion (Dominion)
-import Folio (folioLength)
+import Folio (folioLength, folioPageOrderType)
 import qualified PageElements as E
 import PageElements.Structure
   ( PageElement, SomePageElement (..), PageElementArrow, arrowSource, arrowTarget
-  , pageElementPage, pageElementPosition, identityPageElementArrow, composePageElementArrows )
+  , pageElementLT, positionAtPage, pageElementPage, pageElementPosition, identityPageElementArrow, composePageElementArrows )
 import Pagination (Pagination, paginationPageElements)
 
 {-@ ple observedAll @-}
@@ -1992,7 +1995,8 @@ observedPresentation p c a i m k j =
             && atlasActionMembership a == atlasMembership c}
       -> ClientIdentity s d p c a -> ClientComposition s d p c a
       -> ClientCoherence s d p c a -> ClientDisjoint s d p c a
-      -> (forall owner. Atlas owner s d o f -> r) -> r @-}
+      -> (forall owner. {v:Atlas owner s d o f | atlasPagination v == p
+          && atlasPresentationAction (atlasDescription v) == a} -> r) -> r @-}
 observedBuild :: Pagination s o f -> (forall x. PageElement s x -> d x -> Bool) -> AtlasDataAction s d
   -> (forall x. PageElement s x -> d x -> ())
   -> (forall x y z. PageElementArrow s y z -> PageElementArrow s x y -> () -> d x -> ())
@@ -2002,6 +2006,22 @@ observedBuild :: Pagination s o f -> (forall x. PageElement s x -> d x -> Bool) 
   -> (forall owner. Atlas owner s d o f -> r) -> r
 observedBuild p c a i m k j =
   atlasForPredicate p c a i m k j
+
+{-@ ple observedDirect @-}
+{-@ observedDirect :: p:Pagination s o f
+      -> a:{AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain (paginationPageElements p)}
+      -> ClientIdentity s d p (atlasMembershipAccepts (atlasActionMembership a)) a -> ClientComposition s d p (atlasMembershipAccepts (atlasActionMembership a)) a
+      -> ClientCoherence s d p (atlasMembershipAccepts (atlasActionMembership a)) a -> ClientDisjoint s d p (atlasMembershipAccepts (atlasActionMembership a)) a
+      -> (forall owner. {v:Atlas owner s d o f | atlasPagination v == p
+          && atlasPresentationAction (atlasDescription v) == a} -> r) -> r @-}
+observedDirect :: Pagination s o f -> AtlasDataAction s d
+  -> (forall x. PageElement s x -> d x -> ())
+  -> (forall x y z. PageElementArrow s y z -> PageElementArrow s x y -> () -> d x -> ())
+  -> (forall x. PageElement s x -> PageElementArrow s x x -> () -> d x -> ())
+  -> (forall x y z. PageElement s x -> PageElement s y -> PageElementArrow s x z
+        -> PageElementArrow s y z -> () -> d x -> d y -> ())
+  -> (forall owner. Atlas owner s d o f -> r) -> r
+observedDirect = atlas
 
 {-@ observedStored :: p:AtlasPresentation s d o f -> {q:AtlasPresentation s d o f | q == p} @-}
 observedStored :: AtlasPresentation s d o f -> AtlasPresentation s d o f
@@ -2013,6 +2033,76 @@ observedPages :: AtlasPresentation s d o f -> Pagination s o f
 observedPages p = withAtlasPresentation p atlasPagination
 
 {-@ predicate ClientValid A V = E.pageElementTraceValid (atlasPageElements A) V @-}
+{-@ observedPageChain :: a:Atlas i s d o f -> n:Natural
+      -> (forall x. {c:Chain x | chainOrderType c == folioPageOrderType (atlasFolio a) n} -> r)
+      -> r @-}
+observedPageChain :: Atlas i s d o f -> Natural -> (forall x. Chain x -> r) -> r
+observedPageChain = withAtlasPageChain
+
+{-@ observedOrder :: a:Atlas i s d o f -> l:PageElement s x -> r:PageElement s y
+      -> {b:Bool | b == pageElementLT (normalizeAtlasElement a l) (normalizeAtlasElement a r)} @-}
+observedOrder :: Atlas i s d o f -> PageElement s x -> PageElement s y -> Bool
+observedOrder = atlasElementLT
+
+{-@ predicate AtCommon L R P = P == (if pageElementPage L <= pageElementPage R
+      then pageElementPage L else pageElementPage R) @-}
+{-@ ple observedPosition @-}
+{-@ observedPosition :: l:PageElement s x -> r:PageElement s y -> p:{Natural | AtCommon l r p}
+      -> x:{Ordinal | positionAtPage p l == Just x}
+      -> y:{Ordinal | positionAtPage p r == Just y} -> {b:Bool | b == ordinalLT x y} @-}
+observedPosition :: PageElement s x -> PageElement s y -> Natural -> Ordinal -> Ordinal -> Bool
+observedPosition l r _ _ _ = pageElementLT l r
+
+{-@ ple observedMissing @-}
+{-@ observedMissing :: l:PageElement s x -> r:PageElement s y -> p:{Natural | AtCommon l r p
+      && (positionAtPage p l == Nothing || positionAtPage p r == Nothing)}
+      -> {b:Bool | not b} @-}
+observedMissing :: PageElement s x -> PageElement s y -> Natural -> Bool
+observedMissing l r _ = pageElementLT l r
+
+{-@ observedDatum :: a:Atlas i s d o f -> v:PageElement s x
+      -> u:{d x | atlasAcceptsDatum a v u}
+      -> {w:d x | w == u && atlasAcceptsDatum a v w} @-}
+observedDatum :: Atlas i s d o f -> PageElement s x -> d x -> d x
+observedDatum = normalizeAtlasDatum
+
+{-@ observedCoherence :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> h:{PageElementArrow s x x | ClientValid a (arrowSource h) && ClientValid a (arrowTarget h)
+           && arrowSource h == v && arrowTarget h == normalizeAtlasElement a v}
+      -> u:{d x | atlasAcceptsDatum a v u}
+      -> {applyInsertion (mapAtlasData a h) u == u
+           && applyInsertion (atlasDataCoherence a v) u == u
+           && preimage (mapAtlasData a h) u == Just u
+           && preimage (atlasDataCoherence a v) u == Just u} @-}
+observedCoherence :: Atlas i s d o f -> PageElement s x -> PageElementArrow s x x -> d x -> ()
+observedCoherence = atlasCoherenceWitness
+
+{-@ observedIdentity :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> u:{d x | atlasAcceptsDatum a v u}
+      -> {applyInsertion (mapAtlasData a (identityPageElementArrow v)) u == u} @-}
+observedIdentity :: Atlas i s d o f -> PageElement s x -> d x -> ()
+observedIdentity = atlasIdentityWitness
+
+{-@ predicate ClientEdge A H = ClientValid A (arrowSource H) && ClientValid A (arrowTarget H) @-}
+{-@ observedComposition :: a:Atlas i s d o f -> g:{PageElementArrow s y z | ClientEdge a g}
+      -> h:{PageElementArrow s x y | ClientEdge a h && arrowTarget h == arrowSource g}
+      -> u:{d x | atlasAcceptsDatum a (arrowSource h) u}
+      -> {applyInsertion (mapAtlasData a (composePageElementArrows g h)) u ==
+            applyInsertion (mapAtlasData a g) (applyInsertion (mapAtlasData a h) u)} @-}
+observedComposition :: Atlas i s d o f -> PageElementArrow s y z -> PageElementArrow s x y -> d x -> ()
+observedComposition = atlasCompositionWitness
+
+{-@ observedDisjoint :: a:Atlas i s d o f -> l:{PageElement s x | ClientValid a l}
+      -> r:{PageElement s y | ClientValid a r} -> h:{PageElementArrow s x z | ClientEdge a h}
+      -> g:{PageElementArrow s y z | ClientEdge a g && pageElementPage r == pageElementPage l
+           && pageElementPosition r /= pageElementPosition l && arrowSource h == l
+           && pageElementPage (arrowTarget h) == 0 && arrowSource g == r && arrowTarget g == arrowTarget h}
+      -> u:{d x | atlasAcceptsDatum a l u} -> v:{d y | atlasAcceptsDatum a r v}
+      -> {applyInsertion (mapAtlasData a h) u /= applyInsertion (mapAtlasData a g) v} @-}
+observedDisjoint :: Atlas i s d o f -> PageElement s x -> PageElement s y
+  -> PageElementArrow s x z -> PageElementArrow s y z -> d x -> d y -> ()
+observedDisjoint = atlasDisjointWitness
+
 {-@ observedData :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
       -> {dom:Dominion ({u:d x | atlasAcceptsDatum a v u}) |
             dom == atlasActionDataAt (atlasPresentationAction (atlasDescription a))
@@ -2099,6 +2189,43 @@ ATLAS_FACADE_PUBLIC_GUARDS = {
         ("retains the hidden element", "Hidden", "== SomePageElement", "/= SomePageElement"),
     ]
 }
+for method, field, original, changed in (
+    ("PageChain", "selected page order", "chainOrderType c ==", "chainOrderType c /="),
+    ("Order", "normalized comparison", "b == pageElementLT", "b /= pageElementLT"),
+    ("Position", "comparison of the two hits", "b == ordinalLT", "b /= ordinalLT"),
+    ("Missing", "failure on a missing position", "not b", "b"),
+    ("Datum", "accepted datum", "w == u", "w /= u"),
+    ("Identity", "identity action", "u == u", "u /= u"),
+    ("Composition", "sequential action", "h)) u ==", "h)) u /="),
+    ("Disjoint", "distinct images", "u /= applyInsertion", "u == applyInsertion"),
+    ("Direct", "page owner", "atlasPagination v == p", "atlasPagination v /= p"),
+    ("Direct", "action", "atlasPresentationAction (atlasDescription v) == a", "atlasPresentationAction (atlasDescription v) /= a"),
+    ("Build", "page owner", "atlasPagination v == p", "atlasPagination v /= p"),
+    ("Build", "action", "atlasPresentationAction (atlasDescription v) == a", "atlasPresentationAction (atlasDescription v) /= a"),
+    ("Coherence", "stored applyInsertion", "applyInsertion (mapAtlasData a h) u == u", "applyInsertion (mapAtlasData a h) u /= u"),
+    ("Coherence", "stored preimage", "preimage (mapAtlasData a h) u == Just u", "preimage (mapAtlasData a h) u /= Just u"),
+    ("Coherence", "identity applyInsertion", "applyInsertion (atlasDataCoherence a v) u == u", "applyInsertion (atlasDataCoherence a v) u /= u"),
+    ("Coherence", "identity preimage", "preimage (atlasDataCoherence a v) u == Just u", "preimage (atlasDataCoherence a v) u /= Just u"),
+):
+    ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} retains {field}"] = public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, original, changed, delegate_postcondition=True)
+for method, premise, original in (
+    ("Coherence", "source", "arrowSource h == v"),
+    ("Coherence", "target", "arrowTarget h == normalizeAtlasElement a v"),
+    ("Coherence", "accepted datum", "atlasAcceptsDatum a v u"),
+    ("Datum", "membership", "atlasAcceptsDatum a v u"),
+    ("Identity", "valid cell", "ClientValid a v"),
+    ("Identity", "membership", "atlasAcceptsDatum a v u"),
+    ("Composition", "matching endpoints", "arrowTarget h == arrowSource g"),
+    ("Composition", "membership", "atlasAcceptsDatum a (arrowSource h) u"),
+    ("Disjoint", "distinct positions", "pageElementPosition r /= pageElementPosition l"),
+    ("Disjoint", "common root", "arrowTarget g == arrowTarget h"),
+    ("Disjoint", "origin", "pageElementPage (arrowTarget h) == 0"),
+    ("Disjoint", "left membership", "atlasAcceptsDatum a l u"),
+    ("Disjoint", "right membership", "atlasAcceptsDatum a r v"),
+):
+    ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} requires {premise}"] = public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, original, "True")
 for method, membership in (
     ("All", "atlasMembershipAccepts (atlasActionMembership a) x value"),
     ("Restricted", "atlasActionMembership a == m"),

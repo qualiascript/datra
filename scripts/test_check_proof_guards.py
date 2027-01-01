@@ -432,8 +432,18 @@ class BatchedGuardTests(unittest.TestCase):
 
         source = guards.ATLAS_FACADE_PUBLIC_SOURCE
         cases = guards.ATLAS_FACADE_PUBLIC_GUARDS
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 47))
-        self.assertEqual(len(batch.spans), 47)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 76))
+        self.assertEqual(len(batch.spans), 76)
+        for method in ("Direct", "Build"):
+            for field in ("page owner", "action"):
+                self.assertIn(f"proofGuard = observed{method}", cases[f"Atlas facade {method} retains {field}"])
+        for method, witness in (("Identity", "atlasIdentityWitness"), ("Composition", "atlasCompositionWitness"),
+                                ("Coherence", "atlasCoherenceWitness"), ("Disjoint", "atlasDisjointWitness")):
+            checks = [case for name, case in cases.items() if name.startswith(f"Atlas facade {method} requires ")]
+            self.assertTrue(checks)
+            for case in checks:
+                self.assertIn("proofGuard = " + witness, case)
+        self.assertIn("pageElementLT l r", guards.public_observation(source, "observedMissing"))
         for method, constructor in (("All", "atlasDataAction"), ("Restricted", "atlasRestrictedDataAction")):
             self.assertIn(constructor, guards.public_observation(source, "observed" + method))
             for field in ("domain", "membership", "dominion", "insertion"):

@@ -1208,10 +1208,15 @@ testAtlasOwnedElements =
           (OwnedPageElement.withOriginPageElement elements $ \owned ->
             atlasLookupRecovers owner owned && withPageElement (atlasOriginCell owner)
               (sameOccurrenceObservations (AtlasOwnership.atlasOwnedElement owner owned)))
+        assert "Atlas page selection keeps the intermediate chain before padding"
+          (map (\n -> withAtlasPageChain owner n chainOrderType) [0, 1, 2, 100]
+            == [chainOrderType unitChain, chainOrderType boolChain, chainOrderType spine, chainOrderType spine])
         case (pageElementIndex elements 100 (finiteOrdinal 5),
+              pageElementIndex elements 2 (finiteOrdinal 4),
               pageElementIndex elements 1 (finiteOrdinal 1)) of
-          (Just high, Just low) ->
+          (Just high, Just lower, Just low) ->
             withPageElement (pageElement high) $ \padded ->
+            withPageElement (pageElement lower) $ \earlier ->
             withPageElement (pageElement low) $ \intermediate -> do
               let witness = atlasWitness owner
                   morphism = identityAtlasMorphism owner
@@ -1220,6 +1225,15 @@ testAtlasOwnedElements =
                   agrees packed = withPageElementArrow packed $ \mapped ->
                     sameOccurrenceObservations (arrowSource mapped) normalized
                       && sameOccurrenceObservations (arrowTarget mapped) intermediate
+              let absent = padded { RawPageElement.pageElementTrace = [] }
+              assert "Atlas order uses the common page and requires both trace positions"
+                ( atlasElementLT owner earlier padded
+                  && not (atlasElementLT owner padded earlier)
+                  && not (atlasElementLT owner intermediate padded)
+                  && not (atlasElementLT owner padded intermediate)
+                  && not (atlasElementLT owner earlier absent)
+                  && not (atlasElementLT owner absent earlier)
+                )
               let replacement = padded { RawPageElement.pageElementCell = RawPageElement.pageElementCell intermediate }
               assert "an unchanged padded trace cannot certify a different payload"
                 (pageElementTraceValid elements replacement
@@ -2113,11 +2127,16 @@ testAtlas =
                       && pageElementPage (arrowTarget normalizedArrow) == 0
                       && mappedDatum == TestCellData 11
                     )
-                  assert "atlas data coherence is operationally identity"
-                    ( normalizeAtlasDatum
-                        valueAtlas padded (TestCellData 13)
-                        == TestCellData 13
-                    )
+                  let coherence = atlasNormalizationArrow valueAtlas padded
+                      coherenceMap = mapAtlasData valueAtlas coherence
+                      datum = TestCellData 13
+                  atlasCoherenceWitness valueAtlas padded coherence datum `seq`
+                    assert "the stored normalization arrow and coherence agree in both directions"
+                      ( normalizeAtlasDatum valueAtlas padded datum == datum
+                        && applyInsertion coherenceMap datum == datum
+                        && preimage coherenceMap datum == Just datum
+                        && preimage (atlasDataCoherence valueAtlas padded) datum == Just datum
+                      )
                   withAtlasPageChain valueAtlas 100 $ \pageChain ->
                     assert "atlas pages expose the padded final chain"
                       (chainOrderType pageChain == chainOrderType unitChain)

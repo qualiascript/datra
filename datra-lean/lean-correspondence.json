@@ -4092,7 +4092,7 @@
     {
       "id": "ATLAS-DATA-COHERENCE-AGREEMENT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
-      "haskell_declaration": "atlasDataCoherenceAgrees",
+      "haskell_declaration": "atlasCoherenceWitness",
       "lean_namespace": "Datra.Executable",
       "lean_declaration": "AtlasMembershipAction.coherenceInsertion_agrees"
     },
@@ -5985,6 +5985,13 @@
       "haskell_declaration": "normalizePageElementArrowIdempotentAt",
       "lean_namespace": "Datra.Executable.PageElement",
       "lean_declaration": "normalizeArrow_idempotent"
+    },
+    {
+      "id": "PE-COMMON-PAGE-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
+      "haskell_declaration": "pageElementLT",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "elementLT_iff"
     },
     {
       "id": "MERGE-RAW-CELL-DISJOINT",
@@ -9198,6 +9205,13 @@
       "haskell_declaration": "atlasDescriptionMap",
       "lean_namespace": "Datra.Executable.AtlasAllocation",
       "lean_declaration": "descriptionMap"
+    },
+    {
+      "id": "ATLAS-INDEXED-INSERTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Atlas.hs",
+      "haskell_declaration": "atlasDescriptionMap",
+      "lean_namespace": "Datra.Executable.AtlasAllocation",
+      "lean_declaration": "mapData_indexed"
     },
     {
       "id": "DOMINC-OWNER-MAP-IDENTITY",
@@ -13939,6 +13953,41 @@
       "lean_declaration": "coherence_action"
     },
     {
+      "id": "ATLAS-ALLOCATED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlas",
+      "lean_namespace": "Datra.Executable.AtlasPresentation",
+      "lean_declaration": "withStored_action"
+    },
+    {
+      "id": "ATLAS-NORMALIZE-DATUM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "normalizeAtlasDatum",
+      "lean_namespace": "Datra.Executable.AtlasAllocation",
+      "lean_declaration": "normalizeDatum_eq"
+    },
+    {
+      "id": "ATLAS-COHERENCE-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasCoherenceWitness",
+      "lean_namespace": "Datra.Executable.AtlasAllocation",
+      "lean_declaration": "coherence_preimage"
+    },
+    {
+      "id": "ATLAS-PAGE-CHAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "withAtlasPageChain",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "withPageChain_eq"
+    },
+    {
+      "id": "ATLAS-ORDER-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Internal.hs",
+      "haskell_declaration": "atlasElementLT",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "elementLT_valid"
+    },
+    {
       "id": "ATLAS-EVALUATED-PAGINATION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
       "haskell_declaration": "atlasMorphismPagination",
@@ -15517,19 +15566,20 @@
         "atlasDescriptionMap",
         "mapAtlasDataNormalized",
         "atlasDataCoherence",
-        "atlasDataCoherenceAgrees",
         "normalizeAtlasDatum",
         "atlasIdentityWitness",
         "atlasCompositionWitness",
         "atlasCoherenceWitness",
         "atlasDisjointWitness",
+        "withAtlasPageChain",
         "atlasPageCell",
         "atlasOriginCell",
+        "atlasElementLT",
         "atlasCoherenceIdempotent",
         "normalizeSomeAtlasElementRetains"
       ],
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "AtlasDataAction"
       ],
@@ -16444,6 +16494,7 @@
         "traceStartsWith",
         "tracePosition",
         "positionAtPage",
+        "pageElementLT",
         "pageElementAt",
         "pageElementPrecedes",
         "somePageElementPrecedes",

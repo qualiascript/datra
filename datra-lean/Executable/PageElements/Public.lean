@@ -100,3 +100,18 @@ theorem finalIndex_of_traceValid (pages : FolioData origin final) (valid : pages
 
 end FolioData
 end Datra.Executable
+
+namespace Datra.Executable.PageElement
+
+/-- A strict comparison supplies two actual positions, including on raw
+traces. Failure to find either position makes the comparison false. -/
+-- ALIGN: PE-COMMON-PAGE-ORDER.
+theorem elementLT_iff {Scope : Type*} {owner : Scope} (x y : PageElement owner) :
+    elementLT x y = true ↔
+      ∃ a b, positionAtPage (min x.page y.page) x = some a ∧
+        positionAtPage (min x.page y.page) y = some b ∧ Ordinal.ordinalLT a b = true := by
+  unfold elementLT
+  cases hx : positionAtPage (min x.page y.page) x <;>
+    cases hy : positionAtPage (min x.page y.page) y <;> simp [hx, hy]
+
+end Datra.Executable.PageElement

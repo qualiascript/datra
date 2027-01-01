@@ -84,14 +84,9 @@ import AtlasTransposal.Objects
   ( transposalObjectsMap, withTransposalObjects, atlasHomWitnessObjectsAgree
   , atlasHomTargetWitness, homTransposalObjects, homTransposalObjectsRetains
   , atlasHomSourceOwner, atlasHomTargetOwner, atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject )
-import DatraOrdinal (ordinalLT)
-import PageElements
-  ( PageElement
-  , PageElementArrow
-  , pageElementPage
-  )
+import PageElements (PageElement, PageElementArrow)
 import Pagination (PaginationMorphism, SomePageElementArrow)
-import PageElements.Structure (positionAtPage, SomePageElement (..))
+import PageElements.Structure (pageElementLT, SomePageElement (..))
 
 -- | Normalize a raw occurrence against the actual witnessed Atlas. The raw
 -- result is retained even when the source lies outside that owner's domain.
@@ -154,14 +149,7 @@ atlasTransposalElementLT
 atlasTransposalElementLT
     (AtlasTransposalElement left)
     (AtlasTransposalElement right) =
-  let commonPage = min (pageElementPage left) (pageElementPage right)
-  in case
-      ( positionAtPage commonPage left
-      , positionAtPage commonPage right
-      ) of
-        (Just leftPosition, Just rightPosition) ->
-          ordinalLT leftPosition rightPosition
-        _ -> False
+  pageElementLT left right
 
 -- | Changing the Atlas or datum carrier cannot change the order of the same
 -- complete page occurrences.

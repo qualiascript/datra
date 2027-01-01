@@ -1,6 +1,8 @@
 import Executable.Atlas.Derived
 import Executable.Atlas.CellDominion
 import Executable.Atlas.OwnedElement
+import Executable.Atlas.Order
+import Executable.Folio.Lookup
 import Executable.PageElements.OwnedLookup
 import Executable.Atlas.Presentation
 
@@ -97,6 +99,7 @@ theorem TraceLaws.owned {a : AtlasMembershipAction pages cellData} [a.FolioOwner
 end AtlasMembershipAction
 
 namespace AtlasAllocation
+open CategoryTheory
 variable {Scope : Type} (a : AtlasAllocation Scope)
 
 /-- The allocation and the cell lookup carry the same membership action,
@@ -118,6 +121,52 @@ theorem dataAt_indexed (x : a.toAtlas.Element) :
     (⟨x, (a.dataAt x).reindex (a.acceptedCarrierEquiv x).symm⟩ : a.toAtlas.CellDominion) =
       a.toAtlas.cellDominion x :=
   a.rawOwner.cell_toIndexed x
+
+/-- Both endpoints are owned. Changing just their acceptance proofs
+recovers the entire indexed insertion, including every inverse result. -/
+-- ALIGN: ATLAS-INDEXED-INSERTION.
+theorem mapData_indexed {x y : a.toAtlas.Element} (h : x ⟶ y) :
+    (a.mapData h).reindex (a.acceptedCarrierEquiv x).symm (a.acceptedCarrierEquiv y).symm =
+      a.toAtlas.data.action.normalizedMap h := by
+  letI := a.atlasDescription.ownership
+  apply DomanialInsertion.ext
+  · funext d
+    apply Subtype.ext
+    exact (a.atlasDescription.action.canonical_map a.atlasDescription.pagination
+      a.atlasDescription.laws h d).symm
+  · funext d
+    apply Option.map_injective Subtype.val_injective
+    simp only [DomanialInsertion.reindex, Option.map_map, Function.comp_def,
+      Equiv.symm_symm]
+    exact (a.atlasDescription.action.canonical_preimage a.atlasDescription.pagination
+      a.atlasDescription.laws h d).symm
+
+/-- Normalization uses the identity on data accepted at the canonical cell.
+This operation requires no trace lookup. -/
+-- ALIGN: ATLAS-NORMALIZE-DATUM.
+theorem normalizeDatum_eq (x : PageElement a.atlasDescription.pagination.pages)
+    (d : a.AcceptedDatum x) :
+    let p := a.atlasDescription
+    let coherence := p.action.coherenceInsertion (p.pagination.pages.depth - 1)
+      p.pagination.pages.depth x
+    coherence.map d = d ∧ coherence.preimage d = some d := ⟨rfl, rfl⟩
+
+/-- At an owned occurrence, the normalization arrow stored in the action
+has the same inverse as the identity. The target has its own acceptance
+proof, because its occurrence has already been normalized once. -/
+-- ALIGN: ATLAS-COHERENCE-PREIMAGE.
+theorem coherence_preimage (x : a.atlasDescription.pagination.Element)
+    (d : a.AcceptedDatum x.val) :
+    let transport := a.mapData x.toNormalized
+    (transport.map d).val = d.val ∧
+      ∀ t : a.AcceptedDatum x.normalize.val, t.val = d.val → transport.preimage t = some d := by
+  letI := a.atlasDescription.ownership
+  have forward : ((a.mapData x.toNormalized).map d).val = d.val :=
+    a.atlasDescription.laws.coherence x d
+  refine ⟨forward, fun t h => ?_⟩
+  have same : t = (a.mapData x.toNormalized).map d := Subtype.ext (h.trans forward.symm)
+  rw [same]
+  exact (a.mapData x.toNormalized).leftInverse d
 
 end AtlasAllocation
 
@@ -142,6 +191,18 @@ theorem withStored_ofAction {R : Type} (pagination : Pagination)
     (ofAction pagination action laws).withStored (fun a => use a.toAtlas) =
       use (action.toCanonicalAtlas pagination laws) := rfl
 
+/-- An observation of the freshly scoped Atlas receives the input
+pagination, dependent family and action with their original indices. -/
+-- ALIGN: ATLAS-ALLOCATED-ACTION.
+theorem withStored_action {R : Sort*} (pagination : Pagination)
+    {cellData : PageElementCell → Type}
+    (action : AtlasMembershipAction pagination.pages cellData) [action.FolioOwner]
+    (laws : action.TraceLaws)
+    (use : ∀ (p : Pagination) (d : PageElementCell → Type), AtlasMembershipAction p.pages d → R) :
+    (ofAction pagination action laws.owned).withStored (fun a =>
+      use a.atlasDescription.pagination a.atlasDescription.cellData a.atlasDescription.action) =
+      use pagination cellData action := rfl
+
 end AtlasPresentation
 namespace Atlas
 
@@ -155,6 +216,23 @@ def originCell (owner : Atlas) : PageElement owner.pages :=
   (FolioData.ValidElement.originElement owner.pages).val
 
 variable (owner : Atlas)
+
+/-- Reopen the selected page before projecting its order type. -/
+-- ALIGN: ATLAS-PAGE-CHAIN.
+theorem withPageChain_eq {R : Sort*} (n : Nat) (use : Page → R) :
+    owner.pages.withPageAt owner.pagination.folio.valid n use = use (owner.pages.pageAt n) ∧
+      (owner.pages.pageAt n).chain.orderType = owner.pages.folioPageOrderType n :=
+  ⟨owner.pages.withPageAt_eq owner.pagination.folio.valid n use,
+    (owner.pages.folioPageOrderType_eq owner.pagination.folio.valid n).symm⟩
+
+def elementLT (x y : PageElement owner.pages) : Bool :=
+  PageElement.elementLT (owner.normalizeElement x) (owner.normalizeElement y)
+
+-- ALIGN: ATLAS-ORDER-NORMALIZATION.
+theorem elementLT_valid (x y : owner.Element) :
+    owner.elementLT x.val y.val = true ↔ Datra.Semantics.elementLT owner.toSemantics
+      (owner.transposalElement x).toSemantics (owner.transposalElement y).toSemantics :=
+  TransposalElement.lt_interpretation (owner.transposalElement x) (owner.transposalElement y)
 
 /-- Include failed lookups. On success the index projection is the complete
 dependent record selected by the retained Atlas. -/
