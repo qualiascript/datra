@@ -1564,16 +1564,20 @@ testStableConfederalData =
     (const ())
     (\_ _ _ -> ())
 
-incrementStableConfederalData
-  :: StableConfederalDataHom
-       TestRestrictedDataValues TestRestrictedDataValues
-incrementStableConfederalData =
+testConfederalEndomorphism
+  :: (Natural -> Natural)
+  -> StableConfederalDataHom TestRestrictedDataValues TestRestrictedDataValues
+testConfederalEndomorphism change =
   stableConfederalDataHom
     testStableConfederalData
     testStableConfederalData
-    (\(TestRestrictedDataValue value) ->
-      TestRestrictedDataValue (value + 1))
+    (\(TestRestrictedDataValue value) -> TestRestrictedDataValue (change value))
     (\_ _ -> ())
+
+incrementStableConfederalData, doubleStableConfederalData
+  :: StableConfederalDataHom TestRestrictedDataValues TestRestrictedDataValues
+incrementStableConfederalData = testConfederalEndomorphism (+ 1)
+doubleStableConfederalData = testConfederalEndomorphism (* 2)
 
 horizontalSumComponents
   :: HorizontalSumValue
@@ -1749,11 +1753,17 @@ testStableConfederalKleisliSyntax = do
       stepProgram =
         Kleisli.step object incrementIdentityStableConfederalKleisli
       liftedProgram =
-        Kleisli.lift object incrementStableConfederalData
+        Kleisli.lift object doubleStableConfederalData
       qualifiedDoProgram = Kleisli.do
         identityProgram
         stepProgram
         liftedProgram
+      wrapped = identityStableConfederalObject object
+      throughWrapper = Kleisli.do
+        stepProgram
+        Kleisli.lift wrapped (identityStableConfederalUnit object)
+        Kleisli.lift wrapped (identityStableConfederalArrow object object doubleStableConfederalData)
+        Kleisli.step object (stableConfederalKleisliHom Category.id)
       forwardComposition =
         identityProgram Kleisli.>=> stepProgram Kleisli.>=> liftedProgram
       reverseComposition =
@@ -1780,9 +1790,12 @@ testStableConfederalKleisliSyntax = do
   assert "Kleisli syntax introduces an existing Kleisli arrow"
     (evaluate stepProgram == 30)
   assert "Kleisli syntax lifts a base-category arrow"
-    (evaluate liftedProgram == 30)
+    (evaluate liftedProgram == 58)
   assert "qualified do sequences Kleisli arrows from left to right"
-    (evaluate qualifiedDoProgram == 31)
+    (evaluate qualifiedDoProgram == 60
+      && evaluate (liftedProgram Kleisli.>=> stepProgram) == 59)
+  assert "Kleisli sequencing retains a distinct intermediate carrier"
+    (evaluate throughWrapper == 60)
   assert "forward Kleisli composition agrees with qualified do"
     (evaluate forwardComposition == evaluate qualifiedDoProgram)
   assert "reverse Kleisli composition agrees with qualified do"
@@ -4146,7 +4159,7 @@ testRestrictedDataTransformations = do
           testStableConfederalData
           testStableConfederalData
           incrementStableConfederalData
-          incrementStableConfederalData
+          doubleStableConfederalData
       identityKleisliReturn =
         stableConfederalKleisliReturn
           identityStableConfederalMonad
@@ -4173,17 +4186,21 @@ testRestrictedDataTransformations = do
             testStableConfederalData
             incrementStableConfederalData)
           (IdentityStableConfederalValue input)
-      identityFubiniValue =
-        mapStableConfederalDataHom
-          (stableConfederalFubini
-            identityStableConfederalMonad
-            testStableConfederalData
-            testStableConfederalData)
-          (horizontalSumValue
-            emptyAtlasConfederation
-            emptyAtlasConfederation
-            (IdentityStableConfederalValue (TestRestrictedDataValue 11))
-            (IdentityStableConfederalValue (TestRestrictedDataValue 17)))
+      fubini = stableConfederalFubini
+        identityStableConfederalMonad testStableConfederalData testStableConfederalData
+      pair = horizontalSumValue emptyAtlasConfederation emptyAtlasConfederation
+        (IdentityStableConfederalValue (TestRestrictedDataValue 11))
+        (IdentityStableConfederalValue (TestRestrictedDataValue 17))
+      identityFubiniValue = mapStableConfederalDataHom fubini pair
+      wrapped = identityStableConfederalObject testStableConfederalData
+      wrapArrow = stableConfederalFmap
+        identityStableConfederalMonad testStableConfederalData testStableConfederalData
+      mappedPair = mapStableConfederalDataHom
+        (horizontalSumHom wrapped wrapped wrapped wrapped
+          (wrapArrow incrementStableConfederalData) (wrapArrow doubleStableConfederalData))
+        pair
+      applyBoth = stableConfederalFmap
+        identityStableConfederalMonad summedTransformation summedTransformation summedHom
   dataTransversalIdentity testDataTransversal input `seq`
     dataTransversalComposition
       testDataTransversal
@@ -4277,6 +4294,11 @@ testRestrictedDataTransformations = do
       && identityHorizontalSumComponents identityFubiniValue == (11, 17)
     )
 
+  assert "Fubini commutes with distinct actions on the left and right reports"
+    (identityHorizontalSumComponents (mapStableConfederalDataHom fubini mappedPair) == (12, 34)
+      && identityHorizontalSumComponents (mapStableConfederalDataHom applyBoth identityFubiniValue)
+        == (12, 34))
+
   assert "restricted natural transformations compose pointwise"
     ( mapDataTransversalHom identityDataTransversalHom input == input
       && mapDataTransversalHom afterIncrement input == TestRestrictedDataValue 60
@@ -4295,7 +4317,7 @@ testRestrictedDataTransformations = do
         input == TestRestrictedDataValue 31
       && horizontalSumComponents
         (mapStableConfederalDataHom summedHom summedValue)
-          == (12, 18)
+          == (12, 34)
       && identityStableConfederalNatural
         (mapStableConfederalKleisliHom identityKleisliReturn input) == 29
       && identityStableConfederalNatural
