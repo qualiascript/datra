@@ -1017,7 +1017,7 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 65 selected tests take 0.85 seconds in the built test executable.
+The 65 selected tests take 0.83 seconds in the built test executable.
 The pagination and Atlas evaluation clients reuse all 11 checks for
 57 guards in 0.5 seconds.
 Measure build and cooling time separately.
@@ -2963,6 +2963,14 @@ covered-value `rankedValueTraversal` after interpreting the source.
 `chainedTraversal_interpretation` uses the certified chained insertion
 transported to coalition values. Both use the same native arrow as the
 raw lookup and component equations.
+
+[`checkDominionTraversal`](../test/DatraCoreTests.hs) uses the public
+constructors with two decoders that agree on the image. It checks
+`domIncToCoa`, `stableCoalitionRawPreimage` and the component packet at
+the actual source and target origins. With the strict decoder a ranked
+datum of 0 carrying rank 1 gives no source. A chained datum of 3 carrying
+rank 4 returns the source. The permissive decoder succeeds in both cases.
+Both component decoders read the datum at the target origin.
 
 The outer Haskell constructors still need LiquidHaskell contracts and
 public checks for the target owner, coalition insertion and component

@@ -320,6 +320,67 @@ testIdentityInsertion = do
       && isNothing (unrank bools 3)
     )
 
+-- With the two natural ranks below, a raw record can have the input
+-- datum and the other rank. The public stable map and its hom projection
+-- must agree on which field is used, including a failed lookup.
+checkDominionTraversal
+  :: Atlas a s d o f
+  -> AtlasMap (AtlasObject a s d)
+  -> (forall src. DominionAtlas src () -> DomanialInsertion () Natural
+        -> StableAtlasTransversal (DominionAtlasObject src ()) (AtlasObject a s d))
+  -> (CoalitionElement.CoalitionData a s d -> Natural)
+  -> Natural -> Natural -> IO ()
+checkDominionTraversal target targetMap assemble select input other =
+  withDominionAtlas unitDominion $ \source ->
+  OwnedPageElement.withOriginPageElement (atlasPageElements target) $ \owned -> do
+    let origin = OwnedPageElement.ownedPageElement owned
+        values = atlasDataAt target origin
+        sourceAtlas = dominionAtlas source
+        witness = atlasWitness target
+        exact n = if n == input then Just () else Nothing
+    case (unrank values input, unrank values other) of
+      (Just datum, Just offDatum) -> do
+        let offWitness = atlasMapCoversDatum targetMap origin offDatum
+            off = CoalitionElement.coalitionElement target owned offDatum offWitness
+            mismatched = CoalitionElement.coalitionElement target owned datum offWitness
+            datumRank element = withCoalitionElement element $ \cell value ->
+              rank (atlasDataAt target cell) value
+        assert "the raw traversal target has different stored and cached ranks"
+          (datumRank mismatched == input && coalitionElementRank mismatched == other
+            && not (CoalitionElement.coalitionElementValid target mismatched)
+            && CoalitionElement.coalitionElementValid target off)
+        forM_ [exact, const (Just ())] $ \decode -> do
+          let arrow = assemble source (domanialInsertion (const input) decode (const ()))
+              viaHom = domIncToCoa source witness arrow
+              image = applyInsertion viaHom ()
+              recover element = do
+                let expected = decode (select element)
+                    raw = stableCoalitionRawPreimage arrow element
+                assert "the stable inverse and hom inverse preserve the original lookup"
+                  (preimage viaHom element == expected
+                    && fmap (CoalitionElement.coalitionElementValid sourceAtlas) raw ==
+                         fmap (const True) expected)
+          assert "the assembled traversal retains the input datum at the target origin"
+            (CoalitionElement.coalitionElementValid target image
+              && datumRank image == input && coalitionElementRank image == input
+              && withCoalitionElement image (\cell _ -> sameOccurrenceObservations cell origin))
+          mapM_ recover [image, off, mismatched]
+          withPageElement (atlasOriginCell sourceAtlas) $ \sourceCell ->
+            withDomanialComponentInverse
+              (dominionComponentInverse source witness arrow (RawPageElement.SomePageElement sourceCell)) $
+              \from to accepts backward _ -> do
+                assert "the component keeps both owning origins"
+                  (sameOccurrenceObservations sourceCell from && sameOccurrenceObservations origin to)
+                forM_ [input, other] $ \n ->
+                  case unrank (atlasDataAt target to) n of
+                    Just value -> assert "the component preserves the supplied datum inverse"
+                      (accepts value && fmap dominionCellDataValue (backward value) == decode n)
+                    Nothing -> fail "missing traversal component datum"
+      _ -> fail "missing traversal origin datum"
+
+unitDominion :: Dominion ()
+unitDominion = dominion (const 0) (\n -> if n == 0 then Just () else Nothing) (const ())
+
 testRankedDominionAtlas :: IO ()
 testRankedDominionAtlas =
   withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
@@ -353,6 +414,8 @@ testRankedDominionAtlas =
             assert "ranked region membership rejects data at another rank"
               (not (atlasAcceptsDatum valueAtlas other (coerce regionDatum)))
         _ -> fail "Ranked Dominion lost a populated cell"
+  checkDominionTraversal valueAtlas (rankedDominionAtlasMap ranked)
+    (\source -> rankedDominionInsertionTraversal source ranked) coalitionElementRank 0 1
   assert "ranked dominion coalition elements retain target ranks"
     (coalitionElementRank
       (rankedDominionCoalitionElement ranked 37) == 37)
@@ -528,6 +591,9 @@ testChainedDominionAtlas = do
             (atlasPageElements valueAtlas) 1 (finiteOrdinal position) of
               Just _ -> True
               Nothing -> False
+    checkDominionTraversal valueAtlas (chainedDominionAtlasMap owner)
+      (\source i -> chainedDominionInsertionTraversal owner i source)
+      ChainedCoalition.chainedCoalitionValue 3 4
     assert "a chained dominion Atlas uses the supplied finite order type"
       ( atlasCardinality valueAtlas == 2
         && finalContains 0
@@ -4793,8 +4859,6 @@ testDomanialInclusionUncoveredInverse =
           , Just element <- [unrank targetCoalition candidate]
           , coalitionElementRank element == 0
           ]
-        unitDominion = dominion (const 0)
-          (\n -> if n == 0 then Just () else Nothing) (const ())
     in withDominionAtlas unitDominion $ \sourceOwner ->
        let sourceAtlas = dominionAtlas sourceOwner
        in case coveredZero of
