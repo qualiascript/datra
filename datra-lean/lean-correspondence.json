@@ -18065,7 +18065,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs",
       "module": "ChainedDominionAtlas.Coalition",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "chainedCoalitionValue",
         "chainedViewValue",

@@ -532,10 +532,16 @@ testChainedDominionAtlas = do
       let selectedInsertion = domanialInsertion (const 3)
             (\value -> if value == 3 then Just () else Nothing) (const ())
           coalitionInsertion = ChainedCoalition.chainedCoalitionInsertion owner selectedInsertion
+          permissiveInsertion = domanialInsertion (const 3) (const (Just ())) (const ())
+          permissiveCoalition = ChainedCoalition.chainedCoalitionInsertion owner permissiveInsertion
+          offImage = chainedDominionCoalitionElement owner 4
       assert "chained coalition insertion preserves successful and failed inverse lookups"
         (ChainedCoalition.chainedCoalitionValue (applyInsertion coalitionInsertion ()) == 3
           && preimage coalitionInsertion (chainedDominionCoalitionElement owner 3) == Just ()
-          && isNothing (preimage coalitionInsertion (chainedDominionCoalitionElement owner 4)))
+          && isNothing (preimage coalitionInsertion offImage))
+      assert "equal forward maps can carry different off-image inverses"
+        (ChainedCoalition.chainedCoalitionValue (applyInsertion permissiveCoalition ()) == 3
+          && preimage permissiveCoalition offImage == Just ())
       mapM_ (\(page, position, selected, other) ->
         case pageElementIndex (atlasPageElements valueAtlas) page (finiteOrdinal position) of
           Nothing -> assert "the selected chained occurrence exists" False

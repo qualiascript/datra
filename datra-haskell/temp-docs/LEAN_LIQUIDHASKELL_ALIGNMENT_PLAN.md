@@ -34,14 +34,11 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-Check the chained coalition insertion next. The full inverse equation
-`chainedCoalitionInsertion_reindex` and the verified owner and coverage
-interfaces reduce the work to the carrier and both directions of the
-insertion. Check off-image results and canonical reconstruction separately
-from the outer insertion traversal.
-The native and ordered transposal projections can share a public check of
-the included pagination, element and arrow once their worker contracts
-are in place.
+Check the native and ordered transposal projections together. The
+pagination, mapped element and mapped arrow can share a public client
+with the existing data image checks. Prepare both sets of worker contracts
+before checking dependents, as these two modules are widely imported.
+Keep the original inverse on the full raw domain.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -509,8 +506,8 @@ The inventory check passes with 1,895 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 238 are marked aligned,
-36 partial and 13 pending. Of the partial modules, 23 need proof or observation
+Of 287 inventoried modules, 239 are marked aligned,
+35 partial and 13 pending. Of the partial modules, 22 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -2479,7 +2476,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 23 P-only rows alongside the constructor that consumes its
+Close each of the 22 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2613,6 +2610,30 @@ Run the 46 worker guards with `GUARD_BATCH_SIZE=20` and
 `GUARD_FILTER='^(chained (region selection|presentation|assembly|owner|canonical|coverage|Dominion) |two-page coverage )'`.
 The five public clients and four GHC scope checks take 14 compiler calls
 on a cold guard cache and none on an unchanged replay.
+
+### Chained coalition insertion
+
+[`chainedDominionCoalitionElement`](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs)
+builds an extent datum at the owning origin and supplies the coverage
+witness there. `chainedCoalitionValue` reads the datum without consulting
+the caches. Reconstruction uses validity and the owning origin together.
+[`rawCoalition_reconstruct`](../../datra-lean/Executable/Atlas/ChainedDominionCoalition.lean)
+recovers the full raw record, including the charted code and origin rank.
+
+`rawCoalitionInsertion_valid` proves the range condition on forward
+outputs. The inverse applies the supplied `preimage` to the stored value
+on every raw input, even when the occurrence or cache is invalid.
+`rawCoalitionInsertion_canonical` proves equality of both functions after
+restricting to certified elements. `chainedCoalitionInsertion_reindex`
+identifies that insertion with transport along the exact value equivalence.
+The core test uses two insertions that both map unit to 3. On the element
+for 4, one inverse fails and the other returns unit.
+
+The module passes 265 constraints. With `GUARD_FILTER='^chained coalition '`
+the public worker client checks 13 claims in two compiler calls.
+It applies the exported forward and backward functions at the input being
+tested, then observes the corresponding fields of the actual insertion.
+The outer insertion traversal still needs its target and component laws.
 
 ### Endpoint transport and raw materialization
 
@@ -3414,7 +3435,7 @@ alone cannot establish ownership of an arbitrary payload.
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
   clients. The default batch of 16 independent public cases schedules 805
-  compiler calls across 3,220 guards. A batch size of eight schedules 965 calls.
+  compiler calls across 3,225 guards. A batch size of eight schedules 966 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3938,7 +3959,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [ChainedDominionAtlas.Coalition](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs) | P | Small | Check the certified origin carrier and exact inverse on and off the forward image. The outer insertion traversal is separate. |
 | [AtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs) | P | Small | Close remaining pagination/arrow observations and complete representation coverage; caller assembly and the shared payload bridge remain separate dependencies. |
 | [AtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/AtlasTransposal.hs) | P | Small | Close full exported-observation coverage without duplicating the private implementation's proofs. |
 | [OrderedAtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs) | P | Small | Close remaining order/pagination/inverse observations and full interpretation coverage. |

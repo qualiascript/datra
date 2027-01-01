@@ -28813,9 +28813,10 @@ CHAINED_COALITION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module ChainedCoalitionPublicGuard where
 import Atlas (atlasPageElements)
-import ChainedDominionAtlas (ChainedDominionAtlas, chainedDominionAtlas, chainedDominionCoalitionElement)
+import ChainedDominionAtlas.Owner (ChainedDominionAtlas, chainedDominionAtlas)
 import ChainedDominionAtlas.Coalition
-  ( chainedCoalitionValue, chainedCoalitionReconstruct, chainedCoalitionInsertion, chainedCoalitionForward, chainedCoalitionBackward )
+  ( chainedDominionCoalitionElement, chainedCoalitionValue, chainedCoalitionReconstruct
+  , chainedCoalitionInsertion, chainedCoalitionForward, chainedCoalitionBackward )
 import ChainedDominionAtlas.Data (ChainedDominionCellData)
 import Coalition.Element (CoalitionData, coalitionElementValid, coalitionElementSource)
 import DomanialInsertion.Core (DomanialInsertion (..))
@@ -28842,15 +28843,30 @@ observedReconstruction owner element =
   chainedCoalitionReconstruct owner element `seq`
     chainedDominionCoalitionElement owner (chainedCoalitionValue element)
 
+{-@ observedForward :: owner:ChainedDominionAtlas ownerScope scope value
+      -> insertion:DomanialInsertion source value -> input:source
+      -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
+           element == chainedCoalitionForward owner insertion input
+           && chainedCoalitionValue element == applyInsertion insertion input
+           && coalitionElementValid (chainedDominionAtlas owner) element
+           && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))} @-}
+observedForward :: ChainedDominionAtlas ownerScope scope value -> DomanialInsertion source value -> source
+  -> CoalitionData ownerScope scope (ChainedDominionCellData value)
+observedForward owner insertion input =
+  chainedCoalitionForward owner insertion input `seq`
+  case chainedCoalitionInsertion owner insertion of
+    DomanialInsertion forward _ _ -> forward input
+
+-- The image is restricted to canonical origins. The inverse accepts every raw input.
 {-@ observedInverse :: owner:ChainedDominionAtlas ownerScope scope value
       -> insertion:DomanialInsertion source value
-      -> element:{CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           coalitionElementValid (chainedDominionAtlas owner) element
-           && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
-      -> {result:Maybe source | result == chainedCoalitionBackward insertion element} @-}
+      -> element:CoalitionData ownerScope scope (ChainedDominionCellData value)
+      -> {result:Maybe source | result == chainedCoalitionBackward insertion element
+           && result == preimage insertion (chainedCoalitionValue element)} @-}
 observedInverse :: ChainedDominionAtlas ownerScope scope value -> DomanialInsertion source value
   -> CoalitionData ownerScope scope (ChainedDominionCellData value) -> Maybe source
 observedInverse owner insertion element =
+  chainedCoalitionBackward insertion element `seq`
   case chainedCoalitionInsertion owner insertion of
     DomanialInsertion _ backward _ -> backward element
 
@@ -28863,74 +28879,31 @@ observedRoundTrip owner insertion value =
     DomanialInsertion forward backward leftInverse -> leftInverse value `seq` backward (forward value)
 """
 CHAINED_COALITION_PUBLIC_GUARDS = {
-    "chained coalition reconstruction retains the entire canonical element": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value
-      -> element:{CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           coalitionElementValid (chainedDominionAtlas owner) element
-           && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
-      -> {result:CoalitionData ownerScope scope (ChainedDominionCellData value) | result /= element} @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value) -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-proofGuard = observedReconstruction
-""",
-    "chained coalition reconstruction requires a valid element": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value
-      -> element:{CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
-      -> CoalitionData ownerScope scope (ChainedDominionCellData value) @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value) -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-proofGuard = observedReconstruction
-""",
-    "chained coalition reconstruction requires the canonical origin": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value
-      -> element:{CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           coalitionElementValid (chainedDominionAtlas owner) element}
-      -> CoalitionData ownerScope scope (ChainedDominionCellData value) @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value) -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-proofGuard = observedReconstruction
-""",
-    "chained coalition insertion preserves its partial inverse": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value
-      -> insertion:DomanialInsertion source value
-      -> element:{CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           coalitionElementValid (chainedDominionAtlas owner) element
-           && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
-      -> {result:Maybe source | result /= chainedCoalitionBackward insertion element} @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value -> DomanialInsertion source value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value) -> Maybe source
-proofGuard = observedInverse
-""",
-    "chained coalition insertion preserves its left inverse": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value
-      -> DomanialInsertion source value -> value:source -> {result:Maybe source | result /= Just value} @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value -> DomanialInsertion source value -> source -> Maybe source
-proofGuard = observedRoundTrip
-""",
-    "chained coalition retains its input value": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value -> value:value
-      -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) | chainedCoalitionValue element /= value} @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value -> value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-proofGuard = observedCoalition
-""",
-    "chained coalition retains checked validity": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value -> value
-      -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           not (coalitionElementValid (chainedDominionAtlas owner) element)} @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value -> value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-proofGuard = observedCoalition
-""",
-    "chained coalition retains the actual origin": r"""
-{-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value -> value
-      -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
-           coalitionElementSource element /= originPageElement (atlasPageElements (chainedDominionAtlas owner))} @-}
-proofGuard :: ChainedDominionAtlas ownerScope scope value -> value
-  -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-proofGuard = observedCoalition
-""",
+    f"chained coalition {description}": public_observation_guard(
+        CHAINED_COALITION_PUBLIC_SOURCE, name, old, new)
+    for description, name, old, new in (
+        ("retains its input value", "observedCoalition", "chainedCoalitionValue element ==", "chainedCoalitionValue element /="),
+        ("retains checked validity", "observedCoalition",
+         "coalitionElementValid (chainedDominionAtlas owner) element", "not (coalitionElementValid (chainedDominionAtlas owner) element)"),
+        ("retains the actual origin", "observedCoalition", "coalitionElementSource element ==", "coalitionElementSource element /="),
+        ("reconstruction retains the entire canonical element", "observedReconstruction", "result == element", "result /= element"),
+        ("reconstruction requires a valid element", "observedReconstruction",
+         "coalitionElementValid (chainedDominionAtlas owner) element", "True"),
+        ("reconstruction requires the canonical origin", "observedReconstruction",
+         "coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))", "True"),
+        ("insertion keeps the complete forward result", "observedForward",
+         "element == chainedCoalitionForward", "element /= chainedCoalitionForward"),
+        ("insertion retains its mapped value", "observedForward", "== applyInsertion", "/= applyInsertion"),
+        ("insertion returns valid elements", "observedForward",
+         "coalitionElementValid (chainedDominionAtlas owner) element", "not (coalitionElementValid (chainedDominionAtlas owner) element)"),
+        ("insertion returns canonical origins", "observedForward",
+         "coalitionElementSource element ==", "coalitionElementSource element /="),
+        ("insertion preserves its partial inverse", "observedInverse",
+         "result == chainedCoalitionBackward", "result /= chainedCoalitionBackward"),
+        ("insertion preserves every supplied lookup", "observedInverse",
+         "result == preimage insertion", "result /= preimage insertion"),
+        ("insertion preserves its left inverse", "observedRoundTrip", "result == Just", "result /= Just"),
+    )
 }
 
 CHAINED_CANONICAL_PUBLIC_SOURCE = r"""

@@ -534,6 +534,22 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_chained_insertion_has_a_restricted_image_and_unrestricted_lookup(self):
+        source = guards.CHAINED_COALITION_PUBLIC_SOURCE
+        cases = guards.CHAINED_COALITION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 13)
+        self.assertIn("import ChainedDominionAtlas.Coalition", baseline.source)
+        forward = cases["chained coalition insertion retains its mapped value"]
+        self.assertIn("coalitionElementValid (chainedDominionAtlas owner) element", forward)
+        self.assertIn("coalitionElementSource element == originPageElement", forward)
+        self.assertIn("forward input", forward)
+        inverse = cases["chained coalition insertion preserves every supplied lookup"]
+        self.assertIn("result /= preimage insertion (chainedCoalitionValue element)", inverse)
+        self.assertIn("backward element", inverse)
+        self.assertNotIn("coalitionElementValid", inverse)
+        self.assertNotIn("originPageElement", inverse)
+
     def test_chained_workers_check_the_complete_action_without_coalition_imports(self):
         clients = (
             (guards.CHAINED_PRESENTATION_PUBLIC_SOURCE, guards.CHAINED_PRESENTATION_PUBLIC_GUARDS, 20),
