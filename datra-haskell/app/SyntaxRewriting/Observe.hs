@@ -21,8 +21,6 @@ module SyntaxRewriting.Observe
   , tryOpenFinalizedIsolatedSource
   , classifyScopeOpenObservation
   , openFinalizedIsolatedSource
-  , finalizeOrdinary
-  , finalizeOrdinaryWith
   ) where
 
 import Data.List.NonEmpty (NonEmpty)
@@ -41,7 +39,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
-  , SyntaxRewriteFailure (AmbiguousBareSkipApplication, ScopedSourceOpenFailed)
+  , SyntaxRewriteFailure (ScopedSourceOpenFailed)
   )
 import DatraTypes
   ( Decision (..)
@@ -137,7 +135,6 @@ import SyntaxRewriting.Types
   , observedCapture
   , observedCaptureResult
   , openInhabitantRewriteBinding
-  , ordinaryOutcome
   , pureObservedCapture
   , structuralCandidateContinuation
   , structuralCandidateSource
@@ -645,15 +642,3 @@ openFinalizedIsolatedSource evaluate environment outcome =
     Left (Right failure) -> Left failure
     Left (Left missing) ->
       Left (ScopedSourceOpenFailed (outcomeExpression outcome) (missingDeclarationError missing))
-
-finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
-finalizeOrdinary = finalizeOrdinaryWith NoDeclarations NoSelection
-
-finalizeOrdinaryWith
-  :: OutcomeDeclarations
-  -> OutcomeSelection
-  -> Expression
-  -> Either SyntaxRewriteFailure RewriteOutcome
-finalizeOrdinaryWith declarations selection expressionValue = case expressionValue of
-  FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
-  _ -> Right (ordinaryOutcome declarations selection expressionValue)

@@ -39,6 +39,7 @@ module Evaluation.Scope
   , declarationAcceptsName
   , layerExposesName
   , scopeVisibleDeclarationCandidates
+  , scopeVisibleDeclarationCandidatesFor
   , scopeHasDeclarationName
   , scopeHasForwardedSyntax
   , blockEntryBinding

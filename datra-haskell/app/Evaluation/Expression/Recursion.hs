@@ -35,7 +35,7 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
-  , scopeVisibleDeclarationCandidates
+  , scopeVisibleDeclarationCandidatesFor
   , scopedDeclarationGroupForValue
   , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationBranchDeclaration
@@ -44,7 +44,6 @@ import Evaluation.Scope
   , scopedDependentDeclarationScope
   )
 import Evaluation.Scope.Internal (declarationGroupNameCandidates)
-import DatraTypes.Strings qualified as Strings
 import Numeric.Natural (Natural)
 
 data RecursivePrefix
@@ -99,21 +98,19 @@ resolvesToOccurrence findDeclaration startScope targetOccurrence =
 -- forces user declaration bodies or matches surface rule names by string.
 isFixedPointBranch :: DeclarationBranchReference Expression -> Scope -> Bool
 isFixedPointBranch reference scope =
-  case resolveStaticDeclarationBranch reference scope of
-    Nothing -> False
-    Just branch ->
-      declIsFixedPoint Set.empty (scopedDependentDeclarationBranchDeclaration branch)
+  maybe False (declIsFixedPoint Set.empty . scopedDependentDeclarationBranchDeclaration)
+    (resolveStaticDeclarationBranch reference scope)
   where
     declIsFixedPoint visited decl
       | Set.member occ visited = False
       | otherwise = case scopedDependentDeclarationEvaluatedImplementation decl of
           Just (InterpretedDependentDeclarationValue val) ->
             functionPrimitiveBodyKind val == Just FixedPointBody
-          _ -> case scopedDependentDeclarationImpl decl of
-            Just impl -> exprIsFixedPoint (Set.insert occ visited)
-              (scopedDependentDeclarationScope decl)
-              (bodyOf impl)
-            Nothing -> False
+          _ -> maybe False
+            (\impl -> maybe False (declIsFixedPoint (Set.insert occ visited))
+              (resolveStaticDecl (Set.insert occ visited)
+                (scopedDependentDeclarationScope decl) (bodyOf impl)))
+            (scopedDependentDeclarationImpl decl)
       where
         occ = scopedDeclarationOccurrence decl
 
@@ -122,40 +119,26 @@ isFixedPointBranch reference scope =
       MapSpecification body _ | Just _ <- attachedFunctionSignature expr -> body
       _ -> expr
 
-    exprIsFixedPoint visited env expr = case expr of
+    resolveStaticDecl visited env expr = case expr of
       IdentifierReference (SimpleIdentifierString name) ->
-        case scopeVisibleDeclarationCandidates (Strings.nonEmptyStringToText name) env of
-          [target] -> declIsFixedPoint visited target
-          _ -> False
-      ScopedExpression provider (IdentifierReference (SimpleIdentifierString name)) ->
-        case staticEvaluatedValue visited env provider >>= scopedDeclarationGroupForValue of
-          Just group -> case declarationGroupNameCandidates name group of
-            [target] -> declIsFixedPoint visited target
-            _ -> False
-          Nothing -> False
-      _ -> False
-
-    staticEvaluatedValue visited env expr = case expr of
-      IdentifierReference (SimpleIdentifierString name) ->
-        case scopeVisibleDeclarationCandidates (Strings.nonEmptyStringToText name) env of
-          [decl]
-            | not (Set.member (scopedDeclarationOccurrence decl) visited) ->
-                case scopedDependentDeclarationEvaluatedImplementation decl of
-                  Just (InterpretedDependentDeclarationValue val) -> Just val
-                  _ -> scopedDependentDeclarationImpl decl >>=
-                    staticEvaluatedValue
-                      (Set.insert (scopedDeclarationOccurrence decl) visited)
-                      (scopedDependentDeclarationScope decl)
-          _ -> Nothing
-      ScopedExpression provider (IdentifierReference (SimpleIdentifierString name)) ->
-        case staticEvaluatedValue visited env provider >>= scopedDeclarationGroupForValue of
-          Just group -> case declarationGroupNameCandidates name group of
-            [decl] -> case scopedDependentDeclarationEvaluatedImplementation decl of
-              Just (InterpretedDependentDeclarationValue val) -> Just val
-              _ -> Nothing
-            _ -> Nothing
-          Nothing -> Nothing
+        singleCandidate (scopeVisibleDeclarationCandidatesFor name env)
+      ScopedExpression provider (IdentifierReference (SimpleIdentifierString name)) -> do
+        providerVal <- staticEvaluatedValue visited env provider
+        group <- scopedDeclarationGroupForValue providerVal
+        singleCandidate (declarationGroupNameCandidates name group)
       _ -> Nothing
+
+    staticEvaluatedValue visited env expr = do
+      decl <- resolveStaticDecl visited env expr
+      let occ = scopedDeclarationOccurrence decl
+      guard (not (Set.member occ visited))
+      case scopedDependentDeclarationEvaluatedImplementation decl of
+        Just (InterpretedDependentDeclarationValue val) -> Just val
+        _ -> scopedDependentDeclarationImpl decl >>=
+          staticEvaluatedValue (Set.insert occ visited) (scopedDependentDeclarationScope decl)
+
+    singleCandidate [only] = Just only
+    singleCandidate _ = Nothing
 
 fixedPointOperandIn :: Scope -> Expression -> Maybe Expression
 fixedPointOperandIn scope expression = case expression of

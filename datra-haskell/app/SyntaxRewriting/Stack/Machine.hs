@@ -17,6 +17,7 @@ import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (..)
   )
+import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (AmbiguousBareSkipApplication))
 import DatraLanguage.SlotIndex (zeroSlot)
 import DatraLanguage.AST.Surface
   ( FallbackDecomposition (..)
@@ -66,8 +67,6 @@ import SyntaxRewriting.Observe
   , classifyAccessReceiver
   , classifyScopeOpenObservation
   , decideCandidate
-  , finalizeOrdinary
-  , finalizeOrdinaryWith
   , selectCandidate
   , settleHeldCandidate
   , tryOpenFinalizedIsolatedSource
@@ -141,6 +140,7 @@ import SyntaxRewriting.Types
   , extendNamedBindings
   , initialCandidateSearch
   , nextCandidate
+  , ordinaryOutcome
   , recordCandidateRejection
   , structuralCandidateContinuation
   )
@@ -229,7 +229,7 @@ stepCandidate env expr maybeOcc candidate restSearch step frames = do
         in evalExpr childEnv childSource Nothing (pushFrame parent frames)
       AwaitTerminal terminalSource k -> do
         let progressedEnv = candidateStateScope cstate
-        rawTerminal <- liftEither (finalizeOrdinary (finalizeOrdinaryShape terminalSource))
+            rawTerminal = ordinaryOutcome NoDeclarations NoSelection (finalizeOrdinaryShape terminalSource)
         termOcc <- freshOccurrence
         let (terminalOutcome, _) = finalizeNodeEffects eval progressedEnv terminalSource termOcc rawTerminal []
             nextStep = runCandidateM (k terminalOutcome) cstate
@@ -305,8 +305,8 @@ commitAcceptedCandidate
   -> StackFrames
   -> StackM StackResult
 commitAcceptedCandidate env expr maybeOcc restSearch selected frames = do
-  prefix <- liftEither (finalizeOrdinaryWith NoDeclarations (ExactSelection selected) (selectedExpression selected))
-  let candidateEnv = candidateContinuationScope (selectedContinuation selected)
+  let prefix = ordinaryOutcome NoDeclarations (ExactSelection selected) (selectedExpression selected)
+      candidateEnv = candidateContinuationScope (selectedContinuation selected)
       rejections = candidateSearchRejections restSearch
       continuation = structuralCandidateContinuation (selectedStructuralCandidate selected)
   case candidateSearchPurpose restSearch of
@@ -435,19 +435,35 @@ continueApplication env origExpr maybeOcc rejections fnOutcome remaining frames 
           suffix = unresolvedApplicationFrom remaining
       case candidatesFor ExtentMatchersOnly argEnv suffix of
         [] ->
-          let frame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome RewritePlainArg later
-          in evalExpr argEnv argument Nothing (pushFrame (FrameSingle frame) frames)
+          commitPlainArg env origExpr maybeOcc rejections fnOutcome argEnv argument later frames
         candidates ->
           let frame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome
                 (TryOperandCandidate argument) later
               search = initialCandidateSearch SelectOperand candidates
           in searchCandidates argEnv suffix Nothing search (pushFrame (FrameSingle frame) frames)
 
+commitPlainArg
+  :: Scope
+  -> Expression
+  -> Maybe DeclarationOccurrence
+  -> [CandidateRejection]
+  -> RewriteOutcome
+  -> Scope
+  -> Expression
+  -> [Expression]
+  -> StackFrames
+  -> StackM StackResult
+commitPlainArg env origExpr maybeOcc rejections fnOutcome argEnv argument later frames =
+  case argument of
+    Skip -> liftEither (Left AmbiguousBareSkipApplication)
+    _ ->
+      let frame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome RewritePlainArg later
+      in evalExpr argEnv argument Nothing (pushFrame (FrameSingle frame) frames)
+
 returnOperandRefuted :: Scope -> StackFrames -> StackM StackResult
 returnOperandRefuted argEnv frames = case sfFrames frames of
   FrameSingle (ApplyArgFrame env origExpr maybeOcc rejections fnOutcome (TryOperandCandidate plainArg) later) : rest ->
-    let nextFrame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome RewritePlainArg later
-    in evalExpr argEnv plainArg Nothing (frames { sfFrames = FrameSingle nextFrame : rest })
+    commitPlainArg env origExpr maybeOcc rejections fnOutcome argEnv plainArg later (frames { sfFrames = rest })
   _ -> throwExhausted
 
 isUnresolvedPhraseToken :: Scope -> Expression -> Bool
@@ -479,9 +495,9 @@ enterChildren
 enterChildren env expr maybeOcc rejections frames = do
   plan <- classifyExpressionContainer expr
   case plan of
-    LeafExpression leafExpr -> do
-      raw <- liftEither (finalizeOrdinary (finalizeOrdinaryShape leafExpr))
-      finishLeaf env leafExpr maybeOcc raw rejections frames
+    LeafExpression leafExpr ->
+      let raw = ordinaryOutcome NoDeclarations NoSelection (finalizeOrdinaryShape leafExpr)
+      in finishLeaf env leafExpr maybeOcc raw rejections frames
     UnwrapGroup innerExpr ->
       evalExpr env innerExpr maybeOcc frames
     ScopedContainer sourceExpr bodyExpr -> do
@@ -507,9 +523,8 @@ enterSpliceableContainer spec emptyExpr env maybeOcc rejections entries frames =
     []
       | Just (SomeContainerFrame splicedCF, outerFrames) <- trySpliceIntoContainer rejections Nothing [] frames ->
           runContainerStep (processContainerWakes splicedCF (ReturnNormal outerFrames))
-      | otherwise -> do
-          outcome <- liftEither (finalizeOrdinaryWith NoDeclarations NoSelection emptyExpr)
-          returnTree (ReadyTree outcome rejections) frames
+      | otherwise ->
+          returnTree (ReadyTree (ordinaryOutcome NoDeclarations NoSelection emptyExpr) rejections) frames
     (_, firstEntry) : restEntries
       | Just (splicedCF, outerFrames) <-
           trySpliceIntoContainer rejections (Just firstEntry) (map snd restEntries) frames ->
@@ -563,19 +578,19 @@ returnToSingle single (ReadyTree childOutcome childRejs) restFrames =
     AccessReceiverFrame env selector maybeOcc ->
       openScopeTarget env maybeOcc childOutcome (HeldAccessOpen selector childRejs) restFrames
 
-    AccessSelectorFrame env receiverOutcome maybeOcc receiverRejs -> do
+    AccessSelectorFrame env receiverOutcome maybeOcc receiverRejs ->
       let expr = MapAccess (outcomeExpression receiverOutcome) (outcomeExpression childOutcome)
-      raw <- liftEither (finalizeOrdinary expr)
-      finishLeaf env expr maybeOcc raw (receiverRejs <> childRejs) restFrames
+          raw = ordinaryOutcome NoDeclarations NoSelection expr
+      in finishLeaf env expr maybeOcc raw (receiverRejs <> childRejs) restFrames
 
     ScopedSourceFrame env body maybeOcc rejections bodyIdent ->
       openScopeTarget env maybeOcc childOutcome
         (HeldIsolatedSourceOpen body rejections bodyIdent) restFrames
 
-    ScopedBodyFrame env srcOutcome maybeOcc rejections _ -> do
+    ScopedBodyFrame env srcOutcome maybeOcc rejections _ ->
       let expr = ScopedExpression (outcomeExpression srcOutcome) (outcomeExpression childOutcome)
-      raw <- liftEither (finalizeOrdinary expr)
-      finishLeaf env expr maybeOcc raw rejections restFrames
+          raw = ordinaryOutcome NoDeclarations NoSelection expr
+      in finishLeaf env expr maybeOcc raw rejections restFrames
 
     CaptureFrame env origExpr maybeOcc candidate restSearch k cstate ->
       stepCandidate env origExpr maybeOcc candidate restSearch
@@ -589,11 +604,11 @@ returnToSingle single (ReadyTree childOutcome childRejs) restFrames =
       continueApplication env origExpr maybeOcc rejections
         (childOutcome { outcomeSelection = NoSelection }) remaining restFrames
 
-    ApplyArgFrame env origExpr maybeOcc rejections fnOutcome argMode later -> do
-      applied <- liftEither (finalizeOrdinaryWith NoDeclarations
-        (downgradeOutcomeSelection (outcomeSelection fnOutcome))
-        (FunctionApplication (outcomeExpression fnOutcome) (outcomeExpression childOutcome)))
-      case argMode of
+    ApplyArgFrame env origExpr maybeOcc rejections fnOutcome argMode later ->
+      let applied = ordinaryOutcome NoDeclarations
+            (downgradeOutcomeSelection (outcomeSelection fnOutcome))
+            (FunctionApplication (outcomeExpression fnOutcome) (outcomeExpression childOutcome))
+      in case argMode of
         TryOperandCandidate _ -> case outcomeSelection childOutcome of
           ExactSelection selected ->
             case structuralCandidateContinuation (selectedStructuralCandidate selected) of

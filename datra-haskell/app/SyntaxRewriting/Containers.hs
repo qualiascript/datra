@@ -75,8 +75,6 @@ import SyntaxRewriting.Candidates (candidateStateAtTopLevel)
 import SyntaxRewriting.Observe
   ( bindingsFromObservation
   , expressionMayProduceNamedBindings
-  , finalizeOrdinary
-  , finalizeOrdinaryWith
   , namedBindingsFor
   )
 import SyntaxRewriting.Stack.Monad
@@ -117,6 +115,7 @@ import SyntaxRewriting.Types
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , extendNamedBindings
+  , ordinaryOutcome
   , outcomeDeclarationEffects
   , outcomeDeclarationsWith
   , outcomePublishedDeclarations
@@ -324,17 +323,14 @@ finalizeSequence resultMode selection mode baseScope _maybeOcc rejections allSlo
     FinalizeNormal -> do
       liftEither (admitBlockEffects eval baseScope allEffects)
       let decls = outcomeDeclarationsWith AdmittedDeclarations allEffects
-      outcome <- liftEither (finalizeOrdinaryWith decls selection expr)
-      pure (ReadyTree outcome rejections, [])
+      pure (ReadyTree (ordinaryOutcome decls selection expr) rejections, [])
     FinalizeSpeculating -> do
       let decls = outcomeDeclarationsWith UnadmittedDeclarations allEffects
-      outcome <- liftEither (finalizeOrdinaryWith decls selection expr)
-      let deferred = maybe [] (\ne -> [(`DeferredSequenceAdmission` ne)]) (NonEmpty.nonEmpty allEffects)
-      pure (ReadyTree outcome rejections, deferred)
+          deferred = maybe [] (\ne -> [(`DeferredSequenceAdmission` ne)]) (NonEmpty.nonEmpty allEffects)
+      pure (ReadyTree (ordinaryOutcome decls selection expr) rejections, deferred)
     FinalizeSpeculatingDirectCapture -> do
       let decls = outcomeDeclarationsWith UnadmittedSequenceDeclarations allEffects
-      outcome <- liftEither (finalizeOrdinaryWith decls selection expr)
-      pure (ReadyTree outcome rejections, [])
+      pure (ReadyTree (ordinaryOutcome decls selection expr) rejections, [])
 
 sequenceSpeculation :: ContainerSpeculation []
 sequenceSpeculation = SequenceSpeculation
@@ -522,7 +518,7 @@ finalizeNonPublishing
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
 finalizeNonPublishing effectOrigExpr buildExpr baseScope maybeOcc rejections allSlots = do
   eval <- askEvaluator
-  raw <- liftEither (finalizeOrdinary (buildExpr allSlots))
+  let raw = ordinaryOutcome NoDeclarations NoSelection (buildExpr allSlots)
   occ <- maybe freshOccurrence pure maybeOcc
   let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope effectOrigExpr occ raw rejections
   pure (ReadyTree finalOutcome finalRejections, [])

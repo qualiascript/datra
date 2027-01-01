@@ -81,12 +81,8 @@ hostDeclarations = do
     , canonicalMember "parse_natural_body" parseNatural
     , canonicalMember "from_body" (integerRangeFunctionBody directionTokens ValuedIntegerRangeKind)
     , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
-    , canonicalMember "if_body"
-        (makePrimitiveFunctionBodyWithIdentity ConditionalBody Nothing
-          (\callId _ arg -> runEval callId (isolatedScopeAt callId) (evaluateConditionalCall arg)))
-    , canonicalMember "fun_body"
-        (makePrimitiveFunctionBodyWithIdentity FixedPointBody Nothing
-          (\callId _ arg -> runEval callId (isolatedScopeAt callId) (evaluateFixedPointCall arg)))
+    , canonicalMember "if_body" (hostPrimitiveBody ConditionalBody evaluateConditionalCall)
+    , canonicalMember "fun_body" (hostPrimitiveBody FixedPointBody evaluateFixedPointCall)
     , canonicalMember "fun_type"
         (makeCallableFunctionValue
           (syntaxCategoryTypeValue ExpressionAST)
@@ -95,11 +91,11 @@ hostDeclarations = do
           (makePrimitiveFunctionBodyIdentity FixedPointTypeBody)
           []
           (\callId _ preparedCall ->
-            runEval callId (isolatedScopeAt callId) $
+            hostEval callId $
               EvaluatedFunctionInvocation
                 <$> evaluateFixedPointTypeCall (functionPreparedArgument preparedCall)
                 <*> pure (Just anyTypeValue))
-          EnforceStaticCodomain
+          InvokerValidatesCodomain
           Nothing
           Nothing)
     ]
@@ -107,6 +103,11 @@ hostDeclarations = do
     ( members
         <> [ evaluatedRuleHookBinding doHeadExpr ExpressionBlockDeclarationHook ]
     )
+  where
+    hostEval callId = runEval callId (isolatedScopeAt callId)
+    hostPrimitiveBody kind run =
+      makePrimitiveFunctionBodyWithIdentity kind Nothing
+        (\callId _ arg -> hostEval callId (run arg))
 
 hostIdentifier :: String -> Either InterpretingError SimpleIdentifierString
 hostIdentifier = fmap SimpleIdentifierString . Strings.validateNonEmptyDatraString

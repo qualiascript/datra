@@ -5131,13 +5131,13 @@ pr3fFunAndCoalizedCollectionTests =
             "vals@(range 0 to 5)"
         assertEqual "renamed fun_body rule preserves productive prefix access" "(1; 1; 1; 1)"
           =<< evalFunText
-            [ "rule `fix %(Expr)` := ((&_e :: Expr) -> fun_type _e) fun_body"
+            [ "rule `fix %(Expr)` := ((&_e :: Expr) -> (fun_type _e)) fun_body"
             , "vals := fix (1, this)"
             ]
             "vals@(range 0 to 3)"
         assertEqual "indirect dependent signature attaches fun_body cleanly" "720"
           =<< evalFunText
-            [ "sig := ((&_e :: Expr) -> fun_type _e)"
+            [ "sig := ((&_e :: Expr) -> (fun_type _e))"
             , "rule `fix %(Expr)` := sig fun_body"
             , "inlineFact := fix ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))"
             ]
@@ -5249,7 +5249,7 @@ pr3fFunAndCoalizedCollectionTests =
       , "let NatLimit := from 0 to Infinity"
       , "let Int := [Nat; $Complement?]"
       , "let IntLimit := [NatLimit; $Complement?]"
-      , "rule `fun %(Expr)` := ((&_e :: Expr) -> fun_type _e) fun_body"
+      , "rule `fun %(Expr)` := ((&_e :: Expr) -> (fun_type _e)) fun_body"
       , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
       , "let List := (&T? -> Any) (do yield [fun (() | (T; this))])"
       , "InhabitedList := (&T? -> Any) (do yield [T; List T])"
