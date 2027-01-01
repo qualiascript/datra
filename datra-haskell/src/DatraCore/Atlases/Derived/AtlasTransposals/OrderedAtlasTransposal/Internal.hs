@@ -514,6 +514,11 @@ orderedAtlasTransposalLeftInverse ordered source =
   atlasTransposalLeftInverse (orderedAtlasTransposalTransposal ordered) source
 
 -- | Recover the underlying pagination morphism.
+-- ALIGN: ATLAS-ORDERED-PAGINATION.
+{-@ reflect orderedAtlasTransposalPagination @-}
+{-@ orderedAtlasTransposalPagination :: witness:AtlasWitness source -> arrow:OrderedAtlasTransposal source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasTransposalPagination witness (orderedAtlasTransposalTransposal arrow)} @-}
 orderedAtlasTransposalPagination
   :: AtlasWitness source
   -> OrderedAtlasTransposal source target
@@ -526,27 +531,41 @@ orderedAtlasTransposalPagination sourceWitness ordered =
     (orderedAtlasTransposalTransposal ordered)
 
 -- | Apply the included arrow to a padded page element.
+-- ALIGN: ATLAS-ORDERED-PAGE-ELEMENT.
+{-@ reflect mapOrderedAtlasTransposalElement @-}
+{-@ mapOrderedAtlasTransposalElement :: witness:AtlasWitness source -> arrow:OrderedAtlasTransposal source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransposalElement witness (orderedAtlasTransposalTransposal arrow) cell} @-}
 mapOrderedAtlasTransposalElement
   :: AtlasWitness source
   -> OrderedAtlasTransposal source target
   -> PageElement (AtlasObjectPaginationScope source) object
   -> SomePageElement (AtlasObjectPaginationScope target)
-mapOrderedAtlasTransposalElement sourceWitness ordered =
+mapOrderedAtlasTransposalElement sourceWitness ordered cell =
   mapAtlasTransposalElement
     sourceWitness
     (orderedAtlasTransposalTransposal ordered)
+    cell
 
 -- | Apply the included arrow to a page-element arrow.
+-- ALIGN: ATLAS-ORDERED-PAGE-ARROW.
+{-@ reflect mapOrderedAtlasTransposalArrow @-}
+{-@ mapOrderedAtlasTransposalArrow :: witness:AtlasWitness source -> arrow:OrderedAtlasTransposal source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransposalArrow witness (orderedAtlasTransposalTransposal arrow) edge} @-}
 mapOrderedAtlasTransposalArrow
   :: AtlasWitness source
   -> OrderedAtlasTransposal source target
   -> PageElementArrow
        (AtlasObjectPaginationScope source) sourceObject targetObject
   -> SomePageElementArrow (AtlasObjectPaginationScope target)
-mapOrderedAtlasTransposalArrow sourceWitness ordered =
+mapOrderedAtlasTransposalArrow sourceWitness ordered edge =
   mapAtlasTransposalArrow
     sourceWitness
     (orderedAtlasTransposalTransposal ordered)
+    edge
 
 -- | Apply the included arrow to a cell and its dependent datum.
 -- ALIGN: ATLAS-ORDERED-DATA-IMAGE.

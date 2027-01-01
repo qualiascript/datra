@@ -86,6 +86,7 @@ theorem pagination_arrow (op : Operation X Y) (law : PreservesArrows op)
 
 /-- All three wrappers project the materialized Hom's pagination. The
 semantic comparison is an equality of functors on the owning domain. -/
+-- ALIGN: ATLAS-TRANSPOSAL-PAGINATION.
 theorem pagination_interpretation (arrow : Arrow X Y) (law : PreservesArrows arrow.materialize) :
     (pagination arrow.materialize law).toFunctor ⋙
         (FolioData.ValidElement.elementsEquivalence Y.pages).functor =
@@ -111,17 +112,32 @@ theorem transposal_target {A B : Type} {P : AtlasAllocation A} {Q : AtlasAllocat
 end Datra.Executable.Atlas.RawObject
 
 namespace Datra.Executable.Atlas.NativeTransposal
+open CategoryTheory
 
 variable {X Y : Atlas} (tree : Syntax X Y)
   (law : RawObject.PreservesArrows (included tree).materialize)
 
 /-- The object action and pagination agree on the normalized scalar domain.
 This includes scalar-valid inputs with no owning payload certificate. -/
+-- ALIGN: ATLAS-TRANSPOSAL-PAGE-ELEMENT.
 theorem pagination_map (x : TransposalElementData X) (valid : TransposalElementData.valid X x) :
     (RawObject.spine (included tree).materialize law).obj x.source =
       (OwnedTransposalSyntax.mapObject (actions tree) x).source :=
   (RawObject.map_source (included tree) x).1.symm.trans
     (congrArg TransposalElementData.source (map_agrees tree x valid).symm)
+
+/-- The page action returns an edge between exactly the two occurrences
+computed by the native map. The inputs only need normalized trace validity. -/
+-- ALIGN: ATLAS-TRANSPOSAL-PAGE-ARROW.
+theorem pagination_edge (x y : TransposalElementData X)
+    (hx : TransposalElementData.valid X x) (hy : TransposalElementData.valid X y)
+    (edge : x.source.Arrow y.source) :
+    let f := OwnedTransposalSyntax.mapObject (actions tree)
+    ∃ exact : (f x).source.Arrow (f y).source,
+      HEq ((RawObject.spine (included tree).materialize law).map edge) exact := by
+  dsimp only
+  rw [← pagination_map tree law x hx, ← pagination_map tree law y hy]
+  exact ⟨_, HEq.rfl⟩
 
 /-- A successful round trip needs the original owning occurrence. -/
 theorem pagination_preimage (x : OwnedTransposalElement X) :
@@ -139,5 +155,38 @@ theorem pagination_order (ordered : Ordered tree) (x y : TransposalElementData X
       ((RawObject.spine (included tree).materialize law).obj y.source) = true := by
   rw [pagination_map tree law x hx, pagination_map tree law y hy]
   exact ordered x y hx hy lt
+
+/-- The ordered wrapper retains the materialized Hom's entire page functor
+when restricted to the owning domain. -/
+-- ALIGN: ATLAS-ORDERED-PAGINATION.
+theorem ordered_pagination (ordered : Ordered tree) :
+    (RawObject.pagination (included tree).materialize law).toFunctor ⋙
+        (FolioData.ValidElement.elementsEquivalence Y.pages).functor =
+      (FolioData.ValidElement.elementsEquivalence X.pages).functor ⋙
+        (toOrdered tree ordered).underlying.hom.materialize.toSemantics.f.Pa :=
+  RawObject.pagination_interpretation (included tree) law
+
+/-- Restricting the ordered action to owning inputs recovers the actual
+page occurrence, including the payload selected by the insertion. -/
+-- ALIGN: ATLAS-ORDERED-PAGE-ELEMENT.
+theorem ordered_element (ordered : Ordered tree) (x : OwnedTransposalElement X) :
+    (RawObject.spine (included tree).materialize law).obj x.raw.source =
+      ((toOrdered tree ordered).mapObject x.toElement).val.val := by
+  rw [pagination_map tree law x.raw x.raw_valid]
+  change _ = ((toTransposal tree).objectInsertion.map x.toElement).val.val
+  exact congrArg TransposalElementData.source
+    (OwnedTransposalSyntax.mapOwned_raw (actions tree) (OwnedTransposalElement.ofElement x.toElement)).symm
+
+/-- The two endpoints of the mapped edge are the occurrences selected
+by the ordered insertion. The edge itself comes from the included Hom. -/
+-- ALIGN: ATLAS-ORDERED-PAGE-ARROW.
+theorem ordered_edge (ordered : Ordered tree) (x y : OwnedTransposalElement X)
+    (edge : x.raw.source.Arrow y.raw.source) :
+    let f := (toOrdered tree ordered).mapObject
+    ∃ exact : (f x.toElement).val.val.Arrow (f y.toElement).val.val,
+      HEq ((RawObject.spine (included tree).materialize law).map edge) exact := by
+  dsimp only
+  rw [← ordered_element tree law ordered x, ← ordered_element tree law ordered y]
+  exact ⟨_, HEq.rfl⟩
 
 end Datra.Executable.Atlas.NativeTransposal

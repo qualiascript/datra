@@ -610,6 +610,26 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("atlasDescription value /=", description)
             self.assertIn("atlasPagination value ==", description)
 
+    def test_native_page_projections_and_data_images_share_one_public_client(self):
+        source = guards.NATIVE_DATA_IMAGE_EXACT_PUBLIC_SOURCE
+        cases = guards.NATIVE_DATA_IMAGE_EXACT_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 16)
+        for api in ("AtlasTransposal", "OrderedAtlasTransposal"):
+            self.assertIn("import " + api + "\n", baseline.source)
+            self.assertNotIn("import " + api + ".", baseline.source)
+        for part in ("pagination", "element", "arrow"):
+            title = f"transposal projection ordered {part} retains the "
+            native = cases[title + "transposal"]
+            hom = cases[title + "Hom"]
+            self.assertRegex(native, r"result /= \w+ witness \(orderedAtlasTransposalTransposal arrow\)")
+            self.assertRegex(native, r"result == \w+ witness \(orderedAtlasTransposalHom arrow\)")
+            self.assertRegex(hom, r"result == \w+ witness \(orderedAtlasTransposalTransposal arrow\)")
+            self.assertRegex(hom, r"result /= \w+ witness \(orderedAtlasTransposalHom arrow\)")
+        lookup = cases["transposal projection ordered lookup retains the chosen inverse"]
+        self.assertIn("result /= atlasTransposalPreimage (orderedAtlasTransposalTransposal arrow) y", lookup)
+        self.assertIn("proofGuard = orderedAtlasTransposalPreimage", lookup)
+
     def test_canonical_confederation_guard_preserves_each_selected_path_and_tag(self):
         source = guards.CONFEDERATION_CANONICAL_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_CANONICAL_GUARDS

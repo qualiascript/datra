@@ -12501,9 +12501,73 @@ import Atlas.Materialization
 import Atlas.Witness
 import AtlasTransposal
 import OrderedAtlasTransposal
-import PageElements.Structure (PageElement)
+import PageElements (PageElement, PageElementArrow, SomePageElement)
+import Pagination (PaginationMorphism, SomePageElementArrow)
+{-@ opaque-reflect atlasHomPagination @-}
+{-@ opaque-reflect mapAtlasHomElement @-}
+{-@ opaque-reflect mapAtlasHomArrow @-}
 {-@ opaque-reflect mapAtlasHomData @-}
 {-@ opaque-reflect mapAtlasTransposalData @-}
+
+{-@ observedNativePagination :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasHomPagination witness (atlasTransposalHom arrow)} @-}
+observedNativePagination :: AtlasWitness source -> AtlasTransposal source target
+  -> PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+observedNativePagination = atlasTransposalPagination
+
+{-@ observedNativeElement :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomElement witness (atlasTransposalHom arrow) cell} @-}
+observedNativeElement :: AtlasWitness source -> AtlasTransposal source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> SomePageElement (AtlasObjectPaginationScope target)
+observedNativeElement = mapAtlasTransposalElement
+
+{-@ observedNativeArrow :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomArrow witness (atlasTransposalHom arrow) edge} @-}
+observedNativeArrow :: AtlasWitness source -> AtlasTransposal source target
+  -> PageElementArrow (AtlasObjectPaginationScope source) left right
+  -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedNativeArrow = mapAtlasTransposalArrow
+
+{-@ observedOrderedPagination :: witness:AtlasWitness source -> arrow:OrderedAtlasTransposal source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasTransposalPagination witness (orderedAtlasTransposalTransposal arrow)
+        && result == atlasHomPagination witness (orderedAtlasTransposalHom arrow)} @-}
+observedOrderedPagination :: AtlasWitness source -> OrderedAtlasTransposal source target
+  -> PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+observedOrderedPagination = orderedAtlasTransposalPagination
+
+{-@ observedOrderedElement :: witness:AtlasWitness source -> arrow:OrderedAtlasTransposal source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransposalElement witness (orderedAtlasTransposalTransposal arrow) cell
+        && result == mapAtlasHomElement witness (orderedAtlasTransposalHom arrow) cell} @-}
+observedOrderedElement :: AtlasWitness source -> OrderedAtlasTransposal source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> SomePageElement (AtlasObjectPaginationScope target)
+observedOrderedElement = mapOrderedAtlasTransposalElement
+
+{-@ observedOrderedArrow :: witness:AtlasWitness source -> arrow:OrderedAtlasTransposal source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransposalArrow witness (orderedAtlasTransposalTransposal arrow) edge
+        && result == mapAtlasHomArrow witness (orderedAtlasTransposalHom arrow) edge} @-}
+observedOrderedArrow :: AtlasWitness source -> OrderedAtlasTransposal source target
+  -> PageElementArrow (AtlasObjectPaginationScope source) left right
+  -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedOrderedArrow = mapOrderedAtlasTransposalArrow
+
+{-@ observedOrderedLookup :: arrow:OrderedAtlasTransposal source target
+      -> y:AtlasTransposalElement target -> {result:Maybe (AtlasTransposalElement source) |
+           result == atlasTransposalPreimage (orderedAtlasTransposalTransposal arrow) y} @-}
+observedOrderedLookup :: OrderedAtlasTransposal source target -> AtlasTransposalElement target
+  -> Maybe (AtlasTransposalElement source)
+observedOrderedLookup = orderedAtlasTransposalPreimage
 
 {-@ observedSymbolic :: witness:AtlasWitness source
       -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
@@ -12585,6 +12649,21 @@ NATIVE_DATA_IMAGE_EXACT_PUBLIC_GUARDS = {
         NATIVE_DATA_IMAGE_EXACT_PUBLIC_SOURCE, "observedWholeImage",
         "(atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing\n                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasWitnessOwner witness))", "True"),
 }
+for part, native, included in (
+    ("Pagination", "atlasTransposalPagination", "atlasHomPagination"),
+    ("Element", "mapAtlasTransposalElement", "mapAtlasHomElement"),
+    ("Arrow", "mapAtlasTransposalArrow", "mapAtlasHomArrow"),
+):
+    for kind, layer, lower in (
+        ("Native", "Hom", included), ("Ordered", "transposal", native), ("Ordered", "Hom", included),
+    ):
+        name = f"transposal projection {kind.lower()} {part.lower()} retains the {layer}"
+        NATIVE_DATA_IMAGE_EXACT_PUBLIC_GUARDS[name] = public_observation_guard(
+            NATIVE_DATA_IMAGE_EXACT_PUBLIC_SOURCE, "observed" + kind + part,
+            f"result == {lower}", f"result /= {lower}")
+NATIVE_DATA_IMAGE_EXACT_PUBLIC_GUARDS["transposal projection ordered lookup retains the chosen inverse"] = public_observation_guard(
+    NATIVE_DATA_IMAGE_EXACT_PUBLIC_SOURCE, "observedOrderedLookup",
+    "result == atlasTransposalPreimage", "result /= atlasTransposalPreimage")
 
 ORDERED_PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}

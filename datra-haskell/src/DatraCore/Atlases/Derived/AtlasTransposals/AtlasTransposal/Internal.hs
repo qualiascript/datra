@@ -293,6 +293,12 @@ atlasTransposal sourceWitness hom objectPreimage ownedForward ownedBackward left
       (\witness source -> atlasHomWitnessObjectsAgree sourceWitness witness hom source)
 
 -- | Recover the underlying pagination morphism through the inclusion.
+-- ALIGN: ATLAS-TRANSPOSAL-PAGINATION.
+{-@ opaque-reflect atlasHomPagination @-}
+{-@ reflect atlasTransposalPagination @-}
+{-@ atlasTransposalPagination :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasHomPagination witness (atlasTransposalHom arrow)} @-}
 atlasTransposalPagination
   :: AtlasWitness source
   -> AtlasTransposal source target
@@ -303,23 +309,37 @@ atlasTransposalPagination sourceWitness transposal =
   atlasHomPagination sourceWitness (atlasTransposalHom transposal)
 
 -- | Apply the included Atlas arrow to a padded page element.
+-- ALIGN: ATLAS-TRANSPOSAL-PAGE-ELEMENT.
+{-@ opaque-reflect mapAtlasHomElement @-}
+{-@ reflect mapAtlasTransposalElement @-}
+{-@ mapAtlasTransposalElement :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomElement witness (atlasTransposalHom arrow) cell} @-}
 mapAtlasTransposalElement
   :: AtlasWitness source
   -> AtlasTransposal source target
   -> PageElement (AtlasObjectPaginationScope source) object
   -> SomePageElement (AtlasObjectPaginationScope target)
-mapAtlasTransposalElement sourceWitness transposal =
-  mapAtlasHomElement sourceWitness (atlasTransposalHom transposal)
+mapAtlasTransposalElement sourceWitness transposal cell =
+  mapAtlasHomElement sourceWitness (atlasTransposalHom transposal) cell
 
 -- | Apply the included Atlas arrow to a page-element arrow.
+-- ALIGN: ATLAS-TRANSPOSAL-PAGE-ARROW.
+{-@ opaque-reflect mapAtlasHomArrow @-}
+{-@ reflect mapAtlasTransposalArrow @-}
+{-@ mapAtlasTransposalArrow :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasHomArrow witness (atlasTransposalHom arrow) edge} @-}
 mapAtlasTransposalArrow
   :: AtlasWitness source
   -> AtlasTransposal source target
   -> PageElementArrow
        (AtlasObjectPaginationScope source) sourceObject targetObject
   -> SomePageElementArrow (AtlasObjectPaginationScope target)
-mapAtlasTransposalArrow sourceWitness transposal =
-  mapAtlasHomArrow sourceWitness (atlasTransposalHom transposal)
+mapAtlasTransposalArrow sourceWitness transposal edge =
+  mapAtlasHomArrow sourceWitness (atlasTransposalHom transposal) edge
 
 -- | Apply the included Atlas arrow to a cell and its dependent datum.
 -- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE.

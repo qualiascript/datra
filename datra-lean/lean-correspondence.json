@@ -10236,6 +10236,48 @@
       "lean_declaration": "Hom.acceptedImage_materialize"
     },
     {
+      "id": "ATLAS-TRANSPOSAL-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "atlasTransposalPagination",
+      "lean_namespace": "Datra.Executable.Atlas.RawObject",
+      "lean_declaration": "pagination_interpretation"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-PAGE-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapAtlasTransposalElement",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "pagination_map"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-PAGE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapAtlasTransposalArrow",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "pagination_edge"
+    },
+    {
+      "id": "ATLAS-ORDERED-PAGINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "orderedAtlasTransposalPagination",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "ordered_pagination"
+    },
+    {
+      "id": "ATLAS-ORDERED-PAGE-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapOrderedAtlasTransposalElement",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "ordered_element"
+    },
+    {
+      "id": "ATLAS-ORDERED-PAGE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapOrderedAtlasTransposalArrow",
+      "lean_namespace": "Datra.Executable.Atlas.NativeTransposal",
+      "lean_declaration": "ordered_edge"
+    },
+    {
       "id": "ATLAS-TRANSPOSAL-DATA-IMAGE-EXACT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
       "haskell_declaration": "mapAtlasTransposalData",
@@ -14835,7 +14877,10 @@
       "types": [],
       "reflected": [
         "atlasTransposalElementValid",
-        "atlasTransposalElementLT"
+        "atlasTransposalElementLT",
+        "atlasTransposalPagination",
+        "mapAtlasTransposalElement",
+        "mapAtlasTransposalArrow"
       ],
       "refinements": [
         "atlasTransposalElement",
@@ -14847,15 +14892,21 @@
         "atlasHomMiddleValid",
         "atlasHomNextSourceValid",
         "atlasTransposal",
+        "atlasTransposalPagination",
+        "mapAtlasTransposalElement",
+        "mapAtlasTransposalArrow",
         "mapAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.Atlas.Transposal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
+        "atlasHomPagination",
+        "mapAtlasHomElement",
+        "mapAtlasHomArrow",
         "mapAtlasTransposalData"
       ],
       "measures": []
@@ -14977,7 +15028,10 @@
         "orderedAtlasTransposalHom",
         "composeOrderedAtlasTransposals",
         "mapOrderedAtlasTransposalObject",
-        "orderedAtlasTransposalPreimage"
+        "orderedAtlasTransposalPreimage",
+        "orderedAtlasTransposalPagination",
+        "mapOrderedAtlasTransposalElement",
+        "mapOrderedAtlasTransposalArrow"
       ],
       "refinements": [
         "orderedAtlasTransposal",
@@ -14997,10 +15051,13 @@
         "orderedIdentityFirstRetains",
         "rawOrderedIdentityFirst",
         "orderedAtlasTransposalLeftInverse",
+        "orderedAtlasTransposalPagination",
+        "mapOrderedAtlasTransposalElement",
+        "mapOrderedAtlasTransposalArrow",
         "mapOrderedAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.Atlas.OrderedTransposal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
@@ -18627,7 +18684,7 @@
         "mapAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.TransposalPath",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
@@ -18812,7 +18869,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs",
       "module": "OrderedAtlasTransposal",
       "lean_target": "Datra.Executable.Atlas.OrderedTransposal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "reflected": [],
       "refinements": [

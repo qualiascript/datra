@@ -34,11 +34,12 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-Check the native and ordered transposal projections together. The
-pagination, mapped element and mapped arrow can share a public client
-with the existing data image checks. Prepare both sets of worker contracts
-before checking dependents, as these two modules are widely imported.
-Keep the original inverse on the full raw domain.
+All 45 `AtlasTransposals` modules are aligned. Check `Dominion.Internal`
+and `Dominion` together next. A single public client can distinguish
+the decoder returned by `elementAt (embed owner)` from checked
+`lookupRank`, including a successful decode at the wrong rank. Check
+the client against the existing interfaces before changing these widely
+imported modules.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -502,12 +503,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,895 registered correspondences and zero
+The inventory check passes with 1,901 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 239 are marked aligned,
-35 partial and 13 pending. Of the partial modules, 22 need proof or observation
+Of 287 inventoried modules, 243 are marked aligned,
+31 partial and 13 pending. Of the partial modules, 18 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -515,17 +516,14 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,872 distinct qualified Lean names in the
-manifest. It checks the axioms of 681 declarations, including 209 in
-`AtlasMerge`, 20 in `Charter`, 49 in `AtlasConfederation`, 46 in
-`DataTransformation`, 33 in `AtlasExtent`, 52 in `AtlasCoveredPageElement`
-and 228 in `AtlasSequence` plus four in `AtlasInclusionTrace`,
-five in `AtlasOrderedInclusion`, two in `AtlasTransposal.Element.Order`,
-ten in `OwnedTransposalElement`, five in `OwnedPageElement`, two in `FolioData`,
-eight in `ChainSequence`, four in `Ordinal` and four
-coalization results in `Datra.Semantics`. Of the audited declarations, 49 require
-no axioms. The other 632 use only `propext`,
-`Classical.choice` and `Quot.sound`.
+The native audit resolves all 1,878 distinct qualified Lean names in the
+manifest and checks the axioms of 902 declarations. Its selection covers
+Atlas merge, inclusion, transposal, sequence, confederation and extent
+operations, Charter, data transformations, covered page elements, ordinal
+arithmetic, page and Atlas construction, materialization at fixed indices,
+chained Dominion Atlases and coalization. Of these declarations, 82 require
+no axioms. The other 820 use only `propext`, `Classical.choice` and
+`Quot.sound`.
 
 The native Lean build passes, including the shared inverse
 interpreter, full raw composition, owning coalition factory, actual Domanial
@@ -2476,7 +2474,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 22 P-only rows alongside the constructor that consumes its
+Close each of the 18 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -3182,8 +3180,24 @@ at that occurrence. Both `acceptedImage_underlying` projections keep the
 entire insertion, including the chosen preimage, through the ordered and
 transversal wrappers.
 
-`NativeTransposal.pagination_map` compares the materialized Hom with the
-stored object action on every valid normalized input.
+In [`AtlasTransposal.Internal`](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs),
+`atlasTransposalPagination`, `mapAtlasTransposalElement` and
+`mapAtlasTransposalArrow` return the exact results of the included Hom
+on every input. In [`OrderedAtlasTransposal.Internal`](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs),
+`orderedAtlasTransposalPagination`, `mapOrderedAtlasTransposalElement` and
+`mapOrderedAtlasTransposalArrow` preserve those results through the
+underlying transposal. Both public modules export the same projections.
+The public native data wrapper also retains its source and target witness
+observations. The public ordered constructor retains the supplied transposal
+and its order law applies on both valid paths.
+
+The Lean comparison assumes `RawObject.PreservesArrows` on the entire
+padded spine. `NativeTransposal.pagination_map` recovers the stored action
+on normalized valid inputs. `pagination_edge` identifies both actual
+endpoints and the mapped edge at their dependent types.
+`ordered_pagination` compares the functors on the owning domain.
+`ordered_element` and `ordered_edge` recover the occurrences selected
+by the ordered insertion and the actual edge between them.
 `pagination_order` transfers the stored strict comparison to the two
 actual page images. `pagination_preimage` needs the owning source for its
 round trip. `OrderedTransposal.comp_insertion` and
@@ -3194,6 +3208,17 @@ to the origin through identity, a primitive and a composite. It checks
 the element and both arrow endpoints against page 2 and the origin,
 including traces and cell observations, through all three wrappers and
 their projected pagination morphisms.
+
+LiquidHaskell checks 146 and 100 constraints in the native implementation
+and facade, and 250 and 19 in the ordered pair. The four checks export
+interfaces and reuse 51 dependencies. The public client selected by
+`GUARD_FILTER='^(transposal projection |exact data image )'` passes its
+baseline and rejects all 16 mutations in two compiler calls. It compares
+the ordered projections at both lower interfaces and checks the chosen
+inverse on an arbitrary raw target. Together with the native data, syntax,
+ordered and owning-input type checks, the 102 cases reuse ten cached
+results in 0.3 seconds with `GUARD_BATCH_SIZE=32` and
+`GUARD_FILTER='^(native transposal |ordered transposal (constructor|composition|owning|inverse|proof)|transposal projection |exact data image )'`.
 
 The [public clients](../../scripts/check_proof_guards.py) check the owner
 conditions separately from the image and callback laws. The
@@ -3435,7 +3460,7 @@ alone cannot establish ownership of an arbitrary payload.
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
   clients. The default batch of 16 independent public cases schedules 805
-  compiler calls across 3,225 guards. A batch size of eight schedules 966 calls.
+  compiler calls across 3,235 guards. A batch size of eight schedules 967 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3520,7 +3545,7 @@ python3 scripts/audit_alignment.py --remaining markdown
 python3 scripts/audit_alignment.py --remaining markdown --module Charter
 # List open workers in each family separately from the downstream impact.
 python3 scripts/audit_alignment.py --remaining --module DomanialInclusion --module Charter
-python3 scripts/audit_alignment.py --remaining --module AtlasTransposal.Internal --module OrderedAtlasTransposal.Internal
+python3 scripts/audit_alignment.py --remaining --module Dominion.Internal --module Dominion
 python3 scripts/audit_alignment.py CoalitionElement coalitionElement rechartCoalition coalitionFromCharted coalitionUnrankAt
 python3 scripts/audit_alignment.py normalizedRawPreimage --contracts --affected
 python3 scripts/audit_alignment.py dominionAdjunction --module DomanialInclusion.Hom --contracts
@@ -3553,8 +3578,19 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module AtlasSequence.Transport --module AtlasSequence.Action --module DatraOrdinal.Addition --module DatraOrdinal.Interval \
   --module AtlasSequence.Inclusion --module AtlasSequence.Morphism \
   --module AtlasSequence.MemberAction --module AtlasSequence.Order \
-  --module AtlasTransposal.Element.Order --module AtlasSequence --module PageElements.Ownership \
-  --module AtlasTransposal.Element.Ownership > /tmp/DatraAuditNames.lean
+  --module AtlasSequence --module PageElements.Ownership \
+  --module PageElements.Construction --module Atlas.Construction --module ChainedDominionAtlas \
+  --module Atlas.Morphism.Index --module Atlas.Materialization.Index \
+  --module AtlasTransposal --module OrderedAtlasTransposal > /tmp/DatraAuditNames.lean
+for name in OwnsChainedAllocation.of_action chainedDominionAtlasMap_retains rawCoalition_reconstruct \
+    rawCoalitionInsertion_valid rawCoalitionInsertion_canonical chainedCoalitionInsertion_reindex; do
+  echo "#print axioms Datra.Executable.ChainedDominionAtlas.$name" >> /tmp/DatraAuditNames.lean
+done
+for name in AtlasConstruction.constructAtlas_eq AtlasDataConstruction.ofPresentations_construct \
+    Pagination.fromPageElements_folio Atlas.Morphism.transport_retains Atlas.Hom.materialize_forIndices \
+    Atlas.Morphism.owners_do_not_determine_syntax Atlas.NativeTransposal.pagination_order; do
+  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
+done
 for name in interpret forgetIso pageCount tags selected lookup_selected binary; do
   echo "#print axioms Datra.Executable.AtlasConfederation.Realization.$name" >> /tmp/DatraAuditNames.lean
 done
@@ -3959,10 +3995,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [AtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs) | P | Small | Close remaining pagination/arrow observations and complete representation coverage; caller assembly and the shared payload bridge remain separate dependencies. |
-| [AtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/AtlasTransposal.hs) | P | Small | Close full exported-observation coverage without duplicating the private implementation's proofs. |
-| [OrderedAtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs) | P | Small | Close remaining order/pagination/inverse observations and full interpretation coverage. |
-| [OrderedAtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs) | P | Small | Close public observations against the internal ordered-action model. |
 | [Dominion.Internal](../src/DatraCore/Atlases/Core/Dominion/Internal.hs) | P | Medium | Close constructor/observation correspondence, including off-image decoder behavior. |
 | [Dominion](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs) | P | Medium | Close public lookup/decoder observations, including rejected candidates and off-image results. |
 | [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) | P | Medium | Close the encoding inventory and ordinal integration. |
