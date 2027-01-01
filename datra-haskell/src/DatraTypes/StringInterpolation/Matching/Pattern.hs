@@ -33,6 +33,7 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Surface (SequenceSeparator (..))
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter
+  , commaCharacter
   , delimiterFromCharacter
   , semicolonCharacter
   , sourceLineFeedCharacter
@@ -77,8 +78,8 @@ tokenizePatternLiteral (character : rest)
       (PatBreak :) <$> tokenizePatternLiteral rest
   | Just delimiter <- delimiterFromCharacter character =
       (PatLexeme (LexemeDelimiter delimiter) :) <$> tokenizePatternLiteral rest
-  | character == semicolonCharacter =
-      (PatLexeme (LexemeSymbol [semicolonCharacter]) :) <$> tokenizePatternLiteral rest
+  | character == semicolonCharacter || character == commaCharacter =
+      (PatLexeme (LexemeSymbol [character]) :) <$> tokenizePatternLiteral rest
   | isIdentifierCharacter character =
       let (wordRest, remaining) = span isIdentifierCharacter rest
       in (PatLexeme (LexemeWord (character : wordRest)) :) <$> tokenizePatternLiteral remaining

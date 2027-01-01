@@ -5121,7 +5121,7 @@ pr3fFunAndCoalizedCollectionTests =
             "apply (fun 5)"
         assertEqual "inline fun factorial evaluates to 720" "720"
           =<< evalFunText
-            [ "inlineFact := fun ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))" ]
+            [ "inlineFact := fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1)))" ]
             "inlineFact 6"
         assertEqual "productive recursive string concatenation unfolds finitely" "\"hi:hi:\""
           =<< evalFunText
@@ -5145,14 +5145,14 @@ pr3fFunAndCoalizedCollectionTests =
           =<< evalFunText
             [ "sig := ((&_e :: Expr) -> (fun_type _e))"
             , "rule `fix %(Expr)` := sig fun_body"
-            , "inlineFact := fix ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))"
+            , "inlineFact := fix (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1)))"
             ]
             "inlineFact 6"
         anyVal <- evalFunVal [] "Any"
         assertBool "fun_type on abstract Expr returns Any"
           . valuesProveEqual anyVal =<< evalFunVal [] "fun_type Expr"
         intToIntSig <- evalFunVal [] "({n? : Int} -> Int)"
-        factVal <- evalFunVal [] "fun ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))"
+        factVal <- evalFunVal [] "fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1)))"
         assertEqual "fun with attached signature preserves function contract" (DecisionProved ())
           (decideValueSubfederation factVal intToIntSig)
         funInnerSpec <- evalFunVal [] "fun (5 ~> Nat)"
@@ -5206,7 +5206,7 @@ pr3fFunAndCoalizedCollectionTests =
           . (`decideValueSubfederation` streamIntVal) =<< evalFunVal [] "(1; 2)"
         assertEqual "finite prefix access on specified Stream terminates lazily" "1"
           =<< evalFunText
-            [ "s := (fun (1; this)) ~> Stream Int" ]
+            [ "s := ((fun (1; this)) ~> Stream Int)" ]
             "s@0"
         (scBadStream, rwBadStreamRes) <- rewriteHostFixture funCollectionPreamble
           "((fun (\"bad\"; this)) ~> Stream Int)@0"
@@ -5238,11 +5238,11 @@ pr3fFunAndCoalizedCollectionTests =
         assertEqual "(\"ab\"; 1) of List Str is refuted" DecisionRefuted
           . (`decideValueSubfederation` listStrVal) =<< evalFunVal [] "(\"ab\"; 1)"
         assertEqual "List Str preserves first string element" "\"ab\""
-          =<< evalFunText ["xs := (\"ab\"; \"cd\") ~> List Str"] "xs@0"
+          =<< evalFunText ["xs := ((\"ab\"; \"cd\") ~> List Str)"] "xs@0"
         assertEqual "List Str preserves second string element" "\"cd\""
-          =<< evalFunText ["xs := (\"ab\"; \"cd\") ~> List Str"] "xs@1"
+          =<< evalFunText ["xs := ((\"ab\"; \"cd\") ~> List Str)"] "xs@1"
         assertEqual "coalized [\"ab\"; \"cd\"] ~> List Str preserves both strings" "\"cd\""
-          =<< evalFunText ["xs := [\"ab\"; \"cd\"] ~> List Str"] "xs@1"
+          =<< evalFunText ["xs := ([\"ab\"; \"cd\"] ~> List Str)"] "xs@1"
     ]
   where
     req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure

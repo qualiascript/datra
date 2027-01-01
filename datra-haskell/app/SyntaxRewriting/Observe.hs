@@ -37,6 +37,7 @@ import DatraLanguage.DependentDeclaration
   ( dependentDeclaration
   , groupBranchCaptures
   )
+import DatraLanguage.Scoping (genericBinders)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
   , SyntaxRewriteFailure (ScopedSourceOpenFailed)
@@ -480,9 +481,22 @@ observeOutcomeWithBindings evaluate environment outcome = case outcomeSelection 
   ExactSelection selected -> pureObservedCapture (selectedReturnObservation selected)
   _ -> observeExpressionWithBindings evaluate environment (outcomeExpression outcome)
 
+signatureDomainBindings :: SemanticObservation -> [RewriteBinding]
+signatureDomainBindings (SemanticProved observed)
+  | Just fn <- interpretedFunction observed
+  , isJust (functionSignatureAttach fn) =
+      rewriteBindingsFromValue (functionDomain fn)
+signatureDomainBindings _ = []
+
 namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
-namedBindingsFor evaluate environment outcome =
-  bindingsFromObservation (observeOutcome evaluate environment outcome)
+namedBindingsFor evaluate environment outcome
+  | let expr = outcomeExpression outcome
+  , not (null (genericBinders expr)) =
+      signatureDomainBindings
+        (observeSemantic evaluate environment
+          (ObserveExpression (FunctionTypeExpression expr (AtlasMap []))))
+  | otherwise =
+      bindingsFromObservation (observeOutcome evaluate environment outcome)
 
 -- | Extract bindings visible to the argument/body of a function application:
 -- when the head is a function signature @(x : Nat -> Any)@, bind its domain
@@ -490,12 +504,10 @@ namedBindingsFor evaluate environment outcome =
 -- back to any bindings on the head value itself.
 applicationArgumentBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
 applicationArgumentBindings evaluate environment fnOutcome =
-  case observeOutcome evaluate environment fnOutcome of
-    SemanticProved observed -> case interpretedFunction observed of
-      Just fn | isJust (functionSignatureAttach fn) ->
-        rewriteBindingsFromValue (functionDomain fn)
-      _ -> rewriteBindingsFromValue observed
-    _ -> []
+  let observation = observeOutcome evaluate environment fnOutcome
+  in case signatureDomainBindings observation of
+       [] -> bindingsFromObservation observation
+       bindings -> bindings
 
 tryObserveFinalizedSource
   :: SyntaxEvaluator
@@ -601,6 +613,7 @@ expressionMayProduceNamedBindings expr
   | expressionMayProduceProvider expr = True
   | otherwise = case expr of
       DeclarationExpression {} -> True
+      GenericIntroductionExpression {} -> True
       AtlasMap {} -> True
       ArgumentativeMap {} -> True
       CoalizedMap {} -> True

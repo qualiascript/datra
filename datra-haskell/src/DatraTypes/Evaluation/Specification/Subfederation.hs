@@ -22,7 +22,10 @@ import Evaluation.Error
   )
 import Evaluation.Federation (requireFederationDecision)
 import Evaluation.Identifier (identifierExpressionLang)
-import Evaluation.Inhabitation (FederationInhabitation (..))
+import Evaluation.Inhabitation
+  ( FederationInhabitation (..)
+  , inhabitationRepresentative
+  )
 import Evaluation.LimitRange (integerLimitRangeIsSubfederationOf)
 import Evaluation.Specification.Decision
 import Evaluation.TypeFamily
@@ -112,11 +115,16 @@ decideValueSubfederation source target
         , decideValueSubfederation source (evaluatedEitherRight alternatives)
         ]
   | otherwise =
-      decideTypeFamilySubfederation
+      case decideTypeFamilySubfederation
         (typeFamilyOperations (interpretedTypeFamily target))
         decideValueSubfederation
         source
-        target
+        target of
+        DecisionUndecidable
+          | isJust (inhabitationRepresentative (interpretedValueInhabitation source))
+          , DisjointnessProved <- decideFederationDisjointness source target ->
+              DecisionRefuted
+        decision -> decision
 
 -- | Require the ordinary @source of target@ relation while retaining the
 -- evaluator's established distinction between a refuted and an undecidable

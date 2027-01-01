@@ -881,10 +881,12 @@ sourceOperatorToken operator = try $ do
       run <- some (satisfy isSymbolicSourceCharacter)
       guard (run == source)
       pure (Text.pack run)
-    else do
-      token <- chunk (Text.pack source)
-      notFollowedBy (satisfy isIdentifierCharacter)
-      pure token
+    else if all isIdentifierCharacter source
+      then do
+        token <- chunk (Text.pack source)
+        notFollowedBy (satisfy isIdentifierCharacter)
+        pure token
+      else chunk (Text.pack source)
 
 sourceDelimiter :: StructuralDelimiter -> Parser Char
 sourceDelimiter = char . delimiterCharacter
