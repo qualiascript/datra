@@ -47,6 +47,9 @@ data AtlasFederation confederationScope index = AtlasFederation
 
 -- | Refine an Atlas confederation to a federation. The supplied function must
 -- witness the federation condition whenever its two arguments are distinct.
+-- ALIGN: ATLAS-FEDERATION-CORRESPONDENCE.
+-- ALIGN: ATLAS-FEDERATION-CONSTRUCTION.
+-- ALIGN: ATLAS-FEDERATION-INTERPRETATION.
 atlasFederation
   :: AtlasConfederation confederationScope index
   -> (index -> index -> AtlasFederationSeparation)
@@ -54,6 +57,7 @@ atlasFederation
 atlasFederation = AtlasFederation
 
 -- | Forget the federation proof and retain the underlying confederation.
+-- ALIGN: ATLAS-FEDERATION-UNDERLYING.
 atlasFederationConfederation
   :: AtlasFederation confederationScope index
   -> AtlasConfederation confederationScope index
@@ -81,6 +85,9 @@ atlasFederationPresentation =
 
 -- | Retrieve the separation witness for two distinct tags. Equal ranks imply
 -- equal tags by the underlying dominion law, so equal tags return 'Nothing'.
+-- ALIGN: ATLAS-FEDERATION-EQUAL-RANK.
+-- ALIGN: ATLAS-FEDERATION-DISTINCT.
+-- ALIGN: ATLAS-FEDERATION-OBSERVED.
 atlasFederationSeparation
   :: AtlasFederation confederationScope index
   -> index
@@ -92,6 +99,7 @@ atlasFederationSeparation
       == rank (atlasFederationIndexDominion federation) right = Nothing
   | otherwise = Just (separation left right)
 
+-- ALIGN: ATLAS-FEDERATION-RESULT.
 withAtlasFederationResultingAtlas
   :: AtlasFederation confederationScope index
   -> (forall atlasScope paginationScope cellData origin final.
@@ -102,6 +110,7 @@ withAtlasFederationResultingAtlas federation = withAtlasConfederationResultingAt
     (atlasFederationConfederation federation)
 
 -- | Discard both component tags and their separation witnesses.
+-- ALIGN: ATLAS-FEDERATION-FORGET.
 forgetAtlasFederationTags
   :: AtlasFederation confederationScope index
   -> (forall atlasScope paginationScope cellData origin final.

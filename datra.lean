@@ -68,7 +68,7 @@ import Executable.Atlas.CharterUnitWitness
 import Executable.Atlas.Empty
 import Executable.Atlas.ConfederationRecheck
 import Executable.Atlas.ConfederationRealization
-import Executable.Atlas.Federation
+import Executable.Atlas.FederationEvidence
 import Executable.Atlas.HorizontalSum
 import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Merge.Component

@@ -59,9 +59,11 @@ variable {I : Type} (f : Family I) (hint : I → I → Separation)
 def separationAt (i j : I) : Option Separation :=
   if f.indices.rank i = f.indices.rank j then none else some (hint i j)
 
+-- ALIGN: ATLAS-FEDERATION-EQUAL-RANK.
 theorem separationAt_same (i : I) : separationAt f hint i i = none := by
   simp [separationAt]
 
+-- ALIGN: ATLAS-FEDERATION-DISTINCT.
 theorem separationAt_distinct (i j : I) (different : i ≠ j) :
     separationAt f hint i j = some (hint i j) := by
   exact if_neg (fun h => different (f.indices.rank_injective h))

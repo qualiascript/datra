@@ -3579,6 +3579,17 @@ testAtlasFederation = do
             let component = componentPageCount . atlasConfederationComponent family
             assert "the selected component follows the supplied tag bijection"
               (component False == 2 && component True == 1)
+            let different = atlasFederation family (\_ _ -> DifferentPageOrderTypes 1)
+                orderAt tag page =
+                  withAtlasConfederationComponent (atlasFederationComponent different tag) $ \owner ->
+                    withAtlasWitness owner $ \_ value -> folioPageOrderType (atlasFolio value) page
+            assert "the federation separates the actual owners on the first unequal page"
+              ( orderAt False 0 == orderAt True 0
+                && orderAt False 1 == finiteOrdinal 2 && orderAt True 1 == finiteOrdinal 1
+                && atlasFederationSeparation different False True == Just (DifferentPageOrderTypes 1)
+                && atlasFederationSeparation different True False == Just (DifferentPageOrderTypes 1)
+                && withAtlasFederationResultingAtlas different atlasCardinality == 3
+              )
             let singleton = singletonAtlasConfederation valueAtlas
                 include = leftAtlasConfederationInclusion family singleton
                 swap = atlasBraiderHom family singleton
@@ -3610,18 +3621,24 @@ testAtlasFederation = do
               (atlasMergePresentationSize (atlasConfederationPresentation family) == 2
                 && forgetAtlasConfederationTags family atlasCardinality == 3)
         atlasConfederation twoTagDominion (twoTags atom) $ \confederation -> do
-          let federation =
-                atlasFederation confederation $ \_ _ ->
-                  SeparatedCorrespondingPageElements
-                    0 correspondingPosition
+          let federation = atlasFederation confederation $ \left _ ->
+                SeparatedCorrespondingPageElements (if left then 7 else 0) correspondingPosition
+              selected tag page position =
+                withAtlasConfederationComponent (atlasFederationComponent federation tag) $ \owner ->
+                  withAtlasWitness owner $ \_ value -> do
+                    index <- pageElementIndex (atlasPageElements value) page position
+                    pure (pageElementIndexPage index, pageElementIndexPosition index)
+              checkPair left right page =
+                case atlasFederationSeparation federation left right of
+                  Just (SeparatedCorrespondingPageElements p position) ->
+                    p == page && position == correspondingPosition
+                      && all (\tag -> selected tag p position == Just (p, position)
+                                   && isNothing (selected tag p (finiteOrdinal 1))) [left, right]
+                  _ -> False
           assert "a federation does not separate a tag from itself"
-            (isNothing (atlasFederationSeparation federation False False))
-          assert "a federation retains separation evidence for distinct tags"
-            ( atlasFederationSeparation federation False True
-                == Just
-                  (SeparatedCorrespondingPageElements
-                    0 correspondingPosition)
-            )
+            (all (\tag -> isNothing (atlasFederationSeparation federation tag tag)) [False, True])
+          assert "repeated empty leaves retain the chosen genuine or padded page in each direction"
+            (checkPair False True 0 && checkPair True False 7)
 
 observeFamilyRoute
   :: AtlasConfederation s i

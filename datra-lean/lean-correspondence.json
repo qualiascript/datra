@@ -14497,6 +14497,69 @@
       "haskell_declaration": "atlasAssociatorInv",
       "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
       "lean_declaration": "hexagon_reverse"
+    },
+    {
+      "id": "ATLAS-FEDERATION-EQUAL-RANK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederationSeparation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "separationAt_same"
+    },
+    {
+      "id": "ATLAS-FEDERATION-DISTINCT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederationSeparation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "separationAt_distinct"
+    },
+    {
+      "id": "ATLAS-FEDERATION-OBSERVED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederationSeparation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "observed"
+    },
+    {
+      "id": "ATLAS-FEDERATION-CORRESPONDENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "Separation.checked_iff"
+    },
+    {
+      "id": "ATLAS-FEDERATION-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "certifies"
+    },
+    {
+      "id": "ATLAS-FEDERATION-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "ATLAS-FEDERATION-UNDERLYING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederationConfederation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "forget"
+    },
+    {
+      "id": "ATLAS-FEDERATION-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "withAtlasFederationResultingAtlas",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "withResult_owner"
+    },
+    {
+      "id": "ATLAS-FEDERATION-FORGET",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "forgetAtlasFederationTags",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "forgetTagsIso"
     }
   ],
   "modules": [
@@ -15842,8 +15905,8 @@
       ],
       "reflected": [],
       "refinements": [],
-      "lean_target": "Datra.Executable.AtlasFederation",
-      "coverage": "pending",
+      "lean_target": "Datra.Executable.AtlasConfederation.Federation",
+      "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -23703,6 +23766,7 @@
       "AtlasConfederation",
       "AtlasCoveredPageElement",
       "AtlasExtent",
+      "AtlasFederation",
       "AtlasHorizontalSum",
       "AtlasInclusionTrace",
       "AtlasMap",
@@ -23932,7 +23996,19 @@
       "Datra.Semantics.coalization_obj",
       "Datra.Semantics.coalization_oneSlot",
       "Datra.Semantics.dominionUnit_isIso",
-      "Datra.Executable.AtlasHorizontalSum.interpret_unit"
+      "Datra.Executable.AtlasHorizontalSum.interpret_unit",
+      "Datra.Executable.Ordinal.represent_below",
+      "Datra.Executable.Chain.positionIso",
+      "Datra.Executable.Chain.orderType_exact",
+      "Datra.Executable.Chain.position_exact",
+      "Datra.Executable.AtlasConfederation.Certifies.interpret",
+      "Datra.Executable.AtlasConfederation.noCommonElement_iff",
+      "Datra.Executable.AtlasConfederation.onePagePair_iff",
+      "Datra.Executable.AtlasConfederation.page_order",
+      "Datra.Executable.AtlasConfederation.lookup_iff",
+      "Datra.Executable.AtlasConfederation.selected_data",
+      "Datra.Executable.AtlasConfederation.exclude_accepted_iff",
+      "Datra.Executable.AtlasConfederation.self_separation_iff"
     ]
   }
 }
