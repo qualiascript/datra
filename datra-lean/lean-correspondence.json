@@ -18717,6 +18717,7 @@
         "StablePath",
         "UnitAction",
         "KanObserver",
+        "KanUnit",
         "StableDataTransversalExtensionFunctor"
       ],
       "reflected": [
@@ -18736,7 +18737,9 @@
         "withLeftKanExtensionValue",
         "kanObserverAction",
         "extendStableDataTransversalToDataTransformation",
-        "extendStableDataTransversalHomToDataTransformation"
+        "extendStableDataTransversalHomToDataTransformation",
+        "kanUnit",
+        "reflexiveKanUnit"
       ],
       "refinements": [
         "stableDataTransversal",
@@ -18755,6 +18758,7 @@
         "kanObserver",
         "kanObserverLookup",
         "extendStableDataTransversalHomToDataTransformation",
+        "kanUnit",
         "kanReindex",
         "kanMapReport"
       ],

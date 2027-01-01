@@ -507,6 +507,22 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("composeStableDataTransversalHoms", middle)
         self.assertTrue(all(guards.independent_guard(case) for case in cases.values()))
 
+    def test_stable_extension_checks_both_lookups_and_functor_fields_together(self):
+        source = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE
+        cases = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS
+        _, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 78))
+        self.assertEqual(len(batch.spans), len(cases))
+        self.assertEqual(len(cases), len(guards.DATA_TRANSVERSAL_PUBLIC_GUARDS)
+                         + len(guards.KAN_OBSERVER_PUBLIC_GUARDS) + 8)
+        self.assertIn("/= leftKanExtensionValue w (presheafCompose u f) x", batch.source)
+        self.assertIn("/= leftKanExtensionValue w u (mapStableDataTransversalHom h x)", batch.source)
+        self.assertIn("not (transformationIdentity out)", batch.source)
+        self.assertIn("not (presheafCompatible out)", batch.source)
+        for field in ("Object", "Hom"):
+            self.assertIn("stableDataTransversalExtension" + field + " extension", batch.source)
+        for case in ("requires the actual stable endpoints", "rejects mismatched intermediate actions"):
+            self.assertNotIn("stableDataTransversalCompatible h", cases["stable extension " + case])
+
     def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
         source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
         cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS

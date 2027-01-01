@@ -1,6 +1,5 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
-{-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
 
@@ -46,10 +45,9 @@ import StableAtlasTransversal
   ( composeStableAtlasTransversals, identityStableAtlasTransversal, stableAtlasTransversalHom )
 #endif
 import Control.Category (Category (..))
-import Data.Kind (Type)
 import DataTransformation
   ( DataTransformation, DataTransformationHom, identityDataTransformationHom
-  , composeDataTransformationHoms, dataTransformationHomIdentity, dataTransformationHomComposition )
+  , composeDataTransformationHoms, dataTransformationHomComposition )
 import Prelude hiding ((.), id)
 import StableAtlasTransversal (StableAtlasTransversal)
 import StableDataTransversal.Representative
@@ -451,11 +449,35 @@ extendStableDataTransversalHomToDataTransformation
     (PrimitiveStableDataTransversalHom (StableDataTransversalNatural _ _ component _)) =
   representativeHom (applyStableComponent component)
 extendStableDataTransversalHomToDataTransformation
-    (IdentityStableDataTransversalHom Refl) = identityDataTransformationHom
+    (IdentityStableDataTransversalHom eq) = kanUnitHom (kanUnit eq)
 extendStableDataTransversalHomToDataTransformation
     (CompositeStableDataTransversalHom second first) =
   composeDataTransformationHoms (extendStableDataTransversalHomToDataTransformation second)
     (extendStableDataTransversalHomToDataTransformation first)
+
+-- Keep the chosen equality and its effect on a whole presentation together.
+{-@ data KanUnit s t = KanUnit
+      { _kanFamily :: SameFamily s t
+      , kanUnitHom :: {h:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+                         presheafCompatible h && transformationIdentity h}
+      , kanUnitReport :: forall a b. w:AtlasWitness b -> u:AtlasHom a b -> x:StableDataTransversalValue s b
+          -> {mapDataTransformationHom kanUnitHom (leftKanExtensionValue w u x)
+                == leftKanExtensionValue w u (reindexValue _kanFamily x)}
+      } @-}
+data KanUnit s t = KanUnit
+  { _kanFamily :: SameFamily s t
+  , kanUnitHom :: DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t)
+  , kanUnitReport :: forall a b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue s b -> ()
+  }
+
+{-@ reflect kanUnit @-}
+{-@ kanUnit :: eq:SameFamily s t -> {r:KanUnit s t | _kanFamily r == eq} @-}
+kanUnit :: SameFamily s t -> KanUnit s t
+kanUnit Refl = reflexiveKanUnit
+
+{-@ reflect reflexiveKanUnit @-}
+reflexiveKanUnit :: KanUnit s s
+reflexiveKanUnit = KanUnit Refl identityDataTransformationHom (\_ _ _ -> ())
 
 -- | Reindexing keeps the report at its original witness. Only the
 -- presheaf path changes, including its possible leading identity.
@@ -479,8 +501,8 @@ kanReindex _ _ _ _ _ = ()
 kanMapReport :: StableDataTransversalHom s t -> AtlasWitness b -> AtlasHom a b
   -> StableDataTransversalValue s b -> ()
 kanMapReport (PrimitiveStableDataTransversalHom (StableDataTransversalNatural _ _ _ _)) _ _ _ = ()
-kanMapReport (IdentityStableDataTransversalHom Refl) witness path report =
-  dataTransformationHomIdentity (leftKanExtensionValue witness path report)
+kanMapReport (IdentityStableDataTransversalHom eq) witness path report =
+  kanUnitReport (kanUnit eq) witness path report
 kanMapReport (CompositeStableDataTransversalHom g f) witness path report =
   dataTransformationHomComposition (extendStableDataTransversalHomToDataTransformation g)
     (extendStableDataTransversalHomToDataTransformation f)
