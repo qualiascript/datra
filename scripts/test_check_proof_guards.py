@@ -534,6 +534,31 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_ordinal_encoding_checks_each_inverse_through_the_public_api(self):
+        source = guards.ORDINAL_PUBLIC_SOURCE
+        cases = guards.ORDINAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), len(cases))
+        self.assertIn("import DatraOrdinal.Laws (ordinalDecodeEncode)", baseline.source)
+        self.assertNotIn("DatraOrdinal.Internal", baseline.source)
+        manifest = json.loads((guards.ROOT / "datra-lean/lean-correspondence.json").read_text())
+        implementations = {
+            entry["haskell_declaration"]: entry["lean_declaration"] for entry in manifest["theorems"]
+            if entry["haskell_file"].endswith("/NaturalEncoding.hs")
+        }
+        for label, proof, theorem in (
+            ("recovers both coordinates", "unpairPair", "unpairNatural_pair"),
+            ("recovers every pair code", "pairUnpair", "pair_unpairNatural"),
+            ("preserves the entire coefficient list", "decodeEncode", "decode_encode"),
+            ("recovers every list code", "encodeDecode", "encode_decode"),
+        ):
+            with self.subTest(proof=proof):
+                self.assertEqual(implementations[proof], theorem)
+                self.assertIn(f"proofGuard = {proof}", cases["ordinal public encoding " + label])
+        ordinal = cases["ordinal public encoding retains the ordinal"]
+        self.assertIn("ordinal (decodeNaturalList (encodeNaturalList (ordinalCoefficients value)))", ordinal)
+        self.assertIn("result /= value", ordinal)
+
     def test_dominion_client_separates_the_raw_decoder_and_checked_lookup(self):
         source = guards.DOMINION_PUBLIC_SOURCE
         cases = guards.DOMINION_PUBLIC_GUARDS

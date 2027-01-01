@@ -5,6 +5,7 @@ Generated drivers and compiler outputs live in a TemporaryDirectory, removed on
 success or failure. These fixtures supplement, rather than replace, the proofs.
 """
 import argparse
+from itertools import dropwhile
 import json
 import os
 from pathlib import Path
@@ -65,13 +66,17 @@ def natural_encoding_checks(lean_lines, haskell_lines):
         ])
     for i, vector in enumerate(vectors["lists"]):
         values, code = vector["values"], vector["code"]
+        canonical = list(dropwhile(lambda value: value == 0, values))
         lean_lines.extend([
             f"#guard Datra.Executable.CoverageEnumeration.encodeNaturalList {values} == {code}",
             f"#guard Datra.Executable.CoverageEnumeration.decodeNaturalList {code} == {values}",
+            f"#guard (ordinal (Datra.Executable.CoverageEnumeration.decodeNaturalList {code})).coefficients == {canonical}",
         ])
         haskell_lines.extend([
             f'  if NE.encodeNaturalList {values} == {code} then pure () else fail "list encode {i}"',
             f'  if NE.decodeNaturalList {code} == {values} then pure () else fail "list decode {i}"',
+            f'  if ordinalCoefficients (ordinal (NE.decodeNaturalList {code})) == {canonical} '
+            f'then pure () else fail "ordinal decode {i}"',
         ])
     return len(vectors["pairs"]) + len(vectors["lists"])
 
@@ -79,7 +84,7 @@ def natural_encoding_checks(lean_lines, haskell_lines):
 def run_natural_encoding():
     lean_lines = ["import Executable.CoverageEnumeration", "open Datra.Executable.Ordinal"]
     haskell_lines = ["module Main where", "import qualified NaturalEncoding as NE",
-                     "main :: IO ()", "main = do"]
+                     "import DatraOrdinal (ordinal, ordinalCoefficients)", "main :: IO ()", "main = do"]
     count = natural_encoding_checks(lean_lines, haskell_lines)
     run_drivers(lean_lines, haskell_lines)
     print(f"Cross-language natural encoding passed: {count} vectors")
@@ -281,8 +286,9 @@ def run_drivers(lean_lines, haskell_lines):
         haskell_file.write_text(haskell_source)
         subprocess.run([lake, "env", "lean", str(lean_file)], cwd=ROOT, env=env, check=True)
         project = os.environ.get("CABAL_PROJECT", "cabal.project")
+        build = os.environ.get("RUNTIME_BUILD_DIR", "dist-runtime")
         executable = tmp / "fixtures"
-        subprocess.run(["cabal", f"--project-file={project}", "exec", "--", "ghc",
+        subprocess.run(["cabal", f"--project-file={project}", f"--builddir={build}", "exec", "-f-liquid", "--", "ghc",
                         "-v0", "-XGADTs", "-package", "datra-haskell",
                         str(haskell_file),
                         "-outputdir", str(tmp), "-o", str(executable)], cwd=ROOT / "datra-haskell", check=True)

@@ -206,6 +206,22 @@ def compile_guard(check, target, command):
         print(f"Batch completed in {duration}", flush=True)
 
 
+def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
+    assert declaration is not None
+    block = source[declaration.end():].split("\n{-@", 1)[0]
+    assert old in block
+    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
+    if delegate_postcondition:
+        # The independently checked baseline proves the original postcondition.
+        # Use this only for result mutations: delegating a weakened precondition
+        # would test the fixture's signature instead of the library's requirement.
+        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
+        assert definition is not None
+        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
+    return guard
+
+
 ORDINAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -213,6 +229,8 @@ ORDINAL_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 module OrdinalPublicGuard where
 import DatraOrdinal
+import DatraOrdinal.Laws (ordinalDecodeEncode)
+import NaturalEncoding
 import Numeric.Natural (Natural)
 
 {-@ observedSplit :: value:Ordinal
@@ -227,9 +245,53 @@ observedPositions = finiteOrdinalPositions
 {-@ observedProduct :: left:{Ordinal | left == addOrdinals omega (finiteOrdinal 1)} -> {result:Ordinal | result == omegaPower 2} @-}
 observedProduct :: Ordinal -> Ordinal
 observedProduct left = multiplyOrdinals left omega
+
+{-@ observedBounds :: code:Natural ->
+      {result:(Natural, Natural) | fst result <= code && snd result <= code} @-}
+observedBounds :: Natural -> (Natural, Natural)
+observedBounds = unpairNatural
+
+{-@ observedPair :: first:Natural -> second:Natural
+      -> {unpairNatural (pairNatural first second) == (first, second)} @-}
+observedPair :: Natural -> Natural -> ()
+observedPair = unpairPair
+
+{-@ observedCode :: code:Natural
+      -> {pairNatural (fst (unpairNatural code)) (snd (unpairNatural code)) == code} @-}
+observedCode :: Natural -> ()
+observedCode = pairUnpair
+
+{-@ observedList :: values:[Natural]
+      -> {decodeNaturalList (encodeNaturalList values) == values} @-}
+observedList :: [Natural] -> ()
+observedList = decodeEncode
+
+{-@ observedListCode :: code:Natural
+      -> {encodeNaturalList (decodeNaturalList code) == code} @-}
+observedListCode :: Natural -> ()
+observedListCode = encodeDecode
+
+{-@ observedOrdinal :: value:Ordinal -> {result:Ordinal | result == value} @-}
+observedOrdinal :: Ordinal -> Ordinal
+observedOrdinal value =
+  ordinalDecodeEncode value `seq` ordinal (decodeNaturalList (encodeNaturalList (ordinalCoefficients value)))
 """
 
 ORDINAL_PUBLIC_GUARDS = {
+    "ordinal public encoding bounds the first coordinate": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedBounds", "fst result <= code", "fst result > code"),
+    "ordinal public encoding bounds the second coordinate": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedBounds", "snd result <= code", "snd result > code"),
+    "ordinal public encoding recovers both coordinates": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedPair", "== (first, second)", "/= (first, second)"),
+    "ordinal public encoding recovers every pair code": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedCode", "== code", "/= code"),
+    "ordinal public encoding preserves the entire coefficient list": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedList", "== values", "/= values"),
+    "ordinal public encoding recovers every list code": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedListCode", "== code", "/= code"),
+    "ordinal public encoding retains the ordinal": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedOrdinal", "result == value", "result /= value"),
     "ordinal public split retains the finite tail": r"""
 {-@ proofGuard :: value:Ordinal -> {result:(Ordinal, Natural) | fst result == value} @-}
 proofGuard :: Ordinal -> (Ordinal, Natural)
@@ -1066,22 +1128,6 @@ proofGuard :: Folio origin final -> Natural -> Chain [Ordinal]
 proofGuard = pageTraceChain
 """,
 }
-
-def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
-    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
-    assert declaration is not None
-    block = source[declaration.end():].split("\n{-@", 1)[0]
-    assert old in block
-    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
-    if delegate_postcondition:
-        # The independently checked baseline proves the original postcondition.
-        # Use this only for result mutations: delegating a weakened precondition
-        # would test the fixture's signature instead of the library's requirement.
-        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
-        assert definition is not None
-        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
-    return guard
-
 
 CELL_DOMINION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}

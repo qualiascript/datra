@@ -17594,7 +17594,7 @@
         "encodeDecode"
       ],
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"

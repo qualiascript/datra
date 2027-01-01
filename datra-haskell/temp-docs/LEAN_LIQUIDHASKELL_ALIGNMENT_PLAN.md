@@ -34,11 +34,12 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-All 45 `AtlasTransposals` modules are aligned. Check `NaturalEncoding`
-with the existing public ordinal client next. The two inverse laws for
-pairs, the corresponding list laws and normalization of decoded ordinal
-coefficients can share a baseline and one rejection batch. Use the
-existing cross-language fixtures for raw codes and normalized values.
+All 45 `AtlasTransposals` modules are aligned. Check `DatraOrdinal.Internal`
+and `DatraOrdinal.Laws` next. Their four dependencies and targets already
+have valid proof interfaces. The public ordinal client exercises normalized
+coefficients and shares the fixed-width enumeration model with the core
+tests. Review the exact domains of the remaining comparison, addition
+and lookup laws before moving to the dependent Folio transports.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -506,8 +507,8 @@ The inventory check passes with 1,905 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 245 are marked aligned,
-29 partial and 13 pending. Of the partial modules, 16 need proof or observation
+Of 287 inventoried modules, 246 are marked aligned,
+28 partial and 13 pending. Of the partial modules, 15 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -2473,7 +2474,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 16 P-only rows alongside the constructor that consumes its
+Close each of the 15 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2485,7 +2486,7 @@ against their defining modules at final integration.
 
 - The exposed `DatraOrdinal` module defines 11 public operations and seven
   private workers. Its full 89-constraint check and the public client pass,
-  including four rejection cases. `naturalsFrom_bounds` and `finitePositions`
+  including eleven rejection cases. `naturalsFrom_bounds` and `finitePositions`
   establish the finite enumeration bounds. `splitCoefficients_exact` proves
   exact coefficient reconstruction, width, leading coefficient and the
   `hasZeroTail` predicate. `splitFiniteTail_zeroTail` preserves the predicate
@@ -2607,6 +2608,42 @@ Run the 46 worker guards with `GUARD_BATCH_SIZE=20` and
 `GUARD_FILTER='^(chained (region selection|presentation|assembly|owner|canonical|coverage|Dominion) |two-page coverage )'`.
 The five public clients and four GHC scope checks take 14 compiler calls
 on a cold guard cache and none on an unchanged replay.
+
+### Natural encoding and ordinal coefficients
+
+[`NaturalEncoding`](../src/DatraCore/Atlases/Core/NaturalEncoding.hs)
+uses triangular diagonals with the first coordinate as the offset.
+`unpairNaturalFrom` subtracts the current diagonal's width until the
+remaining offset fits. [The Lean pairing model](../../datra-lean/DatraMath/Pairing.lean)
+uses the same recursion. `unpairNaturalGo_bounds` bounds both coordinates.
+The triangular step, strict growth and injectivity proofs justify the
+two inverse directions.
+
+| Haskell law | Lean theorem | Input recovered |
+| --- | --- | --- |
+| `unpairPair` | `unpairNatural_pair` | Both coordinates in their original order |
+| `pairUnpair` | `pair_unpairNatural` | Any natural code |
+| `decodeEncode` | `decode_encode` | The full list, including leading zeros |
+| `encodeDecode` | `encode_decode` | Any list code, including zero |
+| `ordinalDecodeEncode` | `ordinal_decode_encode` | An ordinal from its canonical coefficients |
+
+The [list model](../../datra-lean/Executable/CoverageEnumeration.lean)
+reserves zero for the empty list. Every positive code unpairs its
+predecessor, so the recursive tail code is smaller. The ordinal wrapper
+normalizes only after decoding. For example, 7 decodes to `[0, 1]`, whose
+ordinal has coefficients `[1]`. Fixed-width enumeration instead takes
+its width separately. `coefficientTuple_encode` and
+`encode_coefficientTuple` recover the padded tuple and its code on that
+domain. Width zero admits only code zero.
+
+The [ordinal client](../../scripts/check_proof_guards.py) checks both
+coordinate bounds, both directions for pairs and lists and the public
+ordinal round trip. Its eleven cases need one baseline and one batch.
+The focused [fixture runner](../../scripts/check_fixtures.py) checks nine
+pairs and nine lists in both languages, including ordinal normalization.
+Run `python3 scripts/check_fixtures.py --natural-encoding` after the
+focused core build. Both use `dist-runtime` by default and respect
+`RUNTIME_BUILD_DIR`.
 
 ### Dominion decoding and enumeration
 
@@ -3487,7 +3524,7 @@ alone cannot establish ownership of an arbitrary payload.
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
   clients. The default batch of 16 independent public cases schedules 804
-  compiler calls across 3,245 guards. A batch size of eight schedules 967 calls.
+  compiler calls across 3,252 guards. A batch size of eight schedules 968 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -4028,7 +4065,8 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) | P | Medium | Close the encoding inventory and ordinal integration. |
+| [DatraOrdinal.Internal](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs) | P | Medium | Verify the arithmetic, comparison and fixed-width enumeration declarations with their exact normalization equations. |
+| [DatraOrdinal.Laws](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs) | P | Medium | Close coverage of the exported laws and their precise domains. |
 | [Folio.Presentation](../src/DatraCore/Atlases/Core/Folio/Presentation.hs) | P | Medium | Close constructor/eliminator and interval-transport coverage, including the chosen inverse operations. |
 | [Folio.Internal](../src/DatraCore/Atlases/Core/Folio/Internal.hs) | P | Medium | Close all exposed lookup/transport observations against the exact stored spine. |
 | [Consolidation.Core](../src/DatraCore/Atlases/Core/Consolidation/Core.hs) | P | Medium | Close the remaining observation/interpretation coverage, preserving the exact chosen preimage as well as forward action. |
@@ -4037,8 +4075,6 @@ The work code describes the obligation independently of its effort.
 | [AtlasMap](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs) | P | Medium | Close public observation coverage using the existing checked owner/coverage interface. |
 | [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | Medium | Close complete facade correspondence under compatibility and source-owner agreement. |
 | [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | Medium | Close facade observation coverage rather than bypassing it through LiquidInternal. |
-| [DatraOrdinal.Internal](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs) | P | Medium | Audit remaining arithmetic/comparison/encoding declarations and their normalization equations, rather than treating existing marker coverage as complete. |
-| [DatraOrdinal.Laws](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs) | P | Medium | Close coverage of the exported laws and their precise domains. |
 | [PageElements.TraceChain](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs) | P | Medium | Close the complete scalar-trace/lookup interpretation; this is not certification of an arbitrary existential cell payload. |
 | [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Medium | Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
 | [PageElements](../src/DatraCore/Atlases/Core/PageElements/PageElements.hs) | P | Medium | Close public-interface coverage and prove retained observations without exposing private constructors. |
