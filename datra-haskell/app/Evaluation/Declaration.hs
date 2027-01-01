@@ -31,7 +31,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import DatraLanguage.AST
-  ( Expression (..)
+  ( BranchIndex
+  , Expression (..)
   , StringTemplateInterpolation
   , attachedFunctionSignature
   )

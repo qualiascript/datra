@@ -76,7 +76,6 @@ import SyntaxRewriting.Types
   , ObservedCapture
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation
   , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)

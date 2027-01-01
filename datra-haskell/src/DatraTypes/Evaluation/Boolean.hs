@@ -25,6 +25,7 @@ import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (FunctionEvaluationFailed)
   )
+import Evaluation.Identifier (DeclarationWrapper (..), classifyDeclarationWrapper)
 import Evaluation.Inhabitation (FederationInhabitation (..))
 import Evaluation.Numerical (decideOrderComparison, numericallyEquivalent)
 import Evaluation.Specification.Decision (Decision (..))
@@ -43,15 +44,17 @@ classifyBooleanValue
   :: InterpretedValue
   -> Either InterpretingError BooleanValueView
 classifyBooleanValue value =
-  case booleanFromSemantics (interpretedSemantics value) of
-    Just flag -> Right (ConcreteBoolean flag)
-    Nothing -> case interpretedInhabitant value of
-      Just (bound, term) -> do
-        boolType <- makeBooleanType
-        case decideValueSubfederation bound boolType of
-          DecisionProved () -> Right (OpenBoolean term)
-          _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  case classifyDeclarationWrapper value of
+    PrivateDeclarationValue _ underlying -> classifyBooleanValue underlying
+    _ -> case booleanFromSemantics (interpretedSemantics value) of
+      Just flag -> Right (ConcreteBoolean flag)
+      Nothing -> case interpretedInhabitant value of
+        Just (bound, term) -> do
+          boolType <- makeBooleanType
+          case decideValueSubfederation bound boolType of
+            DecisionProved () -> Right (OpenBoolean term)
+            _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | The runtime Boolean carrier mirrors the two one-value branches defined by
 -- std.datra, and deliberately owns no source name or AST presentation.

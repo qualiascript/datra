@@ -345,6 +345,8 @@ residualClauses store = activeBinary ++ activeLarge
       | (p, q) <- impBinaryPairs store
       , not (litIsTrue p store)
       , not (litIsTrue q store)
+      , not (litIsFalse p store)
+      , not (litIsFalse q store)
       ]
     activeLarge =
       [ live

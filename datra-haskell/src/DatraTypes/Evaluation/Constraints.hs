@@ -24,7 +24,7 @@ module Evaluation.Constraints
 
 import BooleanType (DatraBoolean (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.SlotIndex
@@ -48,6 +48,7 @@ import Evaluation.Constraints.Implication
   , isLiteralForced
   , litAtom
   , litPolarity
+  , lookupLitTruth
   , makeLit
   , negateLit
   , residualClauses
@@ -570,15 +571,16 @@ propagateClausesFromDomain sc =
   scanLits (concat (residualClauses (constraintImplication sc))) sc
   where
     scanLits [] cur = Right (ConstraintsConsistent cur)
-    scanLits (lit : rest) cur =
-      case decodeLit cur lit of
-        Nothing -> scanLits rest cur
-        Just term -> do
-          dec <- decideTermTruthDirect cur term
-          case dec of
-            DecisionProved () -> forceLit lit cur
-            DecisionRefuted -> forceLit (negateLit lit) cur
-            DecisionUndecidable -> scanLits rest cur
+    scanLits (lit : rest) cur
+      | isJust (lookupLitTruth lit (constraintImplication cur)) = scanLits rest cur
+      | otherwise = case decodeLit cur lit of
+          Nothing -> scanLits rest cur
+          Just term -> do
+            dec <- decideTermTruthDirect cur term
+            case dec of
+              DecisionProved () -> forceLit lit cur
+              DecisionRefuted -> forceLit (negateLit lit) cur
+              DecisionUndecidable -> scanLits rest cur
 
     forceLit targetLit cur =
       case assertUnitLit targetLit (constraintImplication cur) of
