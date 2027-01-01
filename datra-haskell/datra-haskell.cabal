@@ -424,6 +424,7 @@ library
         DataTransformation.LiquidInternal
         DataTransversal.Internal
         StableDataTransversal.Internal
+        StableDataTransversal.Representative
         StableConfederalData.Internal
         HorizontalSum.Internal
         StableConfederalDataMonoidal.Internal

@@ -2,7 +2,6 @@
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
-{-# LANGUAGE TypeFamilyDependencies #-}
 
 -- | Hidden representation of presheaves on stable Atlas transversals.
 module StableDataTransversal.Internal
@@ -26,22 +25,15 @@ module StableDataTransversal.Internal
   , stableDataTransversalExtensionFunctor
   ) where
 
-import Atlas (AtlasHom, AtlasWitness, composeAtlasHoms)
+import Atlas (AtlasHom, AtlasWitness)
 import Control.Category (Category (..))
 import Data.Kind (Type)
-import DataTransformation
-  ( DataTransformation
-  , DataTransformationHom
-  , dataTransformation
-  , dataTransformationHom
-  )
+import DataTransformation (DataTransformation, DataTransformationHom)
 import Prelude hiding ((.), id)
 import StableAtlasTransversal (StableAtlasTransversal)
-
--- | Interpret a defunctionalized stable Data-transversal carrier at an Atlas.
-type family StableDataTransversalValue
-  (values :: Type)
-  (atlas :: Type) = (value :: Type) | value -> values atlas
+import StableDataTransversal.Representative
+  ( StableDataTransversalValue, LeftKanExtensionValue (..), Presentation (..)
+  , representativePresheaf, representativeHom )
 
 type role StableDataTransversal nominal
 data StableDataTransversal (values :: Type) = StableDataTransversal
@@ -167,25 +159,14 @@ instance Category StableDataTransversalHom where
 -- transversals to all Atlas morphisms.
 type ExtendedStableDataTransversal stableValues = LeftKanExtensionValue stableValues
 
--- | One coend presentation @[A -> i(B), value in F(B)]@.  Haskell retains a
--- representative of the mathematical quotient; the coend relation is
--- proof-irrelevant at runtime, so eliminators must be invariant under stable
--- reindexing of the represented value.
-type role LeftKanExtensionValue nominal nominal
-data LeftKanExtensionValue stableValues source where
-  LeftKanExtensionValue
-    :: AtlasWitness target
-    -> AtlasHom source target
-    -> StableDataTransversalValue stableValues target
-    -> LeftKanExtensionValue stableValues source
-
 -- ALIGN: STADATRAV-REPRESENT.
 leftKanExtensionValue
   :: AtlasWitness target
   -> AtlasHom source target
   -> StableDataTransversalValue stableValues target
   -> LeftKanExtensionValue stableValues source
-leftKanExtensionValue = LeftKanExtensionValue
+leftKanExtensionValue witness arrow value =
+  LeftKanExtensionValue (Presentation witness arrow value)
 
 -- ALIGN: STADATRAV-ELIM.
 -- ALIGN: STADATRAV-MOVE.
@@ -198,7 +179,7 @@ withLeftKanExtensionValue
        -> result)
   -> result
 withLeftKanExtensionValue
-    (LeftKanExtensionValue target arrow value) useValue =
+    (LeftKanExtensionValue (Presentation target arrow value)) useValue =
   useValue target arrow value
 
 -- | Left Kan extend a presheaf on the wide stable-transversal subcategory to
@@ -210,15 +191,7 @@ withLeftKanExtensionValue
 extendStableDataTransversalToDataTransformation
   :: StableDataTransversal stableValues
   -> DataTransformation (ExtendedStableDataTransversal stableValues)
-extendStableDataTransversalToDataTransformation _ =
-  dataTransformation
-    (\arrow (LeftKanExtensionValue target represented value) ->
-      LeftKanExtensionValue
-        target
-        (composeAtlasHoms represented arrow)
-        value)
-    (const ())
-    (\_ _ _ -> ())
+extendStableDataTransversalToDataTransformation _ = representativePresheaf
 
 -- | The arrow action of left Kan extension.  It changes only the stored
 -- presheaf value and retains the representing Atlas arrow.
@@ -230,13 +203,7 @@ extendStableDataTransversalHomToDataTransformation
        (ExtendedStableDataTransversal source)
        (ExtendedStableDataTransversal target)
 extendStableDataTransversalHomToDataTransformation
-    (PrimitiveStableDataTransversalHom source target component _) =
-  dataTransformationHom
-    (extendStableDataTransversalToDataTransformation source)
-    (extendStableDataTransversalToDataTransformation target)
-    (\(LeftKanExtensionValue witness represented value) ->
-      LeftKanExtensionValue witness represented (component value))
-    (\_ _ -> ())
+    (PrimitiveStableDataTransversalHom _ _ component _) = representativeHom component
 extendStableDataTransversalHomToDataTransformation
     IdentityStableDataTransversalHom = id
 extendStableDataTransversalHomToDataTransformation

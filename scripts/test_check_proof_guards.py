@@ -436,6 +436,20 @@ class BatchedGuardTests(unittest.TestCase):
                 self.assertIn("Predicate p c a", weakened)
                 self.assertIn(r"(\_ ", weakened)
 
+    def test_kan_representative_checks_the_packaged_maps_and_both_endpoints(self):
+        source = guards.KAN_REPRESENTATIVE_PUBLIC_SOURCE
+        cases = guards.KAN_REPRESENTATIVE_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 7)
+        self.assertIn("mapDataTransformation representativePresheaf f", baseline.source)
+        self.assertIn("Presentation owner (presheafCompose path f) x", baseline.source)
+        self.assertIn("Presentation owner path (k x)", baseline.source)
+        self.assertIn("h == representativeHom k", baseline.source)
+        self.assertIn("dataTransformationHomNaturality (observedHom k)", baseline.source)
+        self.assertNotIn("import StableDataTransversal.Internal", baseline.source)
+        for endpoint in ("Source", "Target"):
+            self.assertIn(f"presheaf{endpoint} h /= Just representativePresheaf", batch.source)
+
     def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
         source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
         cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS

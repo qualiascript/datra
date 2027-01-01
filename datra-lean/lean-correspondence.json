@@ -14590,6 +14590,55 @@
       "lean_declaration": "naturality"
     },
     {
+      "id": "STADATRAV-RAW-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "reindexRepresentative",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "reindex"
+    },
+    {
+      "id": "STADATRAV-RAW-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "representativeIdentity",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "reindex_identity"
+    },
+    {
+      "id": "STADATRAV-RAW-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "representativeComposition",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "reindex_composition"
+    },
+    {
+      "id": "STADATRAV-RAW-PRESHEAF",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "representativePresheaf",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "presheaf"
+    },
+    {
+      "id": "STADATRAV-RAW-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "mapRepresentative",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "mapReport"
+    },
+    {
+      "id": "STADATRAV-RAW-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "representativeNaturality",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "mapReport_naturality"
+    },
+    {
+      "id": "STADATRAV-RAW-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "haskell_declaration": "representativeHom",
+      "lean_namespace": "Datra.Executable.StableDataTransversal.Raw",
+      "lean_declaration": "reportHom"
+    },
+    {
       "id": "STADATRAV-REPRESENT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
       "haskell_declaration": "leftKanExtensionValue",
@@ -18119,12 +18168,37 @@
       ]
     },
     {
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs",
+      "module": "StableDataTransversal.Representative",
+      "reflected": [
+        "reindexRepresentative",
+        "representativeIdentity",
+        "representativeComposition",
+        "representativePresheaf",
+        "mapRepresentative",
+        "representativeNaturality",
+        "representativeHom"
+      ],
+      "opaque_reflected": [],
+      "types": [
+        "LeftKanExtensionValue",
+        "Presentation"
+      ],
+      "aliases": [],
+      "refinements": [
+        "representativeIdentity",
+        "representativeComposition",
+        "representativeNaturality"
+      ],
+      "lean_target": "Datra.Executable.StableDataTransversal.Raw",
+      "coverage": "aligned"
+    },
+    {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs",
       "module": "StableDataTransversal.Internal",
       "types": [
         "StableDataTransversal",
         "StableDataTransversalHom",
-        "LeftKanExtensionValue",
         "StableDataTransversalExtensionFunctor"
       ],
       "reflected": [],
@@ -24759,6 +24833,9 @@
       "Datra.Executable.StableDataTransversal.lookupPath",
       "Datra.Executable.StableDataTransversal.lookupEquiv",
       "Datra.Executable.StableDataTransversal.hom_between",
+      "Datra.Executable.StableDataTransversal.Raw.primitive_lookup",
+      "Datra.Executable.StableDataTransversal.Raw.reportHom_between",
+      "Datra.Executable.StableDataTransversal.Raw.reportHom_component",
       "Datra.Executable.StableDataTransversal.Raw.map_identity",
       "Datra.Executable.StableDataTransversal.Raw.map_reindex",
       "Datra.Executable.StableDataTransversal.Raw.cannot_observe_target",

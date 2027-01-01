@@ -51,8 +51,8 @@ off-image successes and project all four laws from the same record.
 All 117 modules needed by `Charter.Map.Witness` also occur in the
 167-module public `Charter` build. The intervening roots
 `Charter.Adjunction` and `Charter.Internal` need 160 and 166 modules.
-With 133 checks cached through `Charter.Counit.Coverage`, the three larger closures
-need 27, 33 and 34 additional checks respectively. These counts overlap.
+With 141 checks cached through `Charter.Map.Forget`, the three larger closures
+need 19, 25 and 26 additional checks respectively. These counts overlap.
 Each Dominion constructor shares 84 dependencies with the witness.
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
@@ -66,7 +66,7 @@ sum has a checked executable model and needs the public Haskell contracts.
 Federation separation has a native proof for both branches. Its Haskell
 constructor still accepts a raw hint without the separation evidence. All twelve
 `AtlasSequence` modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has seven aligned and seven partial modules.
+`DataTransformations` has eight aligned and seven partial modules.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) and
 [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
 have verified quotient models. Their public observers need checked lookup
@@ -531,11 +531,11 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,184 registered correspondences and zero
+The inventory check passes with 2,191 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 287 inventoried modules have executable models. Of these, 268 are
+All 288 inventoried modules have executable models. Of these, 269 are
 aligned and 19 are partial. Thirteen need construction or contract work.
 Four need representation changes for federation separation, stable Kan
 observations, the Day tensor and the commutative monad. Both Kleisli
@@ -544,8 +544,8 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 2,162 distinct qualified Lean names in the
-manifest and checks the axioms of 1,812 declarations. Its selection covers
+The native audit resolves all 2,169 distinct qualified Lean names in the
+manifest and checks the axioms of 1,822 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -553,7 +553,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,658 use only
+Of these declarations, 154 require no axioms. The other 1,668 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -561,9 +561,9 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,812 roots and 657 other name checks. The
-shared run with 97 individual Day, monad and Kleisli checks took 28.2 seconds,
-including 14.1 seconds of cooling.
+Both modes select the same 1,822 roots and 657 other name checks. The
+shared run with 19 individual Kan checks took 7.7 seconds,
+including 2.3 seconds of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1520,6 +1520,7 @@ memory-constrained export. Resource settings alone do not force a check.
 | `DatraOrdinal` | 0 / 4 | — | 0 |
 | `Atlas` | 0 / 40 | — | 0 |
 | `DataTransversal` | 0 / 79 | — | 0 |
+| `StableDataTransversal.Representative` | 0 / 40 | — | 0 |
 | `AtlasCoveredPageElement` | 0 / 47 | — | 0 |
 | `AtlasSequence.Inclusion` | 15 / 59 | 400 s | 0 |
 | `AtlasSequence.Morphism` | 17 / 61 | 472 s | 0 |
@@ -1546,10 +1547,10 @@ memory-constrained export. Resource settings alone do not force a check.
 | `DomanialInclusion.Internal` | 33 / 119 | 3,749 s | 0 |
 | `DomanialInclusion` | 41 / 127 | 5,064 s | 0 |
 | `Charter.Map.Witness` | 0 / 117 | — | 0 |
-| `Charter.Adjunction` | 27 / 160 | 3,346 s | 0 |
-| `Charter.Internal` | 33 / 166 | 4,154 s | 0 |
-| `Charter` | 34 / 167 | 4,335 s | 0 |
-| `DomanialInclusion` + `Charter` | 75 / 208 | 9,399 s | 0 |
+| `Charter.Adjunction` | 19 / 160 | 2,771 s | 0 |
+| `Charter.Internal` | 25 / 166 | 3,578 s | 0 |
+| `Charter` | 26 / 167 | 3,760 s | 0 |
+| `DomanialInclusion` + `Charter` | 67 / 208 | 8,824 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 39 / 99 | 1,844 s | 0 |
 | `AtlasMerge` | 27 / 87 | 1,171 s | 0 |
 | `AtlasConfederation.Presentation` | 2 / 42 | 17 s | 0 |
@@ -1884,13 +1885,28 @@ evaluates `β` at the stored report and then applies `G` along the stored arrow.
 `universal` proves this is a left Kan extension and `extensionIso` compares
 the whole functor with `StaDaTrav.extendToDaTra`, including its arrow action.
 
-At executable Atlases, `Raw.present_reindex` interprets the actual
-`composeAtlasHoms` call. The presheaf composition law uses `presheafCompose`,
-which can retain a left identity. `finite_presheafCompose` proves that the two
-compositions have the same finite interpretation. `Raw.move_lookup` uses the
-exact underlying hom of the stable transversal. `Raw.present_map` retains
-the witness and represented arrow and maps the report. These comparisons
-require reports and transformations from lawful semantic presheaves.
+[The representative presheaf](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Representative.hs)
+stores the witness, arrow and report with one common target. It uses the
+same `presheafCompose` as Yoneda. For a primitive `f`, the path
+`presheafCompose id f` has an extra identity node. `composeAtlasHoms id f`
+returns `f`. The presheaf law requires both lookups to produce the same
+representative even with identity as the stored arrow. `Raw.primitive_lookup`
+proves the paths differ and their actions agree. `Raw.reindex_identity` and
+`Raw.reindex_composition` establish the two laws on complete stored values.
+
+`Raw.present_reindex` uses `finite_presheafCompose` to interpret this action.
+`Raw.move_lookup` uses the underlying hom of the actual stable transversal.
+`Raw.reportHom_between` fixes both presheaf endpoints. The report map
+preserves the witness and path and commutes with every reindexing.
+`Raw.present_map` identifies its action on lawful reports after quotienting.
+
+The full representative check passes nine constraints and reuses all 40
+interfaces on repeat. `KanRepresentativePublicGuard` checks the actual
+packaged lookup and report map, both laws, both endpoints and naturality.
+The positive client and its seven rejections take two compiler calls
+and reuse both results on repeat. This checks the action on stored
+presentations. Descending to the quotient additionally requires the
+stable lookup law.
 
 For reports that are stable arrows into a fixed target, `lookupEquiv` proves
 that the full composite Atlas arrow determines the quotient value.
@@ -4215,8 +4231,17 @@ checks the baseline and 25 rejections in two calls. Both checks are reusable.
 The full lift checks pass 27 constraints in `Charter.Lift`, 172 in
 `Charter.Lift.WitnessConstruction` and 41 in `Charter.Lift.Witness`.
 `Charter.Functor.Object` passes both constraints. `Charter.Counit` passes
-438 constraints and `Charter.Counit.Coverage` passes 98. The adjunction client
-requires the complete public closure, including the image and equality laws.
+438 constraints and `Charter.Counit.Coverage` passes 98. The checked
+`chartCounit` and `chartLower` assemblies pass 27 and 43 constraints.
+`AtlasTransversal.Index.Laws` passes eight and `Charter.Image` passes six.
+
+The complete native image of a composite agrees with the two successive
+images at the actual intermediate owner. `Charter.Image.Composition`
+passes 203 constraints. Forgetting the charted cache recovers the original
+action and the image of the materialized arrow. The full checks pass 39
+constraints in `Charter.Map.Image.Forget`, 101 in `Charter.Map.Observation`
+and 142 in `Charter.Map.Forget`. The adjunction client requires the complete
+public closure, including the image and equality laws.
 
 In [Lean](../../datra-lean/Executable/Atlas/CharterTransversal.lean),
 `cachedMapForWitness` retains the raw order, inverse and coverage operation.
@@ -4719,10 +4744,10 @@ make -C datra-haskell verify-liquid-plan MODULES=Atlas
 GHCRTS='-M30G -K1G' make verify-proof-guards \
   GUARD_CLIENTS=AtlasFacadePublicGuard GUARD_BATCH_SIZE=37 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES=DataTransversal
-make -C datra-haskell verify-liquid-focused MODULES=DataTransversal MAX_CHECKS=2
+make -C datra-haskell verify-liquid-plan MODULES='DataTransversal StableDataTransversal.Representative'
+make -C datra-haskell verify-liquid-focused MODULES='DataTransversal StableDataTransversal.Representative' MAX_CHECKS=2
 GHCRTS='-M30G -K1G' make verify-proof-guards \
-  GUARD_CLIENTS=DataTransversalPublicGuard GUARD_BATCH_SIZE=21 \
+  GUARD_CLIENTS='DataTransversalPublicGuard KanRepresentativePublicGuard' GUARD_BATCH_SIZE=21 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=DataTransformationMap
 make -C datra-haskell verify-liquid-focused MODULES=DataTransformationMap MAX_CHECKS=4

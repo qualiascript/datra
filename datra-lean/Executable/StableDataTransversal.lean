@@ -289,11 +289,58 @@ namespace Raw
 
 variable {V W U : Atlas → Type t}
 
+-- ALIGN: STADATRAV-RAW-ACTION.
 def reindex (f : Atlas.Hom A D) (p : Raw V D) : Raw V A :=
-  ⟨p.target, AtlasHom.composeAtlasHoms p.arrow f, p.value⟩
+  ⟨p.target, AtlasHom.presheafCompose p.arrow f, p.value⟩
+
+-- ALIGN: STADATRAV-RAW-IDENTITY.
+theorem reindex_identity (p : Raw V A) : p.reindex .identity = p := rfl
+
+-- ALIGN: STADATRAV-RAW-COMPOSITION.
+theorem reindex_composition (g : Atlas.Hom D E) (f : Atlas.Hom A D) (p : Raw V E) :
+    p.reindex (AtlasHom.presheafCompose g f) = (p.reindex g).reindex f := by
+  simp only [reindex, AtlasHom.presheafAssociativity]
+
+-- ALIGN: STADATRAV-RAW-PRESHEAF.
+def presheaf (V : Atlas → Type t) : DataTransformation Atlas.Morphism (Raw V) where
+  storedAction := ⟨reindex⟩
+  identity := reindex_identity
+  composition := reindex_composition
+
+/-- Storing a leading identity on a primitive changes its syntax. Both ways
+of looking up that path must still give exactly the same representative. -/
+theorem primitive_lookup (f : Atlas.Morphism A D) (p : Raw V D) :
+    (AtlasHom.presheafCompose .identity (.primitive f) ≠
+      AtlasHom.composeAtlasHoms .identity (.primitive f)) ∧
+    p.reindex (AtlasHom.presheafCompose .identity (.primitive f)) =
+      p.reindex (AtlasHom.composeAtlasHoms .identity (.primitive f)) := by
+  constructor
+  · intro h
+    cases h
+  · rw [reindex_composition, reindex_identity, AtlasHom.composeAtlasHoms_left_identity]
+
+-- ALIGN: STADATRAV-RAW-MAP.
+def mapReport (k : ∀ {X}, V X → W X) (p : Raw V A) : Raw W A :=
+  ⟨p.target, p.arrow, k p.value⟩
+
+-- ALIGN: STADATRAV-RAW-NATURALITY.
+theorem mapReport_naturality (k : ∀ {X}, V X → W X) (f : Atlas.Hom A D) (p : Raw V D) :
+    mapReport k ((presheaf V).action f p) = (presheaf W).action f (mapReport k p) := rfl
+
+-- ALIGN: STADATRAV-RAW-HOM.
+def reportHom (k : ∀ {X}, V X → W X) : DataTransformationHom Atlas.Morphism (Raw V) (Raw W) :=
+  .primitive (dataTransformationNatural (presheaf V) (presheaf W) (fun {_} => mapReport k)
+    (mapReport_naturality k))
+
+theorem reportHom_between (k : ∀ {X}, V X → W X) :
+    DataTransformationHom.Between (reportHom k) (presheaf V) (presheaf W) :=
+  .concrete trivial rfl rfl
+
+theorem reportHom_component (k : ∀ {X}, V X → W X) (p : Raw V A) :
+    component (reportHom k) p = mapReport k p := rfl
 
 def map (h : Hom Atlas.StableTransversal V W) (p : Raw V A) : Raw W A :=
-  ⟨p.target, p.arrow, component h p.value⟩
+  mapReport (fun {_} => component h) p
 
 theorem map_identity (p : Raw V A) :
     p.map (DataTransformationHom.identityHom V) = p := rfl
@@ -302,7 +349,7 @@ theorem map_identity (p : Raw V A) :
 theorem map_compose (g : Hom Atlas.StableTransversal W U)
     (f : Hom Atlas.StableTransversal V W) (p : Raw V A) :
     p.map (DataTransformationHom.compose g f) = (p.map f).map g := by
-  simp only [map, TransversalPresheaf.apply_compose]
+  simp only [map, mapReport, TransversalPresheaf.apply_compose]
 
 theorem map_reindex (h : Hom Atlas.StableTransversal V W) (f : Atlas.Hom A D) (p : Raw V D) :
     (p.reindex f).map h = (p.map h).reindex f := rfl
@@ -374,7 +421,7 @@ def extendHom (η : F ⟶ F') : DataTransformationHom Atlas.Morphism (Extended F
 -- ALIGN: STADATRAV-REINDEX.
 theorem Raw.present_reindex (f : Atlas.Hom A D) (p : Raw (Reports F) D) :
     (p.reindex f).present = (extend F).action f p.present := by
-  simp only [Raw.reindex, Raw.present, Atlas.Hom.finiteSemantics_compose]
+  simp only [Raw.reindex, Raw.present, finite_presheafCompose]
   rfl
 
 -- ALIGN: STADATRAV-REPORT.

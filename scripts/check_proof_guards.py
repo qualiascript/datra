@@ -2085,6 +2085,89 @@ for method in ("Map", "Endpoints", "Transport"):
             ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, f"ClientValid a (arrow{side} h)", "True")
 
 
+KAN_REPRESENTATIVE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--fast" @-}
+{-@ LIQUID "--etabeta" @-}
+{-@ LIQUID "--ple-local" @-}
+module KanRepresentativePublicGuard where
+import Atlas.Presheaf (AtlasHom, presheafIdentity, presheafCompose)
+import Atlas.Witness (AtlasWitness)
+import DataTransformation
+import StableDataTransversal.Representative
+
+{-@ ple observedReindex @-}
+{-@ observedReindex :: owner:AtlasWitness t -> path:AtlasHom y t
+      -> x:StableDataTransversalValue v t -> f:AtlasHom z y
+      -> {result:LeftKanExtensionValue v z |
+           result == LeftKanExtensionValue (Presentation owner (presheafCompose path f) x)} @-}
+observedReindex :: AtlasWitness t -> AtlasHom y t
+  -> StableDataTransversalValue v t -> AtlasHom z y -> LeftKanExtensionValue v z
+observedReindex owner path x f = mapDataTransformation representativePresheaf f
+  (LeftKanExtensionValue (Presentation owner path x))
+
+{-@ observedIdentity :: p:LeftKanExtensionValue v x
+      -> {mapDataTransformation representativePresheaf presheafIdentity p == p} @-}
+observedIdentity :: LeftKanExtensionValue v x -> ()
+observedIdentity = dataTransformationIdentity representativePresheaf
+
+{-@ observedComposition :: g:AtlasHom y z -> f:AtlasHom x y -> p:LeftKanExtensionValue v z
+      -> {mapDataTransformation representativePresheaf (presheafCompose g f) p
+           == mapDataTransformation representativePresheaf f
+                (mapDataTransformation representativePresheaf g p)} @-}
+observedComposition :: AtlasHom y z -> AtlasHom x y -> LeftKanExtensionValue v z -> ()
+observedComposition = dataTransformationComposition representativePresheaf
+
+{-@ ple observedHom @-}
+{-@ observedHom :: k:(forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+      -> {h:DataTransformationHom (LeftKanExtensionValue v) (LeftKanExtensionValue w) |
+           h == representativeHom k && presheafCompatible h && not (transformationIdentity h)
+           && presheafSource h == Just representativePresheaf
+           && presheafTarget h == Just representativePresheaf} @-}
+observedHom :: (forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+  -> DataTransformationHom (LeftKanExtensionValue v) (LeftKanExtensionValue w)
+observedHom k = representativeHom k
+
+{-@ ple observedComponent @-}
+{-@ observedComponent :: k:(forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+      -> owner:AtlasWitness t -> path:AtlasHom y t -> x:StableDataTransversalValue v t
+      -> {result:LeftKanExtensionValue w y |
+           result == LeftKanExtensionValue (Presentation owner path (k x))} @-}
+observedComponent :: (forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+  -> AtlasWitness t -> AtlasHom y t -> StableDataTransversalValue v t -> LeftKanExtensionValue w y
+observedComponent k owner path x = mapDataTransformationHom (representativeHom k)
+  (LeftKanExtensionValue (Presentation owner path x))
+
+{-@ ple observedSquare @-}
+{-@ observedSquare :: k:(forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+      -> f:AtlasHom x y -> p:LeftKanExtensionValue v y
+      -> {mapDataTransformationHom (representativeHom k) (mapDataTransformation representativePresheaf f p)
+            == mapDataTransformation representativePresheaf f (mapDataTransformationHom (representativeHom k) p)} @-}
+observedSquare :: (forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+  -> AtlasHom x y -> LeftKanExtensionValue v y -> ()
+observedSquare k f p = dataTransformationHomNaturality (observedHom k) f p
+"""
+KAN_REPRESENTATIVE_PUBLIC_GUARDS = {
+    "Kan representative " + label: public_observation_guard(
+        KAN_REPRESENTATIVE_PUBLIC_SOURCE, "observed" + method, equality, equality.replace("==", "/="),
+        delegate_postcondition=True)
+    for label, method, equality in (
+        ("reindexes the stored arrow", "Reindex", "result =="),
+        ("retains the complete value at identity", "Identity", "p == p"),
+        ("preserves the order of two lookups", "Composition", "== mapDataTransformation"),
+        ("uses the source action", "Hom", "presheafSource h =="),
+        ("uses the target action", "Hom", "presheafTarget h =="),
+        ("maps only the report", "Component", "result =="),
+        ("commutes with report maps", "Square", "== mapDataTransformation"),
+    )
+}
+
+
 DATA_TRANSVERSAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -32427,6 +32510,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
         check_group(ATLAS_FACADE_PUBLIC_SOURCE, ATLAS_FACADE_PUBLIC_GUARDS)
         check_group(DATA_TRANSVERSAL_PUBLIC_SOURCE, DATA_TRANSVERSAL_PUBLIC_GUARDS)
+        check_group(KAN_REPRESENTATIVE_PUBLIC_SOURCE, KAN_REPRESENTATIVE_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
