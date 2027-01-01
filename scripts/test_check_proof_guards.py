@@ -1422,29 +1422,32 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertEqual(len(mutated), 1)
             self.assertIn("/= mapMaterializedTransversalImage", mutated[0])
         cases = list(guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.items())
-        self.assertEqual(len(cases), 40)
-        batches = guard_batches(source, cases, 20)
-        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 20), (True, 20)])
+        self.assertEqual(len(cases), 42)
+        batches = guard_batches(source, cases, 21)
+        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 21), (True, 21)])
 
     def test_adjunction_client_applies_the_public_maps_with_their_original_evidence(self):
         source = guards.CHARTER_ADJUNCTION_PUBLIC_SOURCE
         self.assertNotIn("import Charter.", source)
-        for worker, method, operation, result, premise in (
+        for worker, method, operation, result, premises in (
             (guards.CHARTER_MAP_WITNESS_PUBLIC_SOURCE, "observedFunctor", "charterFunctorHom",
-             "chartMap", "CharterWitnessOwned"),
+             "chartMap", ("CharterWitnessOwned", "CharterWitnessBackward", "CharterWitnessLeftInverse")),
             (guards.CHARTER_LIFT_WITNESS_PUBLIC_SOURCE, "observedHomMap", "chartHomEquivTo",
-             "chartLift", "CharterWitnessOwned"),
+             "chartLift", ("CharterWitnessOwned",)),
             (guards.CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom", "chartHomEquivFrom",
-             "composeAtlasTransversals", "CounitLeftInverse"),
+             "composeAtlasTransversals", ("CounitLeftInverse",)),
         ):
             original = guards.public_observation(worker, method).strip()
             self.assertIn(original, source)
             self.assertIn(f"{method} = {operation}", original)
             cases = [case for case in guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.values()
                      if f"proofGuard = {operation}" in case]
-            self.assertEqual(len(cases), 2)
-            self.assertTrue(any(f"result /= {result}" in case and premise in case for case in cases))
-            self.assertTrue(any(f"result == {result}" in case and premise not in case for case in cases))
+            self.assertEqual(len(cases), len(premises) + 1)
+            self.assertTrue(any(f"result /= {result}" in case and all(p in case for p in premises)
+                                for case in cases))
+            dropped = [tuple(p for p in premises if p not in case) for case in cases
+                       if f"result == {result}" in case]
+            self.assertCountEqual(dropped, [(p,) for p in premises])
 
     def test_result_delegation_preserves_the_mutated_signature(self):
         source = """

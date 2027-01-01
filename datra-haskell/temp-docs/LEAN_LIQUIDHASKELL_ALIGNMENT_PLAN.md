@@ -3924,10 +3924,13 @@ internal. Verify this public root before the combined client. Through
 `Charter` alone, the client applies `charterFunctorHom`, `chartHomEquivTo`
 and `chartHomEquivFrom`. It compares their results with `chartMap`,
 `chartLift` and composition with the counit. Each operation also has a
-case that drops the required owner or inverse evidence. The same client
-projects all four laws from both `cartographyAdjunction` and
-`cartographyLemma`. GHC accepts the baseline and all 40 negative cases.
-LiquidHaskell still needs to accept the baseline and reject each case.
+case that drops the required owner or inverse evidence. For
+`charterFunctorHom`, two independent cases remove the requirement that
+the decoder return certified data and the law that it recover covered
+inputs. The same client projects all four laws from both
+`cartographyAdjunction` and `cartographyLemma`. GHC accepts the baseline
+and all 42 negative cases. LiquidHaskell still needs to accept the
+baseline and reject each case.
 
 `checkCartographyLaws` applies both inverse laws and both naturality laws
 from each export. It checks the actual images independently, including
@@ -4171,9 +4174,9 @@ make -C datra-haskell verify-liquid-plan \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(indexed (native|ordered) construction |charted (ordered|image) coverage |[Cc]harter (coverage |lift inverse ))' \
   GUARD_BATCH_SIZE=20 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# Run once the public facade is current. Two baselines and 51 rejections take five calls.
+# Run once the public facade is current. Two baselines and 53 rejections take five calls.
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
-  GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=20 \
+  GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=21 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Exact primitive image and retained owning component (two compiler calls)
 GHCRTS='-M32G -c -K1G -F1.2' make verify-proof-guards \

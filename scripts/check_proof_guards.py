@@ -17248,6 +17248,24 @@ observedFunctor :: AtlasWitness source -> AtlasWitness target -> AtlasTransversa
 observedFunctor = charterFunctorHom
 """
 
+def charter_decoder_guards(source, operation, label):
+    """Weaken the supplied decoder and its left-inverse law independently."""
+    return {
+        f'{label} requires certified inverse results': public_observation_guard(
+            source, operation,
+            'backward:CharterWitnessBackward (AtlasObjectAtlasScope source)\n'
+            '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness',
+            'backward:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
+            '           -> AtlasObjectCellData source cell -> Maybe (ChartedCellData source cell))'),
+        f'{label} requires the supplied inverse law': public_observation_guard(
+            source, operation,
+            'leftInverse:CharterWitnessLeftInverse (AtlasObjectAtlasScope source)\n'
+            '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness backward',
+            'leftInverse:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
+            '           -> ChartedCellData source cell -> ())'),
+    }
+
+
 CHARTER_MAP_WITNESS_PUBLIC_GUARDS = {
     'charted map witness retains the complete raw construction': public_observation_guard(
         CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
@@ -17279,18 +17297,7 @@ CHARTER_MAP_WITNESS_PUBLIC_GUARDS = {
     'charted map witness requires agreeing input owners': public_observation_guard(
         CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
         'CharterWitnessOwned sourceWitness targetWitness arrow', 'True'),
-    'charted map witness requires certified inverse results': public_observation_guard(
-        CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
-        'backward:CharterWitnessBackward (AtlasObjectAtlasScope source)\n'
-        '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness',
-        'backward:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
-        '           -> AtlasObjectCellData source cell -> Maybe (ChartedCellData source cell))'),
-    'charted map witness requires the supplied inverse law': public_observation_guard(
-        CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
-        'leftInverse:CharterWitnessLeftInverse (AtlasObjectAtlasScope source)\n'
-        '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness backward',
-        'leftInverse:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
-        '           -> ChartedCellData source cell -> ())'),
+    **charter_decoder_guards(CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap', 'charted map witness'),
     'charted map witness functor retains the complete arrow': public_observation_guard(
         CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedFunctor',
         'result == chartMap sourceWitness targetWitness arrow backward leftInverse',
@@ -23247,6 +23254,7 @@ CHARTER_ADJUNCTION_PUBLIC_GUARDS = {
              "leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())"),
         )
     },
+    **charter_decoder_guards(CHARTER_ADJUNCTION_PUBLIC_SOURCE, 'observedFunctor', 'charter adjunction functor'),
 }
 
 CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE = r"""
