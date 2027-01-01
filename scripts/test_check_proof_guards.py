@@ -549,6 +549,24 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(retained, case)
             self.assertNotIn(omitted, case)
 
+    def test_singleton_restriction_observes_lookups_before_kan_elimination(self):
+        source = guards.SINGLETON_PUBLIC_SOURCE
+        cases = guards.SINGLETON_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual(len(batch.spans), 25)
+        self.assertIn("import StableConfederalData\n", source)
+        self.assertNotIn("StableConfederalData.Internal", source)
+        self.assertIn("readSingleton o (singletonStep", baseline.source)
+        self.assertIn("observedBuild = restrictStableConfederalDataToStableAtlases", baseline.source)
+        self.assertIn("observedMap = forgottenMapReport", baseline.source)
+        self.assertNotIn("StableComponentOwners s t f", cases["singleton checks lifted owners"])
+        self.assertNotIn("h (singletonStep a s f p)", cases["singleton requires the lookup equation"])
+        self.assertNotIn("kanObserverAction k", cases["singleton checks the Kan action"])
+        for change, original in (("symbolic", "presheafCompose"), ("presheaf", "composeAtlasHoms")):
+            case = cases[f"singleton respects {change} composition"]
+            self.assertIn(original + " (stableAtlasTransversalHom f) u) p) o k ==", case)
+            self.assertEqual(case.count("p) o k /="), 1)
+
     def test_horizontal_sum_requires_both_actions_and_balanced_observers(self):
         source = guards.DAY_PUBLIC_SOURCE
         cases = guards.DAY_PUBLIC_GUARDS

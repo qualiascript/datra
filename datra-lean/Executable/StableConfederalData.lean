@@ -224,6 +224,7 @@ variable {X Y Z : Atlas}
 
 /-- The public singleton constructor always makes a primitive family
 arrow with a primitive component, even for the identity transversal. -/
+-- ALIGN: STACONFDA-SINGLETON-LIFT.
 def lift (f : Atlas.StableTransversal X Y) : family X ⟶ family Y :=
   (AtlasHom.primitive ⟨id, fun _ => .primitive f⟩ : Syntax (family X) (family Y))
 
@@ -243,9 +244,11 @@ structure Value (F : Action.{u}) (X : Atlas) where
   subst y
   exact congrArg (Value.mk (atlasWitness x) rfl) same
 
+-- ALIGN: STACONFDA-SINGLETON-STEP.
 def step (f : Atlas.StableTransversal X Y) (v : Value F Y) : Value F X :=
   ⟨atlasWitness X, rfl, F.map (lift f).op v.payload⟩
 
+-- ALIGN: STACONFDA-SINGLETON-TRANSFORM.
 def transform (η : F ⟶ G) (v : Value F X) : Value G X :=
   ⟨v.witness, v.owns, η.app (op (family X)) v.payload⟩
 

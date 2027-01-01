@@ -15327,42 +15327,42 @@
     {
       "id": "STACONFDA-SINGLETON-OWNERS",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "restrictStableConfederalDataHomToStableAtlases",
+      "haskell_declaration": "singletonStep",
       "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
       "lean_declaration": "retained"
     },
     {
       "id": "STACONFDA-SINGLETON-IDENTITY",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "haskell_declaration": "singletonIdentity",
       "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
       "lean_declaration": "report_identity"
     },
     {
       "id": "STACONFDA-SINGLETON-COMP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "haskell_declaration": "singletonComposition",
       "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
       "lean_declaration": "report_comp"
     },
     {
       "id": "STACONFDA-FORGET-REINDEX",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "forgetStableConfederalDataToDataTransformation",
+      "haskell_declaration": "forgottenReindex",
       "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
       "lean_declaration": "present_reindex"
     },
     {
       "id": "STACONFDA-FORGET-MOVE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "forgetStableConfederalDataToDataTransformation",
+      "haskell_declaration": "forgottenLookup",
       "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
       "lean_declaration": "present_move"
     },
     {
       "id": "STACONFDA-FORGET-MAP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "forgetStableConfederalDataHomToDataTransformation",
+      "haskell_declaration": "forgottenMapReport",
       "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
       "lean_declaration": "present_map"
     },
@@ -15505,6 +15505,125 @@
       "haskell_declaration": "forgetAtlasFederationToDataTransformation",
       "lean_namespace": "Datra.Executable.StableConfederalData.Federation",
       "lean_declaration": "reachable_iff"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-LIFT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "singletonLift",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "lift"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-STEP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "singletonStep",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "step"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-TRANSFORM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataHomToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "transform"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "singletonNaturality",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "stored_naturality"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-OBSERVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "restriction"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-ALONG",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "singletonLookup",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "report_step"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-RAW",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "restrictStableConfederalDataToStableAtlases",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton.Restriction",
+      "lean_declaration": "raw"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-READ-ID",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "singletonIdentity",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton.Restriction",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "STACONFDA-SINGLETON-READ-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "singletonComposition",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton.Restriction",
+      "lean_declaration": "composition"
+    },
+    {
+      "id": "STACONFDA-FORGET-READ",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "withForgottenStableConfederalDataValue",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton.Restriction",
+      "lean_declaration": "observe"
+    },
+    {
+      "id": "STACONFDA-FORGET-READ-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgottenReindex",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton.Restriction",
+      "lean_declaration": "observe_reindex"
+    },
+    {
+      "id": "STACONFDA-FORGET-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgottenLookup",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton.Restriction",
+      "lean_declaration": "lookup"
+    },
+    {
+      "id": "STACONFDA-FORGET-REINDEXED-MOVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgottenLookup",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "present_move_reindexed"
+    },
+    {
+      "id": "STACONFDA-FORGET-STORED",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgottenMapReport",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Observation",
+      "lean_declaration": "present_stored"
+    },
+    {
+      "id": "STACONFDA-FORGET-MAP-RAW",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "mapForgotten",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "mapStored"
+    },
+    {
+      "id": "STACONFDA-FORGET-MAP-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgottenNaturality",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "mapStored_reindex"
+    },
+    {
+      "id": "STACONFDA-FORGET-TARGET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_declaration": "forgottenStableConfederalDataValue",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Singleton",
+      "lean_declaration": "report_target"
     },
     {
       "id": "ATLAS-MAP-FEDERATION-NATIVE-ONTO",
@@ -19181,24 +19300,87 @@
         "EmbeddedAtlasMap",
         "RestrictedStableConfederalData",
         "RestrictedStableConfederalDataValue",
+        "SingletonArrow",
+        "SingletonObservation",
+        "ForgottenStableConfederalData",
+        "SingletonPresentation",
+        "ForgottenUnit",
         "StableConfederalDataForgetfulFunctor",
         "EmbeddedAtlasFederation",
         "EmbeddedAtlasFederationValue"
       ],
       "reflected": [
+        "atlasMapPathIso",
+        "atlasMapRepresentation",
+        "embedAtlasMap",
+        "embeddedAtlasMapPath",
+        "restrictedStableConfederalDataValue",
+        "withRestrictedStableConfederalDataValue",
+        "singletonWitness",
+        "singletonStep",
+        "restrictStableConfederalDataHomToStableAtlases",
+        "singletonAction",
+        "observedStableAction",
+        "readSingleton",
+        "restrictStableConfederalDataToStableAtlases",
+        "forgottenStableConfederalDataValue",
+        "withForgottenStableConfederalDataValue",
+        "reindexForgotten",
+        "forgottenIdentity",
+        "forgottenComposition",
+        "forgottenAction",
+        "forgetStableConfederalDataToDataTransformation",
+        "mapForgotten",
+        "forgottenNaturality",
+        "reflexiveForgottenUnit",
+        "forgottenUnit",
+        "forgetStableConfederalDataHomToDataTransformation",
+        "stableConfederalDataForgetfulFunctor",
+        "embeddedAtlasFederationValue",
+        "withEmbeddedAtlasFederationValue",
         "federationPath",
-        "federationRepresentation"
+        "federationPathIso",
+        "federationRepresentation",
+        "embedAtlasFederation",
+        "embeddedAtlasFederationPath",
+        "forgetAtlasFederationToDataTransformation"
       ],
-      "refinements": [],
+      "refinements": [
+        "embeddedAtlasMapLookup",
+        "singletonLift",
+        "singletonStep",
+        "restrictStableConfederalDataHomToStableAtlases",
+        "singletonNaturality",
+        "restrictStableConfederalDataToStableAtlases",
+        "singletonLookup",
+        "singletonIdentity",
+        "singletonCompositeOwners",
+        "singletonComposition",
+        "withForgottenStableConfederalDataValue",
+        "forgottenLookup",
+        "forgottenIdentity",
+        "forgottenComposition",
+        "forgottenReindex",
+        "forgottenNaturality",
+        "forgottenUnit",
+        "forgetStableConfederalDataHomToDataTransformation",
+        "forgottenMapReport",
+        "embeddedAtlasFederationLookup"
+      ],
       "lean_target": "Datra.Executable.StableConfederalData",
       "coverage": "partial",
       "aliases": [
-        "ForgottenStableConfederalData",
+        "SingletonFamily",
         "ForgottenAtlasFederation"
       ],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "SingletonAlong"
+      ],
+      "refinement_aliases": [],
+      "opaque_reflected": [
+        "singletonLift"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs",

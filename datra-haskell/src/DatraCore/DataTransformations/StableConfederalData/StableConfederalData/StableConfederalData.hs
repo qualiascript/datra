@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | Presheaves on Atlas confederations and their natural transformations.
 module StableConfederalData
   ( StableConfederalDataValue
@@ -15,14 +20,19 @@ module StableConfederalData
   , stableConfederalDataHomComposition
   , EmptyMapValues, emptyMap, emptyPath, emptyMapLookup
   , EmbeddedAtlasMap
-  , embedAtlasMap
+  , embedAtlasMap, embeddedAtlasMapPath, embeddedAtlasMapLookup
   , RestrictedStableConfederalData
   , RestrictedStableConfederalDataValue
   , restrictedStableConfederalDataValue
   , withRestrictedStableConfederalDataValue
+  , singletonWitness, singletonLift, singletonStep, singletonNaturality
+  , SingletonObservation, singletonAction, observedStableAction, readSingleton
+  , singletonLookup, singletonIdentity, singletonComposition
   , restrictStableConfederalDataToStableAtlases
   , restrictStableConfederalDataHomToStableAtlases
   , ForgottenStableConfederalData
+  , forgottenStableConfederalDataValue, withForgottenStableConfederalDataValue
+  , forgottenLookup, forgottenReindex, forgottenMapReport
   , forgetStableConfederalDataToDataTransformation
   , forgetStableConfederalDataHomToDataTransformation
   , StableConfederalDataForgetfulFunctor (..)
@@ -31,7 +41,7 @@ module StableConfederalData
   , EmbeddedAtlasFederationValue
   , embeddedAtlasFederationValue
   , withEmbeddedAtlasFederationValue
-  , embedAtlasFederation
+  , embedAtlasFederation, embeddedAtlasFederationPath, embeddedAtlasFederationLookup
   , ForgottenAtlasFederation
   , forgetAtlasFederationToDataTransformation
   ) where

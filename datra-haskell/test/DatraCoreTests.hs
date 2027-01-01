@@ -3624,17 +3624,25 @@ testAtlasConfederationRealization =
              == map finiteOrdinal [1, 2, 3, 5, 6, 7, 7])
 
 -- The Kan move can change the component path, but cannot change its tag.
-forgottenTag :: AtlasFederation scope index -> ForgottenAtlasFederation scope index atlas -> index
+data TestReportTags (index :: Type)
+newtype TestReportTag index atlas = TestReportTag index
+type instance StableDataTransversalValue (TestReportTags index) atlas = TestReportTag index atlas
+
+testTagAction :: StableDataTransversal (TestReportTags index)
+testTagAction = stableDataTransversal (\_ (TestReportTag i) -> TestReportTag i)
+  (\_ -> ()) (\_ _ _ -> ())
+
+forgottenTag :: forall scope index atlas. AtlasFederation scope index -> ForgottenAtlasFederation scope index atlas -> index
 forgottenTag federation value =
-  withLeftKanExtensionValue value $
-    kanObserver (restrictStableConfederalDataToStableAtlases (embedAtlasFederation federation))
-      (\_ _ restricted ->
-        withRestrictedStableConfederalDataValue restricted $ \witness report ->
+  let report = restrictStableConfederalDataToStableAtlases (embedAtlasFederation federation) (testTagAction @index)
+        (\restricted -> withRestrictedStableConfederalDataValue restricted $ \witness entry ->
           withAtlasWitness witness $ \AtlasObjectEquality owner ->
-            withEmbeddedAtlasFederationValue report $ \arrow ->
-              mapAtlasConfederationIndex
-                (atlasConfederationWitness (singletonAtlasConfederation owner)) arrow ())
-      (\_ _ _ _ _ -> ())
+            withEmbeddedAtlasFederationValue entry $ \arrow ->
+              TestReportTag (mapAtlasConfederationIndex
+                (atlasConfederationWitness (singletonAtlasConfederation owner)) arrow ()))
+        (\_ _ _ -> ())
+  in withForgottenStableConfederalDataValue value report $
+       kanObserver (observedStableAction report) (\_ _ (TestReportTag i) -> i) (\_ _ _ _ _ -> ())
 
 checkForgottenTag :: AtlasFederation scope Bool -> Bool -> IO ()
 checkForgottenTag federation tag =
@@ -3645,10 +3653,9 @@ checkForgottenTag federation tag =
             (const tag) (\() -> identityAtlasConfederationComponentHom
               (atlasConfederationComponent source ()))
           report = restrictedStableConfederalDataValue witness (embeddedAtlasFederationValue route)
-          stable = restrictStableConfederalDataToStableAtlases (embedAtlasFederation federation)
-          original = leftKanExtensionValue witness Category.id report
-          moved = leftKanExtensionValue witness Category.id
-            (mapStableDataTransversal stable identityStableAtlasTransversal report)
+          original = forgottenStableConfederalDataValue Category.id report
+          moved = forgottenStableConfederalDataValue Category.id
+            (singletonStep (embedAtlasFederation federation) witness identityStableAtlasTransversal report)
           pulled = mapDataTransformation (forgetAtlasFederationToDataTransformation federation)
             Category.id original
       assert "the forgotten report keeps its actual tag through singleton and Atlas lookup"
@@ -3891,9 +3898,9 @@ testAtlasMap =
                   ()
             identityMapHom = identityAtlasMapHom
         in withAtlasMapExtent valueMap $ \_ extent extentDominion covers -> do
-          let represented = restrictStableConfederalDataToStableAtlases (embedAtlasMap valueMap)
+          let represented = embedAtlasMap valueMap
               original = representedIdentity valueMap
-              step = mapStableDataTransversal represented identityStableAtlasTransversal
+              step = singletonStep represented (atlasWitness valueAtlas) identityStableAtlasTransversal
               singleton = atlasConfederationWitness (singletonAtlasConfederation valueAtlas)
               count value = withRestrictedStableConfederalDataValue value $ \_ arrow ->
                 componentPrimitiveCount (mapAtlasConfederationComponent singleton arrow ())
@@ -4493,22 +4500,21 @@ testForgetStableConfederalData =
   emptyAtlas $ \valueAtlas -> do
     let witness = atlasWitness valueAtlas
         restricted =
-          restrictStableConfederalDataToStableAtlases
-            testStableConfederalData
+          restrictStableConfederalDataToStableAtlases testStableConfederalData testStableDataTransversal
+            (\p -> withRestrictedStableConfederalDataValue p $ \_ (TestRestrictedDataValue x) ->
+              TestRestrictedDataValue x)
+            (\_ _ _ -> ())
         restrictedValue =
           restrictedStableConfederalDataValue
             witness
             (TestRestrictedDataValue 41)
         reindexedRestricted =
-          mapStableDataTransversal
-            restricted
-            identityStableAtlasTransversal
-            restrictedValue
+          singletonStep (singletonAction restricted) witness identityStableAtlasTransversal restrictedValue
         forgotten =
           forgetStableConfederalDataToDataTransformation
             testStableConfederalData
         extendedValue =
-          leftKanExtensionValue witness Category.id restrictedValue
+          forgottenStableConfederalDataValue Category.id restrictedValue
         reindexedExtended =
           mapDataTransformation forgotten Category.id extendedValue
         forgottenIncrement =
@@ -4530,8 +4536,7 @@ testForgetStableConfederalData =
         forgottenFederation =
           forgetAtlasFederationToDataTransformation singletonFederation
         extendedFederationValue =
-          leftKanExtensionValue
-            witness Category.id restrictedFederationValue
+          forgottenStableConfederalDataValue Category.id restrictedFederationValue
         reindexedFederationValue =
           mapDataTransformation
             forgottenFederation Category.id extendedFederationValue
@@ -4540,13 +4545,22 @@ testForgetStableConfederalData =
       assert
         "stable confederal restriction acts through singleton confederations"
         (value == 41)
-    let observer = kanObserver restricted
-          (\_ _ report -> withRestrictedStableConfederalDataValue report $ \_ (TestRestrictedDataValue x) -> x)
-          (\_ _ _ _ _ -> ())
+    let observer = kanObserver (observedStableAction restricted)
+          (\_ _ (TestRestrictedDataValue x) -> x) (\_ _ _ _ _ -> ())
+        readForgotten p = withForgottenStableConfederalDataValue p restricted observer
+        forgetHom = stableConfederalDataForgetfulHom stableConfederalDataForgetfulFunctor
+        twice = composeStableConfederalDataHoms incrementStableConfederalData incrementStableConfederalData
+    assert "singleton lookup agrees with reading the stable report"
+      (readSingleton restricted reindexedRestricted ==
+        mapStableDataTransversal testStableDataTransversal identityStableAtlasTransversal
+          (readSingleton restricted restrictedValue))
     assert "stable confederal forgetting left-Kan-extends to all Atlas arrows"
-      (withLeftKanExtensionValue reindexedExtended observer == 41)
+      (readForgotten reindexedExtended == 41)
     assert "stable confederal forgetting maps natural transformations"
-      (withLeftKanExtensionValue mappedExtended observer == 42)
+      (readForgotten mappedExtended == 42)
+    assert "forgetting preserves symbolic units and composes both report maps"
+      (readForgotten (mapDataTransformationHom (forgetHom identityStableConfederalDataHom) extendedValue) == 41
+        && readForgotten (mapDataTransformationHom (forgetHom twice) extendedValue) == 43)
     assert "Atlas federation forgetting composes Yoneda, restriction, and Lan"
       (forgottenTag singletonFederation reindexedFederationValue == ())
 

@@ -2705,6 +2705,211 @@ CONFEDERAL_PRESHEAF_GUARDS = {
 }
 
 
+SINGLETON_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
+{-@ LIQUID "--ple-local" @-}
+module SingletonRestrictionPublicGuard where
+import Atlas
+import Atlas.Presheaf (presheafCompose)
+import AtlasConfederation
+import AtlasFederation
+import AtlasMap (AtlasMap)
+import Data.Maybe (fromJust)
+import DataTransformation
+import StableAtlasTransversal
+import StableConfederalData
+import StableDataTransversal
+
+{-@ observedLift :: s:AtlasWitness x -> t:AtlasWitness y
+      -> {f:StableAtlasTransversal x y | StableComponentOwners s t f}
+      -> AtlasConfederationHom (AtlasConfederationObject (SingletonAtlasConfederationScope x) ())
+           (AtlasConfederationObject (SingletonAtlasConfederationScope y) ()) @-}
+observedLift :: AtlasWitness x -> AtlasWitness y -> StableAtlasTransversal x y
+  -> AtlasConfederationHom (AtlasConfederationObject (SingletonAtlasConfederationScope x) ())
+       (AtlasConfederationObject (SingletonAtlasConfederationScope y) ())
+observedLift = singletonLift
+
+{-@ ple observedStep @-}
+{-@ observedStep :: a:StableConfederalData v -> s:AtlasWitness x -> t:AtlasWitness y
+      -> f:{StableAtlasTransversal x y | StableComponentOwners s t f}
+      -> p:StableConfederalDataValue v (AtlasConfederationObject (SingletonAtlasConfederationScope y) ())
+      -> {q:RestrictedStableConfederalDataValue v x | singletonWitness q == s
+            && q == restrictedStableConfederalDataValue s (mapStableConfederalData a (singletonLift s t f) p)} @-}
+observedStep :: StableConfederalData v -> AtlasWitness x -> AtlasWitness y
+  -> StableAtlasTransversal x y
+  -> StableConfederalDataValue v (AtlasConfederationObject (SingletonAtlasConfederationScope y) ())
+  -> RestrictedStableConfederalDataValue v x
+observedStep a s t f p = singletonStep a s f (restrictedStableConfederalDataValue t p)
+
+{-@ observedBuild :: a:StableConfederalData v -> b:StableDataTransversal w
+      -> h:(forall x. RestrictedStableConfederalDataValue v x -> StableDataTransversalValue w x)
+      -> (forall x y. s:AtlasWitness x -> f:StableAtlasTransversal x y
+           -> p:{RestrictedStableConfederalDataValue v y | StableComponentOwners s (singletonWitness p) f}
+           -> {h (singletonStep a s f p) == mapStableDataTransversal b f (h p)})
+      -> {o:SingletonObservation v w | singletonAction o == a && observedStableAction o == b} @-}
+observedBuild :: StableConfederalData v -> StableDataTransversal w
+  -> (forall x. RestrictedStableConfederalDataValue v x -> StableDataTransversalValue w x)
+  -> (forall x y. AtlasWitness x -> StableAtlasTransversal x y -> RestrictedStableConfederalDataValue v y -> ())
+  -> SingletonObservation v w
+observedBuild = restrictStableConfederalDataToStableAtlases
+
+{-@ observedLookup :: o:SingletonObservation v w -> s:AtlasWitness x -> f:StableAtlasTransversal x y
+      -> p:{RestrictedStableConfederalDataValue v y | StableComponentOwners s (singletonWitness p) f}
+      -> {readSingleton o (singletonStep (singletonAction o) s f p)
+            == mapStableDataTransversal (observedStableAction o) f (readSingleton o p)} @-}
+observedLookup :: SingletonObservation v w -> AtlasWitness x -> StableAtlasTransversal x y
+  -> RestrictedStableConfederalDataValue v y -> ()
+observedLookup = singletonLookup
+
+{-@ observedUnit :: o:SingletonObservation v w -> p:RestrictedStableConfederalDataValue v x
+      -> {readSingleton o (singletonStep (singletonAction o) (singletonWitness p)
+            identityStableAtlasTransversal p) == readSingleton o p} @-}
+observedUnit :: SingletonObservation v w -> RestrictedStableConfederalDataValue v x -> ()
+observedUnit = singletonIdentity
+
+{-@ observedCompose :: o:SingletonObservation v w -> s:AtlasWitness x -> t:AtlasWitness y
+      -> g:StableAtlasTransversal y z -> f:{StableAtlasTransversal x y | StableComponentOwners s t f}
+      -> p:{RestrictedStableConfederalDataValue v z | StableComponentOwners t (singletonWitness p) g}
+      -> {readSingleton o (singletonStep (singletonAction o) s (composeStableAtlasTransversals g f) p)
+           == readSingleton o (singletonStep (singletonAction o) s f (singletonStep (singletonAction o) t g p))} @-}
+observedCompose :: SingletonObservation v w -> AtlasWitness x -> AtlasWitness y
+  -> StableAtlasTransversal y z -> StableAtlasTransversal x y
+  -> RestrictedStableConfederalDataValue v z -> ()
+observedCompose = singletonComposition
+
+{-@ observedNaturality :: h:{StableConfederalDataHom v w | stableConfederalDataCompatible h}
+      -> s:AtlasWitness x -> f:StableAtlasTransversal x y
+      -> p:{RestrictedStableConfederalDataValue v y | StableComponentOwners s (singletonWitness p) f}
+      -> {not (stableConfederalDataUnit h) =>
+           restrictStableConfederalDataHomToStableAtlases h
+             (singletonStep (fromJust (stableConfederalDataSource h)) s f p)
+           == singletonStep (fromJust (stableConfederalDataTarget h)) s f
+                (restrictStableConfederalDataHomToStableAtlases h p)} @-}
+observedNaturality :: StableConfederalDataHom v w -> AtlasWitness x
+  -> StableAtlasTransversal x y -> RestrictedStableConfederalDataValue v y -> ()
+observedNaturality = singletonNaturality
+
+{-@ observedMove :: o:SingletonObservation v w -> k:{KanObserver w a r | kanObserverAction k == observedStableAction o}
+      -> s:AtlasWitness b -> u:AtlasHom a b -> f:StableAtlasTransversal b c
+      -> p:{RestrictedStableConfederalDataValue v c | StableComponentOwners s (singletonWitness p) f}
+      -> {withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue (composeAtlasHoms (stableAtlasTransversalHom f) u) p) o k ==
+           withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue u (singletonStep (singletonAction o) s f p)) o k
+         && withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue (presheafCompose (stableAtlasTransversalHom f) u) p) o k ==
+           withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue u (singletonStep (singletonAction o) s f p)) o k} @-}
+observedMove :: SingletonObservation v w -> KanObserver w a r -> AtlasWitness b -> AtlasHom a b
+  -> StableAtlasTransversal b c -> RestrictedStableConfederalDataValue v c -> ()
+observedMove = forgottenLookup
+
+{-@ observedReindex :: a:StableConfederalData v -> f:AtlasHom x y -> u:AtlasHom y z
+      -> p:RestrictedStableConfederalDataValue v z
+      -> {mapDataTransformation (forgetStableConfederalDataToDataTransformation a) f
+            (forgottenStableConfederalDataValue u p)
+           == forgottenStableConfederalDataValue (presheafCompose u f) p} @-}
+observedReindex :: StableConfederalData v -> AtlasHom x y -> AtlasHom y z
+  -> RestrictedStableConfederalDataValue v z -> ()
+observedReindex = forgottenReindex
+
+{-@ observedMap :: h:{StableConfederalDataHom v w | stableConfederalDataCompatible h}
+      -> u:AtlasHom a b -> p:RestrictedStableConfederalDataValue v b
+      -> {mapDataTransformationHom (forgetStableConfederalDataHomToDataTransformation h)
+            (forgottenStableConfederalDataValue u p)
+           == forgottenStableConfederalDataValue u (restrictStableConfederalDataHomToStableAtlases h p)} @-}
+observedMap :: StableConfederalDataHom v w -> AtlasHom a b
+  -> RestrictedStableConfederalDataValue v b -> ()
+observedMap = forgottenMapReport
+
+{-@ ple observedRead @-}
+{-@ observedRead :: u:AtlasHom a b -> p:RestrictedStableConfederalDataValue v b -> o:SingletonObservation v w
+      -> k:{KanObserver w a r | kanObserverAction k == observedStableAction o}
+      -> {x:r | x == withLeftKanExtensionValue
+            (leftKanExtensionValue (singletonWitness p) u (readSingleton o p)) k} @-}
+observedRead :: AtlasHom a b -> RestrictedStableConfederalDataValue v b -> SingletonObservation v w
+  -> KanObserver w a r -> r
+observedRead u p o k = withForgottenStableConfederalDataValue (forgottenStableConfederalDataValue u p) o k
+
+{-@ observedEliminate :: p:ForgottenStableConfederalData v a -> o:SingletonObservation v w
+      -> {k:KanObserver w a r | kanObserverAction k == observedStableAction o} -> r @-}
+observedEliminate :: ForgottenStableConfederalData v a -> SingletonObservation v w -> KanObserver w a r -> r
+observedEliminate = withForgottenStableConfederalDataValue
+
+{-@ observedChange :: h:StableConfederalDataHom v w -> p:RestrictedStableConfederalDataValue v x
+      -> {q:RestrictedStableConfederalDataValue w x | singletonWitness q == singletonWitness p} @-}
+observedChange :: StableConfederalDataHom v w -> RestrictedStableConfederalDataValue v x
+  -> RestrictedStableConfederalDataValue w x
+observedChange = restrictStableConfederalDataHomToStableAtlases
+
+{-@ observedAtlasMap :: m:AtlasMap t -> f:AtlasConfederationHom a b
+      -> p:StableConfederalDataValue (EmbeddedAtlasMap t) b
+      -> {embeddedAtlasMapPath (mapStableConfederalData (embedAtlasMap m) f p)
+            == composeAtlasConfederationHoms (embeddedAtlasMapPath p) f} @-}
+observedAtlasMap :: AtlasMap t -> AtlasConfederationHom a b
+  -> StableConfederalDataValue (EmbeddedAtlasMap t) b -> ()
+observedAtlasMap = embeddedAtlasMapLookup
+
+{-@ observedFederation :: family:AtlasFederation s i -> f:AtlasConfederationHom a b
+      -> p:StableConfederalDataValue (EmbeddedAtlasFederation s i) b
+      -> {embeddedAtlasFederationPath (mapStableConfederalData (embedAtlasFederation family) f p)
+            == composeAtlasConfederationHoms (embeddedAtlasFederationPath p) f} @-}
+observedFederation :: AtlasFederation s i -> AtlasConfederationHom a b
+  -> StableConfederalDataValue (EmbeddedAtlasFederation s i) b -> ()
+observedFederation = embeddedAtlasFederationLookup
+
+{-@ ple observedForget @-}
+{-@ observedForget :: a:AtlasFederation s i
+      -> {d:DataTransformation (ForgottenAtlasFederation s i) |
+           d == forgetStableConfederalDataToDataTransformation (embedAtlasFederation a)} @-}
+observedForget :: AtlasFederation s i -> DataTransformation (ForgottenAtlasFederation s i)
+observedForget = forgetAtlasFederationToDataTransformation
+"""
+
+
+SINGLETON_PUBLIC_GUARDS = {
+    "singleton " + label: public_observation_guard(
+        SINGLETON_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name in {"Step", "Read", "Forget"})
+    for label, name, old, new in [
+        ("checks lifted owners", "Lift", "StableComponentOwners s t f", "True"),
+        ("uses actual Atlas map path", "AtlasMap", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+        ("uses actual federation path", "Federation", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+        ("forgets the embedded federation", "Forget", "d ==", "d /="),
+        ("retains source witness", "Step", "singletonWitness q ==", "singletonWitness q /="),
+        ("applies the lifted path", "Step", "q == restrictedStable", "q /= restrictedStable"),
+        ("requires both owners", "Lookup", "StableComponentOwners s (singletonWitness p) f", "True"),
+        ("requires the lookup equation", "Build",
+         "h (singletonStep a s f p) == mapStableDataTransversal b f (h p)", "True"),
+        ("retains confederal action", "Build", "singletonAction o ==", "singletonAction o /="),
+        ("retains stable action", "Build", "observedStableAction o ==", "observedStableAction o /="),
+        ("commutes with lookup", "Lookup", "== mapStableDataTransversal", "/= mapStableDataTransversal"),
+        ("preserves observed identities", "Unit", "== readSingleton o", "/= readSingleton o"),
+        ("preserves observed composition", "Compose", "== readSingleton o", "/= readSingleton o"),
+        ("checks first lookup", "Compose", "StableComponentOwners s t f", "True"),
+        ("checks second lookup", "Compose", "StableComponentOwners t (singletonWitness p) g", "True"),
+        ("preserves witness when mapping", "Change", "singletonWitness q ==", "singletonWitness q /="),
+        ("checks transformation endpoints", "Naturality", "stableConfederalDataCompatible h", "True"),
+        ("commutes with transformations", "Naturality", "== singletonStep", "/= singletonStep"),
+        ("checks the Kan action", "Eliminate", "kanObserverAction k == observedStableAction o", "True"),
+        ("reads the actual report", "Read", "x == withLeftKanExtensionValue", "x /= withLeftKanExtensionValue"),
+        ("respects symbolic composition", "Move", "composeAtlasHoms (stableAtlasTransversalHom f) u) p) o k ==",
+         "composeAtlasHoms (stableAtlasTransversalHom f) u) p) o k /="),
+        ("respects presheaf composition", "Move", "presheafCompose (stableAtlasTransversalHom f) u) p) o k ==",
+         "presheafCompose (stableAtlasTransversalHom f) u) p) o k /="),
+        ("reindexes the stored path", "Reindex", "== forgottenStable", "/= forgottenStable"),
+        ("maps the stored report", "Map", "== forgottenStable", "/= forgottenStable"),
+        ("checks the forgotten arrow", "Map", "stableConfederalDataCompatible h", "True"),
+    ]
+}
+
+
 DAY_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
@@ -33604,6 +33809,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(CONFEDERAL_PRESHEAF_SOURCE, CONFEDERAL_PRESHEAF_GUARDS)
         check_group(DAY_PUBLIC_SOURCE, DAY_PUBLIC_GUARDS)
+        check_group(SINGLETON_PUBLIC_SOURCE, SINGLETON_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

@@ -245,7 +245,7 @@ section Native
 open TransversalPresheaf (Action Operations Hom)
 open DataTransformationHom (component)
 
-universe t
+universe t v
 
 def ops : Operations Atlas.StableTransversal :=
   ⟨.identity, Atlas.StableTransversal.comp⟩
@@ -328,7 +328,7 @@ theorem primitive_lookup (f : Atlas.Morphism A D) (p : Raw V D) :
   · rw [reindex_composition, reindex_identity, AtlasHom.composeAtlasHoms_left_identity]
 
 -- ALIGN: STADATRAV-RAW-MAP.
-def mapReport (k : ∀ {X}, V X → W X) (p : Raw V A) : Raw W A :=
+def mapReport {T : Atlas → Type v} (k : ∀ {X}, V X → T X) (p : Raw V A) : Raw T A :=
   ⟨p.target, p.arrow, k p.value⟩
 
 -- ALIGN: STADATRAV-RAW-NATURALITY.
