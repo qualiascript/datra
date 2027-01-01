@@ -535,7 +535,7 @@ for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 1,958 distinct qualified Lean names in the
-manifest and checks the axioms of 1,418 declarations. Its selection covers
+manifest and checks the axioms of 1,420 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -543,7 +543,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 126 require no axioms. The other 1,292 use only
+Of these declarations, 126 require no axioms. The other 1,294 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -551,10 +551,11 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,418 roots and 685 other name checks. The
-shared run with 16 additional individual checks for the two traversal
-constructors took 6.6 seconds. With `--module`, either mode selects just
-those families and still resolves all other names in the correspondence list.
+Both modes select the same 1,420 roots and 685 other name checks. The
+shared run with 18 individual checks for the traversal constructors and
+Charter component inverses took 8.8 seconds, including 2.6 seconds for
+cooling. With `--module`, either mode selects just those families and still
+resolves all other names in the correspondence list.
 
 The native Lean build passes, including the shared inverse
 interpreter, full raw composition, owning coalition factory, actual Domanial
@@ -3853,6 +3854,13 @@ endpoints and compatibility on each of the coverage, native transposal and
 materialized paths. The full-subcategory interpretation, identity and
 composition use this actual `AtlasTransversalMap`.
 
+`cachedFunctorHom_preimage` identifies the materialized target occurrence
+and the entire component inverse as a dependent pair. The original
+insertion first decodes the underlying target datum. A successful lookup
+passes its exact value to the supplied chart decoder at the normalized
+source. A failed lookup stays absent. This holds on every charted target
+datum, including those outside the forward image.
+
 [The native chart construction](../../datra-lean/Executable/Atlas/CharterNativeMap.lean)
 derives the agreement premises of `cachedFunctorHom` from a native path.
 `Represents` relates the path to the entire stored transposal, including the
@@ -3867,7 +3875,14 @@ including arrows whose endpoints lie outside the owning domain.
 inputs. `native_agrees` identifies the owning action. `map_represents` gives
 the charted result its own native path, so it can be composed or charted again.
 `observations` retains the selected witness, unrestricted native lookup and
-chosen inverse at every owning target.
+chosen inverse at every owning target. `NativeMap.map_component_preimage`
+specializes the component equation to that same native construction.
+
+[`checkCharterMapPreimages`](../test/DatraCoreTests.hs) applies both
+`chartMap` and `charterFunctorHom` to two arrows that double every input.
+Both recover 4 from 8. On the off-image datum 3, one inverse fails and
+the other returns 9. The test checks the charted rank alongside each
+recovered value.
 
 [The lift](../../datra-lean/Executable/Atlas/CharterLift.lean) composes
 that same chart map with `cachedUnit`. `cachedLiftMap_retains` identifies

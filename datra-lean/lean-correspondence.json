@@ -23104,6 +23104,8 @@
       "Datra.Executable.ChainedDominionAtlas.rawCoalitionInsertion_valid",
       "Datra.Executable.ChainedDominionAtlas.rawCoalition_reconstruct",
       "Datra.Executable.ChainedDominionAtlas.traversalInput",
+      "Datra.Executable.Charter.NativeMap.map_component_preimage",
+      "Datra.Executable.Charter.cachedFunctorHom_preimage",
       "Datra.Executable.Coconsolidation.comp_assoc",
       "Datra.Executable.Coconsolidation.comp_identity",
       "Datra.Executable.Coconsolidation.identity_comp",

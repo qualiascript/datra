@@ -1900,13 +1900,18 @@ doubleTestCellData
   :: DomanialInsertion
        (TestCellData source)
        (TestCellData target)
-doubleTestCellData =
+doubleTestCellData = doubleWithOddPreimage Nothing
+
+doubleWithOddPreimage
+  :: Maybe Natural
+  -> DomanialInsertion (TestCellData source) (TestCellData target)
+doubleWithOddPreimage oddPreimage =
   domanialInsertion
     (\(TestCellData value) -> TestCellData (value * 2))
     (\(TestCellData value) ->
       if even value
         then Just (TestCellData (value `div` 2))
-        else Nothing)
+        else TestCellData <$> oddPreimage)
     (const ())
 
 testAtlasIdentityLaw
@@ -2206,11 +2211,7 @@ testAtlas =
                               )
                       let doubling = atlasMorphism
                             (atlasMorphismAction identityAtlasObjectMap valueAtlas targetAtlas id
-                              (const (domanialInsertion
-                                (\(TestCellData input) -> TestCellData (2 * input))
-                                (\(TestCellData output) ->
-                                  if even output then Just (TestCellData (output `div` 2)) else Nothing)
-                                (const ())))
+                              (const doubleTestCellData)
                               (\_ _ -> ()) (\_ _ -> ()))
                           shifting = atlasMorphism
                             (atlasMorphismAction identityAtlasObjectMap targetAtlas targetAtlas id
@@ -4159,14 +4160,21 @@ testForgetStableConfederalData =
             "Atlas federation forgetting composes Yoneda, restriction, and Lan"
             (federationArrow `seq` True)
 
+onePageChartDatum
+  :: Atlas atlasScope scope TestCellData () ()
+  -> PageElement scope object
+  -> TestCellData object
+  -> ChartedCellData (AtlasObject atlasScope scope TestCellData) object
+onePageChartDatum owner occurrence datum =
+  chartCellData owner occurrence datum
+    (atlasCoverageWitness owner occurrence datum occurrence datum ()) ()
+
 onePageChartInverse
   :: Atlas atlasScope scope TestCellData () ()
   -> PageElement scope object
   -> TestCellData object
   -> Maybe (ChartedCellData (AtlasObject atlasScope scope TestCellData) object)
-onePageChartInverse valueAtlas occurrence datum =
-  Just (chartCellData valueAtlas occurrence datum
-    (atlasCoverageWitness valueAtlas occurrence datum occurrence datum ()) ())
+onePageChartInverse owner occurrence = Just . onePageChartDatum owner occurrence
 
 -- A Dominion may decode unused ranks to values already in its image. Canonical
 -- covered carriers identify these aliases by the least coverage code.
@@ -4213,6 +4221,30 @@ onePageTransversal owner component =
   in atlasTransversal owner owner ordered $ \covered ->
        withTransversalImage owner ordered covered $ \cell datum ->
          atlasCoverageWitness owner cell datum cell datum ()
+
+-- The forward map and its left inverse on even values are fixed. An odd
+-- input distinguishes the two supplied decoders after materialization.
+checkCharterMapPreimages
+  :: Atlas a s TestCellData () () -> PageElement s cell -> IO ()
+checkCharterMapPreimages owner source = do
+  let witness = atlasWitness owner
+      charted = chartAtlasMap owner
+      sourceDatum = onePageChartDatum owner source . TestCellData
+      observe datum = (chartedCellDataValue datum, rank (atlasDataAt (chartAtlas owner) source) datum)
+  forM_ [Nothing, Just 9] $ \oddPreimage -> do
+    let arrow = onePageTransversal owner (doubleWithOddPreimage oddPreimage)
+        mapped = chartMap witness witness arrow (onePageChartInverse owner) (\_ _ -> ())
+        functor = charterFunctorHom witness witness arrow (onePageChartInverse owner) (\_ _ -> ())
+    forM_ [("chartMap", mapped), ("charterFunctorHom", functor)] $ \(name, result) ->
+      withAtlasMorphismImage (mapAtlasTransversalMapData charted result source) $ \packet -> do
+        let component = ownedInsertionMapping packet
+            targetDatum = onePageChartDatum owner (ownedInsertionTarget packet) . TestCellData
+            decode = fmap observe . preimage component . targetDatum
+        assert (name ++ " doubles the source and recovers the canonical charted datum")
+          (chartedCellDataValue (applyInsertion component (sourceDatum 4)) == TestCellData 8
+            && decode 8 == Just (observe (sourceDatum 4)))
+        assert (name ++ " preserves the chosen inverse on an off-image datum")
+          (decode 3 == fmap (observe . sourceDatum) oddPreimage)
 
 checkCartographyLaws
   :: Atlas a s TestCellData () () -> AtlasMap (AtlasObject a s TestCellData)
@@ -4312,18 +4344,14 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              checkCharterMapPreimages valueAtlas extent
               checkCartographyLaws valueAtlas valueMap extent
               assert "charted map owner inspection leaves the arrow and inverse callbacks unevaluated"
                 (isJust (atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal deferredMap))
                   && isJust (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal deferredMap)))
-              let doubled = domanialInsertion
-                    (\(TestCellData input) -> TestCellData (2 * input))
-                    (\(TestCellData output) ->
-                      if even output then Just (TestCellData (output `div` 2)) else Nothing)
-                    (const ())
-                  recover = onePageChartInverse valueAtlas extent
+              let recover = onePageChartInverse valueAtlas extent
                   mapPreimage = CharterMapInsertion.chartMapPreimage
-                    valueAtlas extent valueAtlas extent doubled
+                    valueAtlas extent valueAtlas extent doubleTestCellData
               assert "charted map preimage preserves original decoder failure"
                 (isNothing (mapPreimage recover charted))
               case recover (TestCellData 8) of
@@ -4591,11 +4619,7 @@ coverageWideningComponent
   -> DomanialInsertion (TestCellData object) (TestCellData object)
 coverageWideningComponent occurrence
   | pageElementPage occurrence == 2 && pageElementPosition occurrence == finiteOrdinal 0 =
-      domanialInsertion
-        (\(TestCellData value) -> TestCellData (2 * value))
-        (\(TestCellData value) ->
-          if even value then Just (TestCellData (value `div` 2)) else Nothing)
-        (const ())
+      doubleTestCellData
   | otherwise = identityInsertion
 
 testCharterMapUncoveredInverse :: IO ()
