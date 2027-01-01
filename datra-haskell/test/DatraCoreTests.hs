@@ -1770,7 +1770,7 @@ testStableConfederalKleisliSyntax = do
 testAtlasMembership :: IO ()
 testAtlasMembership =
   pagination (singletonFolio unitChain) $ \valuePagination ->
-    let membership = atlasMembership (\_ (TestCellData value) -> even value)
+    let accepts _ (TestCellData value) = even value
         dataAt _ = dominion
           (\(TestCellData value) -> value)
           (\value -> if even value then Just (TestCellData value) else Nothing)
@@ -1779,8 +1779,19 @@ testAtlasMembership =
           (\(TestCellData value) -> TestCellData value)
           (\(TestCellData value) -> Just (TestCellData value))
           (const ())
-    in atlas valuePagination (atlasRestrictedDataAction (paginationPageElements valuePagination) membership dataAt mapData)
-      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \valueAtlas -> do
+        cells = paginationPageElements valuePagination
+        action = atlasPredicateDataAction cells accepts dataAt mapData
+        presentation = atlasPresentationForPredicate valuePagination accepts action
+          testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw
+    in do
+      atlas valuePagination (atlasRestrictedDataAction cells (atlasMembership accepts) dataAt mapData)
+        testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw check
+      atlasForPredicate valuePagination accepts action
+        testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw check
+      withAtlasPresentation presentation check
+  where
+    check :: Atlas a s TestCellData o f -> IO ()
+    check valueAtlas = do
         mapM_ (\page ->
           case pageElementIndex (atlasPageElements valueAtlas) page (finiteOrdinal 0) of
             Nothing -> fail "missing restricted Atlas cell"
@@ -1794,7 +1805,16 @@ testAtlasMembership =
                   && isNothing (unrank (atlasDataAt valueAtlas cell) 3))
               assert "coherence preserves accepted data"
                 (normalizeAtlasDatum valueAtlas cell (TestCellData 2) == TestCellData 2)
-              let packed = atlasCellDominion valueAtlas cell
+              let normalization = atlasNormalizationArrow valueAtlas cell
+                  normalized = normalizePageElement (atlasPageElements valueAtlas) cell
+                  packed = atlasCellDominion valueAtlas cell
+              assert "the normalization arrow keeps the input and targets the normalized cell"
+                (sameOccurrenceObservations (arrowSource normalization) cell
+                  && sameOccurrenceObservations (arrowTarget normalization) normalized)
+              assert "normalization retains transport and its chosen inverse"
+                (applyInsertion (mapAtlasData valueAtlas normalization) (TestCellData 2) == TestCellData 2
+                  && preimage (mapAtlasData valueAtlas (normalizeAtlasArrow valueAtlas normalization))
+                       (TestCellData 2) == Just (TestCellData 2))
               atlasCellDominionObservation valueAtlas cell
                 (\selected carrier -> sameOccurrenceObservations selected cell
                   && dominionMembership carrier (TestCellData 2)) `seq` pure ()

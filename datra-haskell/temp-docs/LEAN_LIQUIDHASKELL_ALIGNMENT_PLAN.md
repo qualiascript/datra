@@ -525,9 +525,9 @@ The inventory check passes with 2,049 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 267 are marked aligned,
-11 partial and nine pending. Of the partial modules, one needs proof or observation
-coverage and ten need construction or contract work. All nine pending modules
+Of 287 inventoried modules, 268 are marked aligned,
+ten partial and nine pending. All ten partial modules need construction
+or contract work. All nine pending modules
 need executable models. Four also need representation changes, three need
 construction or contract work and two need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
@@ -535,7 +535,7 @@ for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,027 distinct qualified Lean names in the
-manifest and checks the axioms of 1,514 declarations. Its selection covers
+manifest and checks the axioms of 1,550 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -543,7 +543,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 149 require no axioms. The other 1,365 use only
+Of these declarations, 154 require no axioms. The other 1,396 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -551,8 +551,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,514 roots and 685 other name checks. The
-shared run with 27 individual data transversal checks took 5.3 seconds.
+Both modes select the same 1,550 roots and 657 other name checks. The
+shared run with 36 individual Atlas checks took 7.7 seconds.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -1640,8 +1640,9 @@ The category instance delegates directly to the checked identity and composition
 workers. The Lean interpretation proves the corresponding syntax and semantic
 equations. Core tests exercise both operations through `Control.Category`.
 
-A source edit to `PageElements.Internal` reaches 23 other unfinished modules.
-`Atlas.Internal` reaches 21 and `DatraOrdinal` reaches 24. Review required
+Before editing a foundational module, check which unfinished clients depend
+on it with `python3 scripts/audit_alignment.py --remaining --module PageElements.Internal`
+or the corresponding root for `Atlas.Internal` or `DatraOrdinal`. Review
 foundational contract changes together, then reuse current certificates and
 finish consumers before opening unrelated proof work.
 [Proof planner](../../scripts/check_liquid_modules.py)
@@ -2643,8 +2644,8 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Review the public observations in `Atlas` alongside the constructors that
-consume them. A pure re-export can share its worker's evidence.
+The [public Atlas observations](#public-atlas-observations) cover the
+local implementations. Review re-exports with their defining workers.
 
 ### Public implementations and re-exports
 
@@ -3186,6 +3187,37 @@ constraints, rejects 31 false contracts and rejects five invalid type uses.
 The focused runtime case compares both orders of padding and coherence,
 including page, position, trace and cell. It checks the packed arrow
 endpoints through the category instance.
+
+### Public Atlas observations
+
+[The Atlas facade](../src/DatraCore/Atlases/Core/Atlas/Atlas.hs) exports
+99 functions. The inventory test separates 13 local implementations from
+86 re-exports. The latter forward 35 functions from `Atlas.Internal`, 21 from
+`Atlas.Morphism`, seven from `Atlas.Witness`, four from `Atlas.Materialization`,
+eleven from `Atlas.Morphism.Internal`, six from `Atlas.Morphism.Evaluation.Internal`
+and two from `Atlas.Morphism.Data`. The defining modules own the proofs for
+those functions. Every local implementation has a public positive example,
+a negative test and a checked Lean declaration.
+
+[`AtlasAllocation.dataAt_description`](../../datra-lean/Executable/Atlas/Public.lean)
+identifies the returned dominion with the stored action at the normalized
+occurrence. `dataAt_indexed` recovers the full indexed dominion at the
+input occurrence, including the decoder on ranks outside the image.
+`withStored_description` recovers the exact presentation before interpreting
+its membership action. `withStored_ofAction` proves that the continuation
+sees the canonical Atlas for that action. These observations require the
+stated trace and carrier premises. They give no ownership certificate for
+an arbitrary raw payload.
+
+`AtlasFacadePublicGuard` checks both predicate constructors with the same
+four laws. It removes each law, the domain and the membership premise
+individually at each constructor. It also checks both projections under
+`withAtlasPresentation`, the lookup, the insertion, membership and the
+typed and hidden normalization operations. The valid client passes and
+all 37 mutations fail in two calls. Both checks replay in 0.3 seconds
+without invoking the compiler. `testAtlasMembership` checks the restricted
+constructor, predicate constructor and stored presentation on pages 0, 1
+and 7, including the decoder miss at rank 3.
 
 ### Public Atlas morphisms and materialization
 
@@ -4458,6 +4490,10 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(covered observation |covered owner domain |covered payload identity |certified covered payload |public coverage transport |certified covered elimination |covered decoding |coverage elimination |coverage decoding |covered-element packaging |covered result )' GUARD_BATCH_SIZE=50 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=Atlas
+GHCRTS='-M30G -K1G' make verify-proof-guards \
+  GUARD_CLIENTS=AtlasFacadePublicGuard GUARD_BATCH_SIZE=37 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=DataTransversal
 make -C datra-haskell verify-liquid-focused MODULES=DataTransversal MAX_CHECKS=2
 GHCRTS='-M30G -K1G' make verify-proof-guards \
@@ -4573,7 +4609,6 @@ The work code describes the obligation independently of its effort.
 | [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Large | Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |
 | [Atlas.Morphism.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs) | C | Large | Finish the dependent-payload bridge and any remaining identity/composition assembly contracts over the actual owners. |
 | [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Large | Close the remaining carrier/payload interpretation and generic construction boundary. |
-| [Atlas](../src/DatraCore/Atlases/Core/Atlas/Atlas.hs) | P | Large | Close the complete public-observation inventory; core payload and derived assembly obligations remain in their owning modules. |
 | [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R + M | Large | Implement the premise of `Certifies.interpret` for the two actual component owners. Check page-order inequality or provide the corresponding cell, its ordinal and the singleton-map exclusion. Preserve that evidence through construction and observation. |
 | [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C + M | Large | Certify each selected component's actual endpoints through the repaired confederation API, then prove inverse, naturality and coherence laws. |
 | [StableDataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs) | R + M | Large | Supply quotient-respecting equality/elimination and the extension universal property. |

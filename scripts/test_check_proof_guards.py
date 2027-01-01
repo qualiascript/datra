@@ -7,10 +7,12 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from unittest.mock import patch
 
+from check_alignment import declarations
 import check_proof_guards as guards
 import check_liquid_modules as liquid
 from check_proof_guards import missing_rejections, guard_batch, guard_batches, independent_guard, public_observation_guard
@@ -389,6 +391,34 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("let packed = atlasCoveredByWitness owner source datum witness", direct)
         indexed = cases["covered-element packaging checks evidence before indexed conversion"]
         self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
+
+    def test_atlas_facade_covers_local_operations_and_accounts_for_reexports(self):
+        facade = guards.ATLAS_PRESENTATION_SOURCE.read_text()
+        header, body = facade.split(") where", 1)
+        exports = set(re.findall(r"\b[a-z]\w*", header.split("module Atlas\n", 1)[1]))
+        # A qualified import is a worker call inside a wrapper, not a re-export.
+        forwarded = set()
+        for names in re.findall(r"^import Atlas\.[\w.]+\s+\((.*?)\)[ \t]*$", body, re.M | re.S):
+            forwarded.update(re.findall(r"\b[a-z]\w*", names))
+        local = exports - forwarded
+        self.assertEqual(len(exports), 99)
+        self.assertEqual(len(local), 13)
+        self.assertEqual(local, set(declarations(facade)["refinements"]))
+
+        source = guards.ATLAS_FACADE_PUBLIC_SOURCE
+        cases = guards.ATLAS_FACADE_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 37))
+        self.assertEqual(len(batch.spans), 37)
+        self.assertIn("import Atlas\n", source)
+        self.assertNotIn("import Atlas.", source)
+        for fixture in (baseline.source, "\n".join(cases.values())):
+            implementation = re.sub(r"\{-@.*?@-\}", "", fixture, flags=re.S)
+            self.assertEqual(local - set(re.findall(r"\b[a-z]\w*", implementation)), set())
+        for method in ("Presentation", "Build"):
+            for law in ("identity", "composition", "coherence", "disjointness"):
+                weakened = cases[f"Atlas facade {method} requires {law}"]
+                self.assertIn("Predicate p c a", weakened)
+                self.assertIn(r"(\_ ", weakened)
 
     def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
         source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE

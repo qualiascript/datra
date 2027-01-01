@@ -17,6 +17,7 @@ import Executable.OwnedPageElement
 import Executable.PageElements.OwnedLookup
 import Executable.Atlas.OwnedElement
 import Executable.Atlas.CellDominion
+import Executable.Atlas.Public
 import Executable.Atlas.CoveredObservation
 import Executable.Atlas.TransposalObjectIndex
 import Executable.Atlas.TransposalLookup

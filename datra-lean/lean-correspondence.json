@@ -18405,7 +18405,7 @@
         "normalizeSomeAtlasElementRetains"
       ],
       "lean_target": "Datra.Executable.AtlasMembershipAction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
@@ -23541,6 +23541,7 @@
   "trust_boundary": [],
   "axiom_audit": {
     "modules": [
+      "Atlas",
       "Atlas.Construction",
       "Atlas.Internal",
       "Atlas.Materialization",
@@ -23613,6 +23614,10 @@
       "Datra.Executable.Atlas.RawObject.symbolic_owning",
       "Datra.Executable.Atlas.applyRawInsertion",
       "Datra.Executable.Atlas.rawPreimage_iff",
+      "Datra.Executable.AtlasAllocation.dataAt",
+      "Datra.Executable.AtlasAllocation.dataAt_description",
+      "Datra.Executable.AtlasAllocation.dataAt_indexed",
+      "Datra.Executable.AtlasAllocation.rawOwner",
       "Datra.Executable.AtlasConfederation.ComponentPath.between_compose",
       "Datra.Executable.AtlasConfederation.NativeHom.endpoints_empty",
       "Datra.Executable.AtlasConfederation.NativeHom.interpret_comp",
@@ -23650,6 +23655,10 @@
       "Datra.Executable.AtlasMerge.rightMergeObject_valid",
       "Datra.Executable.AtlasOrderedInclusion.indexOrderedInclusion_retains",
       "Datra.Executable.AtlasOrderedInclusion.traceRepresentative",
+      "Datra.Executable.AtlasPresentation.withStored",
+      "Datra.Executable.AtlasPresentation.withStored_description",
+      "Datra.Executable.AtlasPresentation.withStored_interpret",
+      "Datra.Executable.AtlasPresentation.withStored_ofAction",
       "Datra.Executable.AtlasSequence.allocatedComponent",
       "Datra.Executable.AtlasSequence.allocatedComponent_retains",
       "Datra.Executable.AtlasSequence.memberImage_source",
