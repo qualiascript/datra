@@ -4,7 +4,7 @@ from io import StringIO
 import unittest
 from unittest.mock import patch
 
-from audit_alignment import (Requirement, contracts, coverage_by_area, lean_checks, remaining_for_module,
+from audit_alignment import (Effort, Requirement, contracts, coverage_by_area, lean_checks, remaining_for_module,
                              remaining_rows, report_remaining)
 
 
@@ -14,7 +14,7 @@ class RemainingTests(unittest.TestCase):
         {"module": "B", "haskell_file": "datra-haskell/src/B.hs", "coverage": "pending"},
         {"module": "C", "haskell_file": "datra-haskell/src/C.hs", "coverage": "aligned"},
     ]
-    row = "| [A](../src/A.hs) | P | check action |\n"
+    row = "| [A](../src/A.hs) | P | Small | check action |\n"
     header = "\n## Remaining module audit\n"
 
     def test_open_workers_are_separate_from_downstream_clients(self):
@@ -26,9 +26,9 @@ class RemainingTests(unittest.TestCase):
             "Adapter": (None, "", ["A"]),
             "Client": (None, "", ["Adapter", "A.Library"]),
         }
-        unfinished = {"A.Internal", "A", "AB", "Client"}
+        unfinished = ["A.Internal", "A", "AB", "Client"]
         self.assertEqual(remaining_for_module(modules, unfinished, "A"),
-                         (["A", "A.Internal"], {"Client"}))
+                         (["A.Internal", "A"], {"Client"}))
         self.assertEqual(remaining_for_module(modules, unfinished, "Adapter"), ([], {"Client"}))
         self.assertIsNone(remaining_for_module(modules, unfinished, "Unknown"))
 
@@ -51,30 +51,45 @@ class RemainingTests(unittest.TestCase):
             "DataTransformations": {"pending": 1, "partial": 1},
         })
 
-    def test_priority_uses_partial_count_even_when_pending_or_aligned_counts_differ(self):
+    def test_effort_and_plan_order_cross_area_and_status_boundaries(self):
         entries = [
-            {"haskell_file": f"datra-haskell/src/DatraCore/{area}/{i}.hs", "coverage": status}
-            for area, statuses in [
-                ("Done", ["aligned"]),
-                ("Two", ["partial", "partial", "aligned", "aligned"]),
-                ("Models", ["pending"]),
-                ("B", ["partial", "aligned"]),
-                ("A", ["partial", "pending", "pending"]),
-            ]
-            for i, status in enumerate(statuses)
+            {"module": name, "haskell_file": f"datra-haskell/src/DatraCore/{area}/{name}.hs",
+             "coverage": status}
+            for name, area, status in [("A", "First", "partial"), ("B", "Last", "partial"),
+                                       ("C", "Last", "partial"), ("D", "Last", "pending")]
         ]
-        self.assertEqual(list(coverage_by_area(entries)), ["A", "B", "Two", "Models", "Done"])
-        for entry in entries:
-            if entry["haskell_file"].endswith("/A/0.hs"):
-                entry["coverage"] = "aligned"
-        self.assertEqual(list(coverage_by_area(entries)), ["B", "Two", "A", "Models", "Done"])
+        plan = self.header + (
+            "| [C](../src/DatraCore/Last/C.hs) | C | Small | check constructor |\n"
+            "| [B](../src/DatraCore/Last/B.hs) | P | Small | check proof |\n"
+            "| [D](../src/DatraCore/Last/D.hs) | P + M | Medium | check model |\n"
+            "| [A](../src/DatraCore/First/A.hs) | P | Large | check action |\n")
+        with patch("pathlib.Path.read_text", return_value=plan), redirect_stdout(StringIO()) as output:
+            self.assertEqual(report_remaining(entries, []), 0)
+            self.assertEqual(report_remaining(entries, [], markdown=True), 0)
+        report = output.getvalue()
+        self.assertIn("Estimated effort: 2 small, 1 medium, 1 large", report)
+        self.assertIn("Next by effort: C (small), B (small), D (medium)", report)
+        positions = [report.index(f"[{name}]") for name in ("C", "B", "D", "A")]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("| Last | Small | Partial | Construction or contract |", report)
+        self.assertEqual(list(coverage_by_area(entries)), ["First", "Last"])
+
+    def test_audit_rejects_unrecognized_or_decreasing_effort(self):
+        invalid = self.header + self.row.replace("Small", "Unknown")
+        _, _, problems = remaining_rows(self.modules[:1], invalid)
+        self.assertEqual(problems, ["unknown effort for A: Unknown"])
+        reversed_rows = (self.header + self.row.replace("Small", "Large")
+                         + "| [B](../src/B.hs) | C + M | Medium | check model |\n")
+        _, _, problems = remaining_rows(self.modules, reversed_rows)
+        self.assertEqual(problems, ["effort out of order: B"])
 
     def test_only_unfinished_modules_in_audit_section(self):
-        plan = (self.row + self.header + self.row + "| [B](../src/B.hs) | R + M | check model |\n"
+        plan = (self.row + self.header + self.row + "| [B](../src/B.hs) | R + M | Large | check model |\n"
                 + "## References\n" + self.row)
         names, work, problems = remaining_rows(self.modules, plan)
         self.assertEqual(names, {"A", "B"})
-        self.assertEqual(work, {"A": Requirement("P", "check action"), "B": Requirement("R + M", "check model")})
+        self.assertEqual(work, {"A": Requirement("P", Effort.SMALL, "check action"),
+                                "B": Requirement("R + M", Effort.LARGE, "check model")})
         self.assertEqual(problems, [])
 
     def test_markdown_groups_overlapping_families_without_counting_a_facade(self):
@@ -84,8 +99,8 @@ class RemainingTests(unittest.TestCase):
             for name, status in [("A.X", "partial"), ("A.Y", "pending"), ("A.Z", "aligned"), ("AB", "aligned")]
         ]
         plan = (self.header +
-                "| [A.X](../src/DatraCore/Atlases/Core/A.X.hs) | P | prove action |\n"
-                "| [A.Y](../src/DatraCore/Atlases/Core/A.Y.hs) | R + M | check model |\n")
+                "| [A.X](../src/DatraCore/Atlases/Core/A.X.hs) | P | Small | prove action |\n"
+                "| [A.Y](../src/DatraCore/Atlases/Core/A.Y.hs) | R + M | Large | check model |\n")
         with patch("pathlib.Path.read_text", return_value=plan), redirect_stdout(StringIO()) as output:
             self.assertEqual(report_remaining(entries, ["A", "A.X"], markdown=True), 0)
         report = output.getvalue()

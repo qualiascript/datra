@@ -7,6 +7,7 @@ driver remains the authority for dependency fingerprints and proof status.
 
 import argparse
 from collections import Counter, defaultdict, deque
+from enum import IntEnum
 import json
 import re
 from typing import NamedTuple
@@ -73,8 +74,15 @@ def contracts(source, names):
                 pending.append(aliases[token])
 
 
+class Effort(IntEnum):
+    SMALL = 1
+    MEDIUM = 2
+    LARGE = 3
+
+
 class Requirement(NamedTuple):
     kind: str
+    effort: Effort
     description: str
 
     @property
@@ -89,7 +97,7 @@ def remaining_rows(entries, plan):
     unfinished = {entry["module"]: ROOT / entry["haskell_file"] for entry in entries
                   if entry["coverage"] != "aligned"}
     section = plan.partition("\n## Remaining module audit\n")[2].split("\n## ", 1)[0]
-    rows = re.findall(r"^\| \[([\w.]+)\]\(([^)]+)\) \| ([PCR](?: \+ M)?) \| (\S.*?) \|[ \t]*$",
+    rows = re.findall(r"^\| \[([\w.]+)\]\(([^)]+)\) \| ([PCR](?: \+ M)?) \| (\w+) \| (\S.*?) \|[ \t]*$",
                       section, re.M)
     actual = Counter(name for name, *_ in rows)
     problems = []
@@ -102,12 +110,21 @@ def remaining_rows(entries, plan):
             problems.append(f"duplicate row: {name}")
     requirements = {}
     pending = {entry["module"] for entry in entries if entry["coverage"] == "pending"}
-    for name, link, kind, description in rows:
+    previous = Effort.SMALL
+    for name, link, kind, estimate, description in rows:
+        try:
+            effort = Effort[estimate.upper()]
+        except KeyError:
+            problems.append(f"unknown effort for {name}: {estimate}")
+            continue
+        if effort < previous:
+            problems.append(f"effort out of order: {name}")
+        previous = effort
         if name in unfinished and (PLAN.parent / link).resolve() != unfinished[name].resolve():
             problems.append(f"source link differs: {name}")
         if name in unfinished and kind.endswith(" + M") != (name in pending):
             problems.append(f"model requirement differs: {name}")
-        requirements[name] = Requirement(kind, description)
+        requirements[name] = Requirement(kind, effort, description)
     return unfinished.keys(), requirements, problems
 
 
@@ -128,15 +145,8 @@ def coverage_groups(entries, key):
 
 
 def coverage_by_area(entries):
-    """Prioritize areas with the fewest partial modules, then pending-only and complete areas."""
-    def priority(pair):
-        area, counts = pair
-        partial = counts["partial"]
-        if partial:
-            return 0, partial, area
-        return (1 if counts["pending"] else 2), 0, area
-
-    return dict(sorted(coverage_groups(entries, source_area).items(), key=priority))
+    """Coverage is a lookup by area. Priority comes from the plan's module rows."""
+    return dict(sorted(coverage_groups(entries, source_area).items()))
 
 
 def coverage_table(label, groups):
@@ -148,16 +158,8 @@ def coverage_table(label, groups):
 
 def remaining_markdown(entries, requirements):
     """Link each open module to its source and show the plan's closure condition."""
-    def by_progress(pair):
-        name, counts = pair
-        return -counts["aligned"] / counts.total(), name
-
-    ordered = coverage_by_area(entries)
-    open_by_area = defaultdict(list)
-    for entry in entries:
-        if entry["coverage"] != "aligned":
-            open_by_area[source_area(entry)].append(entry)
-    count = sum(map(len, open_by_area.values()))
+    open_modules = {entry["module"]: entry for entry in entries if entry["coverage"] != "aligned"}
+    count = len(open_modules)
     yield "# Lean and LiquidHaskell alignment by module"
     yield ""
     yield (f"**{len(entries) - count} of {len(entries)} modules aligned.** "
@@ -168,11 +170,26 @@ def remaining_markdown(entries, requirements):
     yield ""
     yield f"[Alignment plan]({PLAN}) · [Module inventory]({MANIFEST})"
     yield ""
-    yield "Areas with partial modules come first, ordered by increasing partial count."
+    if open_modules:
+        yield "## Open modules in implementation order"
+        yield ""
+        yield "Effort includes missing prerequisites. Ties follow the alignment plan."
+        yield ""
+        yield "| Module | Area | Effort | Status | Work | Remaining requirement |"
+        yield "| --- | --- | --- | --- | --- | --- |"
+        for name, work in requirements.items():
+            if name not in open_modules:
+                continue
+            entry = open_modules[name]
+            yield (f"| [{name}]({ROOT / entry['haskell_file']}) | {source_area(entry)} "
+                   f"| {work.effort.name.title()} | {entry['coverage'].capitalize()} "
+                   f"| {work.label} | {work.description} |")
+        yield ""
+    yield "## Coverage by area"
     yield ""
-    yield from coverage_table("Area", ordered)
+    yield from coverage_table("Area", coverage_by_area(entries))
     families = coverage_groups(entries, lambda entry: entry["module"].partition(".")[0])
-    open_families = {name: counts for name, counts in sorted(families.items(), key=by_progress)
+    open_families = {name: counts for name, counts in sorted(families.items())
                      if counts.total() > 1 and counts["aligned"] < counts.total()}
     if open_families:
         yield ""
@@ -181,19 +198,6 @@ def remaining_markdown(entries, requirements):
         yield "These counts group the same modules by the first part of their Haskell name."
         yield ""
         yield from coverage_table("Family", open_families)
-    for area in ordered:
-        if area not in open_by_area:
-            continue
-        yield ""
-        yield f"## {area}"
-        yield ""
-        yield "| Module | Status | Work | Remaining requirement |"
-        yield "| --- | --- | --- | --- |"
-        for entry in sorted(open_by_area[area], key=lambda e: (e["coverage"], e["module"])):
-            name = entry["module"]
-            work = requirements[name]
-            yield (f"| [{name}]({ROOT / entry['haskell_file']}) | {entry['coverage'].capitalize()} "
-                   f"| {work.label} | {work.description} |")
 
 
 def module_family(modules, root):
@@ -228,17 +232,17 @@ def remaining_for_module(modules, unfinished, root):
     selected = module_family(modules, root)
     if not selected:
         return None
-    return sorted(selected & unfinished), dependents(modules, selected) & unfinished
+    return [name for name in unfinished if name in selected], dependents(modules, selected) & set(unfinished)
 
 
 def report_remaining(entries, roots, markdown=False):
     unfinished, requirements, problems = remaining_rows(entries, PLAN.read_text())
+    if problems:
+        print(*problems, sep="\n")
+        return 1
     if markdown:
         if roots:
             entries = select_families(entries, roots)
-        if problems:
-            print(*problems, sep="\n")
-            return 1
         print("\n".join(remaining_markdown(entries, requirements)))
         return 0
     categories = Counter(work.kind for work in requirements.values())
@@ -247,6 +251,11 @@ def report_remaining(entries, roots, markdown=False):
           ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
     print("Plan rows: " + ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items())))
     if not roots:
+        if requirements:
+            estimates = Counter(row.effort for row in requirements.values())
+            print("Estimated effort: " + ", ".join(f"{estimates[e]} {e.name.lower()}" for e in Effort))
+            print("Next by effort: " + ", ".join(
+                f"{name} ({row.effort.name.lower()})" for name, row in list(requirements.items())[:3]))
         for area, counts in coverage_by_area(entries).items():
             total = sum(counts.values())
             aligned = counts["aligned"]
@@ -255,7 +264,7 @@ def report_remaining(entries, roots, markdown=False):
     else:
         modules = source_modules()
         for root in roots:
-            result = remaining_for_module(modules, unfinished, root)
+            result = remaining_for_module(modules, requirements, root)
             if result is None:
                 problems.append(f"unknown module: {root}")
                 continue
@@ -292,7 +301,7 @@ def main():
     report = parser.add_mutually_exclusive_group()
     report.add_argument("--remaining", nargs="?", const="summary", choices=("summary", "markdown"),
                         help="compare plan rows and source links with unfinished modules, "
-                             "or use markdown for family counts and each module's remaining requirement")
+                             "or use markdown for the effort-ordered module list and coverage totals")
     report.add_argument("--lean", action="store_true",
                         help="emit Lean source checking all names and printing axioms for each --module")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
