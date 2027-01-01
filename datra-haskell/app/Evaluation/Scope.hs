@@ -9,6 +9,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
+  , withBranchProvider
   , cachedPreparedDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopeMatcherLayers

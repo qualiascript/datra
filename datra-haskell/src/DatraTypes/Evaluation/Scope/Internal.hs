@@ -56,6 +56,7 @@ import Evaluation.Value
   , noDeclarationEvidence
   , makeDeclarationEvidencePolicy
   , applyDeclarationEvidencePolicy
+  , withDeclarationEvidencePolicy
   , Scope (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)
@@ -93,6 +94,3 @@ import Evaluation.Value
 
 withScopeConstraints :: ScopeConstraints -> Scope -> Scope
 withScopeConstraints constraints scope = scope { scopeConstraints = constraints }
-
-withDeclarationEvidencePolicy :: DeclarationEvidencePolicy -> Scope -> Scope
-withDeclarationEvidencePolicy policy scope = scope { scopeEvidencePolicy = policy }

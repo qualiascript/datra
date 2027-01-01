@@ -83,7 +83,7 @@ import DatraTypes.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
   )
-import Evaluation.Scope.Internal (noDeclarationEvidence, withDeclarationEvidencePolicy)
+import Evaluation.Value (noDeclarationEvidence, withDeclarationEvidencePolicy)
 import StringInterpolation (CaptureSlot)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
