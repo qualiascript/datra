@@ -4566,6 +4566,83 @@
       "lean_declaration": "append"
     },
     {
+      "id": "FOLIO-PAGE-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "pageOrder",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "pageOrder_exact"
+    },
+    {
+      "id": "FOLIO-SINGLETON-DATA",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "folioData",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "singleton_observations"
+    },
+    {
+      "id": "FOLIO-APPEND-OBSERVATIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "appendPageData",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "append_observations"
+    },
+    {
+      "id": "FOLIO-MAP-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "identityFolioMap",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "identityFolioMap"
+    },
+    {
+      "id": "FOLIO-MAP-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Presentation.hs",
+      "haskell_declaration": "composeFolioMaps",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "composeFolioMaps"
+    },
+    {
+      "id": "FOLIO-PADDED-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "paddedIndex",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "paddedIndex_length"
+    },
+    {
+      "id": "FOLIO-ORIGIN-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "folioOriginMap",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "folioOriginMap_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-PAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "withPageAt",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "withPageAt_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "folioPageOrderType",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "folioPageOrderType_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-FROM-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "mapFromIndex",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "mapFromIndex_eq"
+    },
+    {
+      "id": "FOLIO-LOOKUP-INTERVAL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Folio/Internal.hs",
+      "haskell_declaration": "withFolioMap",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "withFolioMap_eq"
+    },
+    {
       "id": "CONSOLIDATION-RESTRICTED",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Core.hs",
       "haskell_declaration": "restrictedConsolidation",
@@ -14239,21 +14316,28 @@
         "folioLength",
         "originChain",
         "originValue",
-        "lastChain"
+        "lastChain",
+        "folioOriginToFinal",
+        "folioOriginMap",
+        "folioPageOrderType",
+        "paddedIndex"
       ],
       "refinements": [
         "folio",
+        "singletonFolio",
         "appendPage",
         "folioLength",
         "originUnique",
         "folioOriginToFinal",
         "folioOriginMap",
+        "paddedIndex",
+        "withPageAt",
         "withFolioMap",
         "withPageDataAt",
         "mapFromIndex"
       ],
       "lean_target": "Datra.Executable.Folio",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "Folio"
       ],
@@ -14275,6 +14359,8 @@
         "FolioStep"
       ],
       "reflected": [
+        "pageOrder",
+        "folioData",
         "appendPageData",
         "folioLengthData",
         "originPageData",
@@ -14284,6 +14370,7 @@
         "composeFolioMaps"
       ],
       "refinements": [
+        "pageOrder",
         "folioData",
         "appendPageData",
         "folioLengthData",
@@ -14295,7 +14382,7 @@
         "folioMapComposition"
       ],
       "lean_target": "Datra.Executable.Folio",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -14330,7 +14417,6 @@
         "folioTraceLookup",
         "prefixTraceLookup",
         "traceLookupPresent",
-        "folioPageOrderType",
         "traceLookupStartsWith",
         "trimLookupTrace",
         "pageElementTraceValid",

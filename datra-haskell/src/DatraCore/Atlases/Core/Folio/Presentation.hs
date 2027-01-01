@@ -3,6 +3,7 @@
 #include "../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Typed finite folio presentations and their coherence laws.
 module Folio.Presentation
@@ -32,6 +33,7 @@ import Consolidation.Core
   , Coconsolidation (..)
   , applyConsolidation
   , identityConsolidation
+  , composeConsolidations
   , composeCoconsolidations
   , coconsolidationIdentity
   , coconsolidationComposition
@@ -70,6 +72,10 @@ data PageOrder = PageOrder
   deriving (Eq, Show)
 
 -- | Refine two dynamic indices to a spine-order certificate.
+-- ALIGN: FOLIO-PAGE-ORDER.
+{-@ reflect pageOrder @-}
+{-@ pageOrder :: source:Natural -> target:Natural -> {result:Maybe PageOrder |
+      if source <= target then result == Just (PageOrder source target) else result == Nothing} @-}
 pageOrder :: Natural -> Natural -> Maybe PageOrder
 pageOrder source target
   | source <= target = Just (PageOrder source target)
@@ -108,6 +114,7 @@ data FolioStep origin previous final = FolioStep
 
 -- | Construct the singleton origin page. LiquidHaskell checks that the
 -- supplied witness identifies every origin value with the selected value.
+{-@ reflect folioData @-}
 {-@
 folioData
   :: page:Chain origin
@@ -117,6 +124,7 @@ folioData
        && lastPageData result == page && originPageData result == page
        && originValueData result == selectedOrigin}
 @-}
+-- ALIGN: FOLIO-SINGLETON-DATA.
 folioData
   :: Chain origin
   -> origin
@@ -127,6 +135,7 @@ folioData page selected unique =
 
 -- | Append a genuine page and its certified generating coconsolidation.
 -- ALIGN: FOLIO-APPEND-ORDERED.
+-- ALIGN: FOLIO-APPEND-OBSERVATIONS.
 {-@ reflect appendPageData @-}
 {-@ appendPageData :: pages:FolioData origin previous -> nextPage:Chain next
       -> transition:{OrderedConsolidation next previous |
@@ -193,9 +202,11 @@ stepSource :: FolioStep origin previous final -> Chain final
 stepSource (FolioStep _ _ transition) = orderedSource transition
 
 -- | The identity map used for every identity interval in a folio.
+-- ALIGN: FOLIO-MAP-IDENTITY.
 {-@ reflect identityFolioMap @-}
 {-@ identityFolioMap :: forall <pageLe :: page -> page -> Bool>.
-      Coconsolidation <pageLe, pageLe> page page @-}
+      {result:Coconsolidation <pageLe, pageLe> page page |
+         unop result == identityConsolidation} @-}
 identityFolioMap :: Coconsolidation page page
 identityFolioMap = op identityConsolidation
 
@@ -210,14 +221,16 @@ folioMapIdentity :: page -> ()
 folioMapIdentity = coconsolidationIdentity
 
 -- | The composition operation used to derive every non-adjacent folio map.
+-- ALIGN: FOLIO-MAP-COMPOSE.
 {-@ reflect composeFolioMaps @-}
 {-@ composeFolioMaps :: forall
        < sourceLe :: source -> source -> Bool
        , middleLe :: middle -> middle -> Bool
        , targetLe :: target -> target -> Bool >.
-      Coconsolidation <middleLe, targetLe> middle target
-      -> Coconsolidation <sourceLe, middleLe> source middle
-      -> Coconsolidation <sourceLe, targetLe> source target @-}
+      second:Coconsolidation <middleLe, targetLe> middle target
+      -> first:Coconsolidation <sourceLe, middleLe> source middle
+      -> {result:Coconsolidation <sourceLe, targetLe> source target |
+           unop result == composeConsolidations (unop first) (unop second)} @-}
 composeFolioMaps
   :: Coconsolidation middle target
   -> Coconsolidation source middle

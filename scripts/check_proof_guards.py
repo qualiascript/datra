@@ -24115,8 +24115,103 @@ proofGuard = cellOriginRankPreimageSound
 }
 
 
-FOLIO_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Folio/Presentation.hs"
-FOLIO_GUARDS = {
+
+FOLIO_PRESENTATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module FolioPresentationPublicGuard where
+import Chain (Chain)
+import Consolidation.Core
+import Consolidation.Ordered (OrderedConsolidation, orderedSource, orderedTarget)
+import Folio.Presentation
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ observedOrder :: source:Natural -> target:{Natural | source <= target}
+      -> {result:Maybe PageOrder | result == Just (PageOrder source target)} @-}
+observedOrder :: Natural -> Natural -> Maybe PageOrder
+observedOrder = pageOrder
+
+{-@ observedReject :: source:Natural -> target:{Natural | target < source}
+      -> {result:Maybe PageOrder | result == Nothing} @-}
+observedReject :: Natural -> Natural -> Maybe PageOrder
+observedReject = pageOrder
+
+{-@ observedOrigin :: page:Chain o -> selected:o -> (value:o -> {value == selected})
+      -> {result:FolioData o o | folioLengthData result == 1
+           && originPageData result == page && lastPageData result == page
+           && originValueData result == selected} @-}
+observedOrigin :: Chain o -> o -> (o -> ()) -> FolioData o o
+observedOrigin = folioData
+
+{-@ observedUnique :: pages:FolioData o p -> x:o -> {x == originValueData pages} @-}
+observedUnique :: FolioData o p -> o -> ()
+observedUnique = originUniqueData
+
+{-@ observedAppend :: pages:FolioData o p -> page:Chain n
+      -> transition:{OrderedConsolidation n p |
+           orderedSource transition == page && orderedTarget transition == lastPageData pages}
+      -> {result:FolioData o n | folioLengthData result == folioLengthData pages + 1
+           && originPageData result == originPageData pages && lastPageData result == page
+           && originValueData result == originValueData pages} @-}
+observedAppend :: FolioData o p -> Chain n -> OrderedConsolidation n p -> FolioData o n
+observedAppend = appendPageData
+
+{-@ observedStep :: step:FolioStep o p n -> {result:Chain n |
+      result == orderedSource (stepTransition step)} @-}
+observedStep :: FolioStep o p n -> Chain n
+observedStep = stepSource
+
+{-@ observedIdentity :: x:a -> {result:a | result == x} @-}
+observedIdentity :: a -> a
+observedIdentity x = folioMapIdentity x `seq` applyConsolidation (unop identityFolioMap) x
+
+{-@ observedIdentityPreimage :: x:a -> {result:a | result == x} @-}
+observedIdentityPreimage :: a -> a
+observedIdentityPreimage x = identityMap x `seq` consolidationPreimage (unop identityFolioMap) x
+
+{-@ observedCompose :: g:Coconsolidation b c -> f:Coconsolidation a b -> x:c
+      -> {result:a | result == applyConsolidation (unop f) (applyConsolidation (unop g) x)} @-}
+observedCompose :: Coconsolidation b c -> Coconsolidation a b -> c -> a
+observedCompose g f x = folioMapComposition g f x `seq` applyConsolidation (unop (composeFolioMaps g f)) x
+
+{-@ observedPreimage :: g:Coconsolidation b c -> f:Coconsolidation a b -> x:a
+      -> {result:c | result == consolidationPreimage (unop g) (consolidationPreimage (unop f) x)} @-}
+observedPreimage :: Coconsolidation b c -> Coconsolidation a b -> a -> c
+observedPreimage g f x =
+  composeFunctions (consolidationPreimage (unop g)) (consolidationPreimage (unop f)) x `seq`
+    consolidationPreimage (unop (composeFolioMaps g f)) x
+"""
+
+FOLIO_PRESENTATION_PUBLIC_GUARDS = {
+    f"folio presentation {label}": public_observation_guard(
+        FOLIO_PRESENTATION_PUBLIC_SOURCE, "observed" + observation, field + " ==", field + " /=")
+    for label, observation, field in (
+        ("accepts ordered indices", "Order", "result"),
+        ("rejects reversed indices", "Reject", "result"),
+        ("origin length", "Origin", "folioLengthData result"),
+        ("origin first chain", "Origin", "originPageData result"),
+        ("origin last chain", "Origin", "lastPageData result"),
+        ("selected origin", "Origin", "originValueData result"),
+        ("unique origin", "Unique", "x"),
+        ("append length", "Append", "folioLengthData result"),
+        ("append first chain", "Append", "originPageData result"),
+        ("append last chain", "Append", "lastPageData result"),
+        ("append origin", "Append", "originValueData result"),
+        ("step source", "Step", "result"),
+        ("identity map", "Identity", "result"),
+        ("identity preimage", "IdentityPreimage", "result"),
+        ("composed map", "Compose", "result"),
+        ("composed preimage", "Preimage", "result"),
+    )
+}
+
+FOLIO_PRESENTATION_PUBLIC_GUARDS.update({
     "opaque folio accessors cannot equate different endpoints": """
 {-@ proofGuard :: step:FolioStep origin page page
       -> {stepSource step == orderedTarget (stepTransition step)} @-}
@@ -24130,29 +24225,154 @@ proofGuard :: FolioData origin previous -> OrderedConsolidation next previous ->
 proofGuard pages transition = SnocPage (FolioStep (folioLengthData pages + 1) pages transition)
 """,
     "folio origins reject a zero cached length": """
+{-@ proofGuard :: Chain origin -> SingletonOrigin origin -> FolioData origin origin @-}
 proofGuard :: Chain origin -> SingletonOrigin origin -> FolioData origin origin
 proofGuard = OriginFolio 0
 """,
     "folio origins reject a cached length greater than one": """
+{-@ proofGuard :: Chain origin -> SingletonOrigin origin -> FolioData origin origin @-}
 proofGuard :: Chain origin -> SingletonOrigin origin -> FolioData origin origin
 proofGuard = OriginFolio 2
 """,
     "folio append rejects an unchanged cached length": """
+{-@ proofGuard :: FolioStep origin previous next -> FolioData origin next @-}
 proofGuard :: FolioStep origin previous next -> FolioData origin next
 proofGuard (FolioStep _ pages transition) =
   SnocPage (FolioStep (folioLengthData pages) pages transition)
 """,
-}
+})
 
-FOLIO_API_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Folio/Internal.hs"
-FOLIO_API_GUARDS = {
+FOLIO_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module FolioPublicGuard where
+import Chain (Chain, chainOrderType)
+import Chain.Order (chainPrecedes)
+import Consolidation.Core
+import Consolidation.Ordered (orderedSource, orderedTarget)
+import DatraOrdinal (Ordinal)
+import Folio
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ observedFolio :: page:Chain o -> x:o -> (y:o -> {y == x})
+      -> {result:Folio o o | folioLength result == 1 && originValue result == x
+          && originChain result == page && lastChain result == page
+          && unop (folioOriginToFinal result) == identityConsolidation} @-}
+observedFolio :: Chain o -> o -> (o -> ()) -> Folio o o
+observedFolio page x unique =
+  let pages = folio page x unique
+  in folioOriginToFinal pages `seq` pages
+
+{-@ observedSingleton :: page:Chain () -> {result:Folio () () |
+      folioLength result == 1 && originChain result == page && lastChain result == page
+      && unop (folioOriginToFinal result) == identityConsolidation} @-}
+observedSingleton :: Chain () -> Folio () ()
+observedSingleton page =
+  let pages = singletonFolio page
+  in folioOriginToFinal pages `seq` pages
+
+{-@ observedUnique :: pages:Folio o p -> value:o -> {value == originValue pages} @-}
+observedUnique :: Folio o p -> o -> ()
+observedUnique = originUnique
+
+{-@ observedAppend :: pages:Folio o p -> next:Chain n
+      -> transition:Coconsolidation
+           <{\a b -> chainPrecedes (lastChain pages) a b},
+            {\a b -> chainPrecedes next a b}> p n
+      -> {result:Folio o n | folioLength result == folioLength pages + 1
+           && originChain result == originChain pages && lastChain result == next
+           && originValue result == originValue pages
+           && unop (folioOriginToFinal result) ==
+                composeConsolidations (unop (folioOriginToFinal pages)) (unop transition)} @-}
+observedAppend :: Folio o p -> Chain n -> Coconsolidation p n -> Folio o n
+observedAppend pages next transition =
+  let result = appendPage pages next transition
+  in folioOriginToFinal pages `seq` folioOriginToFinal result `seq` result
+
+{-@ observedPadded :: pages:Folio o f -> i:Natural -> {result:Natural |
+      result == (if i < folioLength pages then i else folioLength pages - 1)
+      && result < folioLength pages} @-}
+observedPadded :: Folio o f -> Natural -> Natural
+observedPadded = paddedIndex
+
+{-@ observedReverse :: source:Natural -> target:{Natural | target < source}
+      -> {result:Maybe PageOrder | result == Nothing} @-}
+observedReverse :: Natural -> Natural -> Maybe PageOrder
+observedReverse = pageOrder
+
+{-@ observedAccepted :: source:Natural -> target:{Natural | source <= target}
+      -> {result:Maybe PageOrder | result /= Nothing} @-}
+observedAccepted :: Natural -> Natural -> Maybe PageOrder
+observedAccepted = pageOrder
+
+{-@ observedPage :: pages:Folio o f -> i:Natural -> {result:Ordinal |
+      result == folioPageOrderType pages i} @-}
+observedPage :: Folio o f -> Natural -> Ordinal
+observedPage pages i = withPageAt pages i (\chain -> chainOrderType chain)
+
+{-@ observedSource :: pages:Folio o f -> order:PageOrder
+      -> (i:Natural -> {value:Ordinal | value == folioPageOrderType pages i} -> r) -> r @-}
+observedSource :: Folio o f -> PageOrder -> (Natural -> Ordinal -> r) -> r
+observedSource pages order use =
+  withFolioMap pages order (\_ _ mapping ->
+    use (pageOrderSource order) (chainOrderType (orderedTarget mapping)))
+
+{-@ observedTarget :: pages:Folio o f -> order:PageOrder
+      -> (i:Natural -> {value:Ordinal | value == folioPageOrderType pages i} -> r) -> r @-}
+observedTarget :: Folio o f -> PageOrder -> (Natural -> Ordinal -> r) -> r
+observedTarget pages order use =
+  withFolioMap pages order (\_ _ mapping ->
+    use (pageOrderTarget order) (chainOrderType (orderedSource mapping)))
+"""
+
+FOLIO_PUBLIC_GUARDS = {
+    f"folio public {label}": public_observation_guard(
+        FOLIO_PUBLIC_SOURCE, "observed" + observation, field + " ==", field + " /=")
+    for label, observation, field in (
+        ("origin length", "Folio", "folioLength result"),
+        ("origin value", "Folio", "originValue result"),
+        ("origin first chain", "Folio", "originChain result"),
+        ("origin last chain", "Folio", "lastChain result"),
+        ("origin identity", "Folio", "unop (folioOriginToFinal result)"),
+        ("singleton length", "Singleton", "folioLength result"),
+        ("singleton first chain", "Singleton", "originChain result"),
+        ("singleton last chain", "Singleton", "lastChain result"),
+        ("singleton identity", "Singleton", "unop (folioOriginToFinal result)"),
+        ("unique origin", "Unique", "value"),
+        ("append length", "Append", "folioLength result"),
+        ("append first chain", "Append", "originChain result"),
+        ("append last chain", "Append", "lastChain result"),
+        ("append origin", "Append", "originValue result"),
+        ("append composite", "Append", "unop (folioOriginToFinal result)"),
+        ("padded index", "Padded", "result"),
+        ("reject reversed", "Reverse", "result"),
+        ("page order type", "Page", "result"),
+        ("interval source", "Source", "value"),
+        ("interval target", "Target", "value"),
+    )
+}
+FOLIO_PUBLIC_GUARDS.update({
     "folio append requires page-order evidence": """
 {-@ proofGuard :: Folio origin previous -> Chain next
       -> Coconsolidation previous next -> Folio origin next @-}
 proofGuard :: Folio origin previous -> Chain next -> Coconsolidation previous next -> Folio origin next
 proofGuard pages next transition = appendPage pages next transition
 """,
-}
+    "folio public index bound": public_observation_guard(
+        FOLIO_PUBLIC_SOURCE, "observedPadded", "result < folioLength", "result >= folioLength"),
+    "folio public accept ordered": public_observation_guard(
+        FOLIO_PUBLIC_SOURCE, "observedAccepted", "/= Nothing", "== Nothing"),
+    "folio public source uses the reverse arrow": public_observation_guard(
+        FOLIO_PUBLIC_SOURCE, "observedSource", "orderedTarget mapping", "orderedSource mapping"),
+    "folio public target uses the reverse arrow": public_observation_guard(
+        FOLIO_PUBLIC_SOURCE, "observedTarget", "orderedSource mapping", "orderedTarget mapping"),
+})
 
 PAGE_ARROW_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/PageElements/Structure.hs"
 PAGE_ARROW_GUARDS = {
@@ -30307,6 +30527,8 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(ORDINAL_LAWS_PUBLIC_SOURCE, ORDINAL_LAWS_PUBLIC_GUARDS)
         check_group(CONSOLIDATION_PUBLIC_SOURCE, CONSOLIDATION_GUARDS)
         check_group(CONSOLIDATION_CATEGORY_PUBLIC_SOURCE, CONSOLIDATION_CATEGORY_PUBLIC_GUARDS)
+        check_group(FOLIO_PRESENTATION_PUBLIC_SOURCE, FOLIO_PRESENTATION_PUBLIC_GUARDS)
+        check_group(FOLIO_PUBLIC_SOURCE, FOLIO_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -30345,8 +30567,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (RANK_IMAGE_SOURCE, RANK_IMAGE_GUARDS),
                                     (MERGE_SOURCE, MERGE_GUARDS),
                                     (EXTENT_SOURCE, EXTENT_GUARDS),
-                                    (FOLIO_SOURCE, FOLIO_GUARDS),
-                                    (FOLIO_API_SOURCE, FOLIO_API_GUARDS),
                                     (PAGE_ARROW_SOURCE, PAGE_ARROW_GUARDS),
                                     (TERRITORY_SOURCE, TERRITORY_GUARDS),
                                     (PAGE_API_SOURCE, PAGE_API_GUARDS),

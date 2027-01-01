@@ -16,6 +16,7 @@ module Folio
   , folioMapIdentity
   , folioMapComposition
   , folioOriginToFinal
+  , folioPageOrderType
   , lastChain
   , paddedIndex
   , pageOrder
@@ -33,6 +34,7 @@ import Folio.Internal
   , folioLength
   , folioMapComposition
   , folioOriginToFinal
+  , folioPageOrderType
   , folioMapIdentity
   , lastChain
   , originChain

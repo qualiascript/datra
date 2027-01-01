@@ -534,6 +534,27 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_folio_construction_and_lookup_guards_batch_through_public_modules(self):
+        raw = guards.FOLIO_PRESENTATION_PUBLIC_GUARDS
+        public = guards.FOLIO_PUBLIC_GUARDS
+        for source, cases, sizes in (
+                (guards.FOLIO_PRESENTATION_PUBLIC_SOURCE, raw, [16, 5]),
+                (guards.FOLIO_PUBLIC_SOURCE, public, [16, 9])):
+            baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+            self.assertNotIn(".Internal", baseline.source)
+            self.assertEqual([len(batch.spans) for batch in batches], sizes)
+            self.assertTrue(all(batch.public_batch for batch in batches))
+        self.assertIn("OriginFolio 0", raw["folio origins reject a zero cached length"])
+        self.assertIn("SnocPage (FolioStep (folioLengthData pages) pages transition)",
+                      raw["folio append rejects an unchanged cached length"])
+        self.assertIn("unop (folioOriginToFinal result) /=", public["folio public append composite"])
+        self.assertIn("consolidationPreimage (unop (composeFolioMaps g f))",
+                      raw["folio presentation composed preimage"])
+        for end in ("source", "target"):
+            wrong = public[f"folio public {end} uses the reverse arrow"]
+            self.assertIn(f"pageOrder{end.title()} order", wrong)
+            self.assertIn(f"ordered{end.title()} mapping", wrong)
+
     def test_consolidation_category_guards_use_the_public_instances(self):
         source = guards.CONSOLIDATION_CATEGORY_PUBLIC_SOURCE
         cases = guards.CONSOLIDATION_CATEGORY_PUBLIC_GUARDS

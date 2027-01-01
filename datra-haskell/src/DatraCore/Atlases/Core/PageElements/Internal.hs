@@ -117,6 +117,7 @@ import DatraOrdinal (Ordinal, finiteOrdinal)
 import Data.Kind (Type)
 import Folio
   ( Folio
+  , folioPageOrderType
   , folioLength
   , lastChain
   , originChain
@@ -392,14 +393,6 @@ prefixTraceLookupBounded prefix _ position
           Nothing -> ()
           Just _ -> ()
   | otherwise = ()
-
--- | The ordinal of the actual page selected from the owning finite folio.
-{-@ reflect folioPageOrderType @-}
-folioPageOrderType :: Folio origin final -> Natural -> Ordinal
-folioPageOrderType pages@(OriginFolio _ _ _) _ = chainOrderType (lastChain pages)
-folioPageOrderType (SnocPage step@(FolioStep _ previous _)) page
-  | page >= folioLength previous = chainOrderType (stepSource step)
-  | otherwise = folioPageOrderType previous page
 
 -- ALIGN: PE-NATIVE-LOOKUP-BOUNDS.
 {-@ folioTraceLookupBounded :: pages:Folio origin final -> page:Natural -> position:Ordinal

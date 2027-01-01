@@ -897,6 +897,25 @@ testFolio =
                   Ordered.orderedApply pageMap value
             pure (chainPosition sourcePage transported == finiteOrdinal 1))
           == Just True)
+      let (_, alternative) = chosenPreimageFolios
+          choices = [threePageFolio, alternative]
+          fromOrigin pages =
+            consolidationPreimage (Consolidation.unop (folioOriginToFinal pages)) ()
+          selected pages interval position =
+            withFolioMap pages interval $ \source target transition -> do
+              index <- chainIndex source (finiteOrdinal position)
+              let value = chainObjectAt index
+                  chosen = Ordered.orderedPreimage transition value
+                  returned = Ordered.orderedApply transition chosen
+              pure (chainPosition target chosen, chainPosition source returned)
+          positions x y = Just (finiteOrdinal x, finiteOrdinal y)
+      assert "origin transport retains the whole sequence of chosen preimages"
+        (map fromOrigin choices == [0, 7]
+          && map (\pages -> selected pages zeroToTwo 0) choices == [positions 0 0, positions 7 0])
+      assert "padded targets preserve the stored choice for the same forward map"
+        (map (\pages -> selected pages oneToHundred 1) choices == [positions 1 1, positions 7 1])
+      assert "intervals beyond the last page use identity in both directions"
+        ((pageOrder 100 101 >>= \interval -> selected alternative interval 5) == positions 5 5)
       assert "folio rejects an interval against the spine order"
         (isNothing (pageOrder 2 1))
     _ -> fail "test setup failed: valid page order was rejected"
