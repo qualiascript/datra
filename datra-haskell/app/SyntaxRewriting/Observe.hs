@@ -33,6 +33,7 @@ import DatraLanguage.AST
   , Expression (..)
   , SimpleIdentifierString (..)
   )
+import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualThis))
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration
   , groupBranchCaptures
@@ -53,6 +54,7 @@ import DatraTypes
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideCaptureSlotSubfederation
+  , decisionRefuted
   , functionCodomain
   , functionDomain
   , functionSignatureAttach
@@ -74,7 +76,8 @@ import DatraTypes.Evaluation
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
-import Evaluation.Expression.Recursion (lazyRecursivePrefix)
+import Evaluation.Expression.Recursion (isFixedPointBranch, lazyRecursivePrefix)
+import Evaluation.Scope.OpenFrame (contextualOpenFrame, decideOpenFrameDependency)
 import Evaluation.Scope
   ( AccessReceiverView (..)
   , accessReceiverView
@@ -381,9 +384,13 @@ observeSelectedBranch
   -> Expression
   -> [CompletedCandidateCapture]
   -> SemanticObservation
-observeSelectedBranch _ selectedEnvironment _ candidate _ captures
+observeSelectedBranch _ selectedEnvironment _ candidate selectedExpr captures
   | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
       captures =
+      SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
+  | DeclarationBranchApplication reference [ExpressionBranchCapture operand] <- selectedExpr
+  , isFixedPointBranch reference selectedEnvironment
+  , not (decisionRefuted (decideOpenFrameDependency (contextualOpenFrame ContextualThis) operand)) =
       SemanticRequiresInvocation (branchDeclaredCodomain selectedEnvironment candidate)
 observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate selectedExpr captures =
   let liveBranch = resolveLocalDeclarationBranch selectedEnvironment

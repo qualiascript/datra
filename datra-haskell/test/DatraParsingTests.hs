@@ -40,7 +40,6 @@ import DatraLanguage.AST
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.DependentDeclaration
   ( DeclarationModifier (..)
-  , addDeclarationModifier
   , addDeclarationModifiers
   , dependentDeclaration
   , dependentDeclarationBranches
@@ -3262,9 +3261,21 @@ scopeAccess source name = ScopedExpression source (ref name)
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =
-  case DeclarationExpression . addDeclarationModifier modifier <$> dependentDeclaration expressionValue of
-    Just result -> result
-    Nothing -> error "test declaration modifier is invalid"
+  DeclarationBranchApplication
+    (DeclarationBranchReference
+      (IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            (LiteralTemplateLiteral keyword
+              :| [LiteralTemplateCapture (datraRef ["DeclarationExpression"])]))))
+      zeroSlot
+      Nothing)
+    [ExpressionBranchCapture expressionValue]
+  where
+    keyword = case modifier of
+      DeclarationLet -> "let"
+      DeclarationDef -> "def"
+      DeclarationRule -> "rule"
 
 generatedDeclaration :: Expression -> DependentDeclaration Expression
 generatedDeclaration = declareValue

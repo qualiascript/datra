@@ -4979,39 +4979,40 @@ pr3eConditionalAndRefinementTests =
         assertEqual "counted if evaluates to then arm" "10" valCount
         assertEqual "condition is evaluated exactly once during execution" 1 finalCount
     , testCase "branch type refinement on x > 10" $ do
-        assertEqual "if x > 10 refines then arm to from 11 up" "15"
-          =<< evalIf
-            [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
-            "check 15"
-        assertEqual "if x > 10 refines else arm to from 0 to 10 (interior)" "5"
-          =<< evalIf
-            [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
-            "check 5"
-        assertEqual "if x > 10 refines else arm to from 0 to 10 (boundary x = 10)" "10"
-          =<< evalIf
-            [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
-            "check 10"
+        let checkDecl =
+              [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
+        expected15 <- evalIfVal [] "15 ~> from 11 up"
+        assertBool "if x > 10 refines then arm to from 11 up"
+          . valuesProveEqual expected15 =<< evalIfVal checkDecl "check 15"
+        expected5 <- evalIfVal [] "5 ~> from 0 to 10"
+        assertBool "if x > 10 refines else arm to from 0 to 10 (interior)"
+          . valuesProveEqual expected5 =<< evalIfVal checkDecl "check 5"
+        expected10 <- evalIfVal [] "10 ~> from 0 to 10"
+        assertBool "if x > 10 refines else arm to from 0 to 10 (boundary x = 10)"
+          . valuesProveEqual expected10 =<< evalIfVal checkDecl "check 10"
     , testCase "dead-branch pruning under nested if" $
         assertEqual "dead-branch pruning under nested if skips impossible failing arm" "42"
           =<< evalIf
             [ "let prune := (_x : Nat -> Any) (do yield if _x > 10 then (if _x > 5 then 42 else (0 < \"nope\")) else 0)" ]
             "prune 15"
     , testCase "nested boolean if condition refines outer branches" $ do
-        assertEqual "nested boolean if condition refines outer branches" "12"
-          =<< evalIf
-            [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
-            "nested 12"
-        assertEqual "nested boolean if condition refines outer else branch" "3"
-          =<< evalIf
-            [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
-            "nested 3"
+        let nestedDecl =
+              [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
+        expected12 <- evalIfVal [] "12 ~> from 11 up"
+        assertBool "nested boolean if condition refines outer branches"
+          . valuesProveEqual expected12 =<< evalIfVal nestedDecl "nested 12"
+        expected3 <- evalIfVal [] "3 ~> from 0 to 10"
+        assertBool "nested boolean if condition refines outer else branch"
+          . valuesProveEqual expected3 =<< evalIfVal nestedDecl "nested 3"
     , testCase "cross-variable nested boolean if refines (x > 10) or (y < 10)" $ do
         let crossDecl =
               [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
-        assertEqual "cross (15; 20) takes x > 10 branch" "15"
-          =<< evalIf crossDecl "cross (15; 20)"
-        assertEqual "cross (5; 4) refines y to from 0 to 9 via (x > 10) or (y < 10) and x <= 10" "4"
-          =<< evalIf crossDecl "cross (5; 4)"
+        expected15 <- evalIfVal [] "15 ~> from 11 up"
+        assertBool "cross (15; 20) takes x > 10 branch"
+          . valuesProveEqual expected15 =<< evalIfVal crossDecl "cross (15; 20)"
+        expected4 <- evalIfVal [] "4 ~> from 0 to 9"
+        assertBool "cross (5; 4) refines y to from 0 to 9 via (x > 10) or (y < 10) and x <= 10"
+          . valuesProveEqual expected4 =<< evalIfVal crossDecl "cross (5; 4)"
         assertEqual "cross (3; 12) takes else branch with x : from 0 to 10 and y : from 10 up" "3"
           =<< evalIf crossDecl "(cross (3; 12))@0 + 0"
         assertEqual "cross (3; 12) second component is 12" "12"
@@ -5094,10 +5095,13 @@ pr3eConditionalAndRefinementTests =
       , "let IntLimit := [NatLimit; $Complement?]"
       , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
       ]
-    evalIf extraDecls exprSrc = do
+    evalIfVal extraDecls exprSrc = do
       (sc, rwRes) <- rewriteHostFixture (ifPreamble <> extraDecls) exprSrc
       rw <- req ("rewrite " <> exprSrc) rwRes
-      req ("eval " <> exprSrc) (executeExpressionInScope sc rw >>= canonicalValueText)
+      req ("eval " <> exprSrc) (executeExpressionInScope sc rw)
+    evalIf extraDecls exprSrc = do
+      val <- evalIfVal extraDecls exprSrc
+      req ("render " <> exprSrc) (canonicalValueText val)
 
 pr3fFunAndCoalizedCollectionTests :: TestTree
 pr3fFunAndCoalizedCollectionTests =
@@ -5135,16 +5139,21 @@ pr3fFunAndCoalizedCollectionTests =
           =<< evalFunText
             [ "name := fun (\"hi:\", this)" ]
             "name@(0..5)"
-        assertEqual "productive recursive numeric concatenation unfolds finitely" "(1; 1; 1; 1)"
+        assertEqual "productive let recursive string concatenation unfolds without forcing in Stage 3" "\"hi:hi:\""
           =<< evalFunText
-            [ "vals := fun (1, this)" ]
-            "vals@(from 0 to 3)"
-        assertEqual "productive recursive semicolon sequence unfolds finitely" "(1; 2; 1; 2; 1; 2)"
-          =<< evalFunText
-            [ "vals := fun (1; 2; this)" ]
-            "vals@(from 0 to 5)"
-        assertEqual "renamed fun_body rule preserves productive prefix access" "(1; 1; 1; 1)"
-          =<< evalFunText
+            [ "let name := (\"hi:\", name)" ]
+            "name@(from 0 to 5)"
+        expectedOnes <- evalFunVal [] "(1; 1; 1; 1)"
+        assertBool "productive recursive numeric concatenation unfolds finitely"
+          . valuesProveEqual expectedOnes
+          =<< evalFunVal [ "vals := fun (1, this)" ] "vals@(from 0 to 3)"
+        expectedAlt <- evalFunVal [] "(1; 2; 1; 2; 1; 2)"
+        assertBool "productive recursive semicolon sequence unfolds finitely"
+          . valuesProveEqual expectedAlt
+          =<< evalFunVal [ "vals := fun (1; 2; this)" ] "vals@(from 0 to 5)"
+        assertBool "renamed fun_body rule preserves productive prefix access"
+          . valuesProveEqual expectedOnes
+          =<< evalFunVal
             [ "rule `fix %(Expr)` := ((&_e :: Expr) -> (fun_type _e)) fun_body"
             , "vals := fix (1, this)"
             ]
