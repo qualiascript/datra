@@ -193,12 +193,13 @@ rebaseSingleFrame newParentEnv frame = case frame of
     opened <- liftEither (openFinalizedIsolatedSource eval newParentEnv srcOutcome)
     let bodyScope = enterDependentDeclarationScope ident opened
     pure (ScopedBodyFrame newParentEnv srcOutcome occ rejs ident, bodyScope)
-  CaptureFrame _ expr occ candidate restSearch k cstate ->
-    let rebasedState = rebaseCandidateState newParentEnv cstate
-    in pure
-         ( CaptureFrame newParentEnv expr occ candidate restSearch k rebasedState
-         , candidateStateScope rebasedState
-         )
+  CaptureFrame _ expr occ candidate restSearch k cstate -> do
+    eval <- askEvaluator
+    let rebasedState = rebaseCandidateState eval candidate newParentEnv cstate
+    pure
+      ( CaptureFrame newParentEnv expr occ candidate restSearch k rebasedState
+      , candidateStateScope rebasedState
+      )
   CandidateEnvFrame _ cont ->
     let rebasedCont = rebaseCandidateContinuation newParentEnv cont
     in pure (CandidateEnvFrame newParentEnv rebasedCont, candidateContinuationScope rebasedCont)
@@ -327,7 +328,7 @@ tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held = runMaybeT $ do
     HoldingCaptureTarget blocked -> do
       let candidate = heldCandidate held
           prevMissing = NonEmpty.head (heldCandidateBlockers held)
-          rebasedState = rebaseCandidateState newEnv (bctState blocked)
+          rebasedState = rebaseCandidateState eval candidate newEnv (bctState blocked)
           obs = expectedHole eval
             (candidateStateScope rebasedState)
             candidate

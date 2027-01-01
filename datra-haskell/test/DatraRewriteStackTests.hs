@@ -439,6 +439,8 @@ testTree =
             testPr3cCoalizedMapSemantics
         , testCase "PR 3D coalized capture groups [...] in backtick heads"
             testPr3dCoalizedCaptureGroups
+        , testCase "CaptureFrame rebase refreshes already-completed blocked captures before waking later captures"
+            testCaptureFrameRebaseRefreshesCompletedCaptures
         , pr3eConditionalAndRefinementTests
         , pr3fFunAndCoalizedCollectionTests
         ]
@@ -4901,6 +4903,74 @@ testPr3dCoalizedCaptureGroups = do
   precParenVal <- req "eval (wrap \"a\" | \"b\")" (executeExpressionInScope scopePrecParen precParenExpr)
   assertBool "wrap \"a\" | \"b\" equals (wrap \"a\") | \"b\" identically with or without parens"
     (valuesProveEqual precBareVal precParenVal)
+
+-- | Regression test for 'rebaseCandidateState': when a function signature
+-- @(x : Tag -> ForwardType)@ is blocked on a forward @let ForwardType@ while
+-- an inner multi-capture rule evaluates capture 0 (@x@, recording a blocked
+-- observation in @csCompleted@) and suspends inside capture 1 on @ForwardType@,
+-- waking @ForwardType@ must refresh capture 0 in @csCompleted@ after
+-- @ApplyArgFrame@ rebases @x@ into scope so branch 0 settles instead of
+-- falling through to a competing branch 1 or rejecting.
+testCaptureFrameRebaseRefreshesCompletedCaptures :: IO ()
+testCaptureFrameRebaseRefreshesCompletedCaptures = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+      preamble =
+        [ "Tag := \"ok\" | \"no\""
+        , "rule `pick %Tag [(first %(Expr)); (second %(Expr))?]` := (((Tag; [Expr; Expr]) | (Tag; [Expr])) -> Any) (do yield \"branch0\")"
+        , "rule `only_two %Tag first %(Expr) second %(Expr)` := ((Tag; Expr; Expr) -> Any) (do yield \"matched\")"
+        , "rule `hold_on_fwd` := ForwardType"
+        ]
+  -- 1. Two-branch competing rule: branch 0 must win after ForwardType wakes
+  --    (not fall through to branch 1 with `hold_on_fwd second "b"`).
+  (scTwo, rwTwoRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "f := (_t : Tag -> ForwardType) (do yield pick _t first hold_on_fwd second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "f \"ok\""
+  rwTwo <- req "rewrite two-branch rebase" rwTwoRes
+  assertBool "two-branch rule selected branch 0 instead of leaving 'second' unresolved"
+    (not (containsIdentifier "second" rwTwo))
+  valTwo <- req "eval two-branch rebase" (executeExpressionInScope scTwo rwTwo)
+  assertEqual "two-branch rebase evaluates cleanly" "\"branch0\""
+    =<< req "render two-branch rebase" (canonicalValueText valTwo)
+
+  -- 2. Single-branch rule (no competing fallback): must settle cleanly after
+  --    ForwardType wakes rather than rejecting with stale blocker on _t.
+  (scOne, rwOneRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "g := (_t : Tag -> ForwardType) (do yield only_two _t first hold_on_fwd second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "g \"ok\""
+  rwOne <- req "rewrite single-branch rebase" rwOneRes
+  assertBool "single-branch rule matched without leaving 'second' unresolved"
+    (not (containsIdentifier "second" rwOne))
+  valOne <- req "eval single-branch rebase" (executeExpressionInScope scOne rwOne)
+  assertEqual "single-branch rebase evaluates cleanly" "\"matched\""
+    =<< req "render single-branch rebase" (canonicalValueText valOne)
+
+  -- 3. Negative control: when capture 0 genuinely remains unbound (never
+  --    provided by ApplyArgFrame), only_two must NOT falsely accept.
+  (_, rwNegRes) <- rewriteHostFixture
+    ( preamble
+        <> [ "h := (_t : Tag -> ForwardType) (do yield only_two missing_tag first hold_on_fwd second \"b\")"
+           , "let ForwardType := Any"
+           ]
+    )
+    "h \"ok\""
+  case rwNegRes of
+    Left _ -> pure ()
+    Right rwNeg -> assertBool "negative control must not match only_two with missing_tag"
+      (containsIdentifier "only_two" rwNeg)
+  where
+    containsIdentifier target = go
+      where
+        go expr = case expr of
+          IdentifierReference s -> s == ident target
+          _ -> any go (expressionChildren expr)
 
 pr3eConditionalAndRefinementTests :: TestTree
 pr3eConditionalAndRefinementTests =

@@ -143,11 +143,37 @@ candidateStateHasDeferredCapture = any isDeferred . csCompleted
 candidateStateAtTopLevel :: CandidateState -> Bool
 candidateStateAtTopLevel = null . csGroupEntries
 
-rebaseCandidateState :: Scope -> CandidateState -> CandidateState
-rebaseCandidateState env st = st
-  { csContinuation = rebaseCandidateContinuation env (csContinuation st)
-  , csGroupEntries = map (rebaseCandidateContinuation env) (csGroupEntries st)
-  }
+rebaseCandidateState
+  :: SyntaxEvaluator
+  -> StructuralCandidate
+  -> Scope
+  -> CandidateState
+  -> CandidateState
+rebaseCandidateState evaluate candidate env st =
+  let rebasedGroupEntries = map (rebaseCandidateContinuation env) (csGroupEntries st)
+      completedList = toList (csCompleted st)
+  in if not (any captureNeedsDelta completedList)
+       then st
+         { csContinuation = rebaseCandidateContinuation env (csContinuation st)
+         , csGroupEntries = rebasedGroupEntries
+         }
+       else
+         let (updatedCompleted, finalCont) = go (initialCandidateContinuation env) completedList
+         in st
+              { csContinuation = if null rebasedGroupEntries
+                  then finalCont
+                  else rebaseCandidateContinuation env (csContinuation st)
+              , csGroupEntries = rebasedGroupEntries
+              , csCompleted = Seq.fromList updatedCompleted
+              }
+  where
+    go cont [] = ([], cont)
+    go cont (cap : rest) =
+      let updatedCap = maybe cap snd
+            (refreshCompletedCapture RefreshForWake evaluate candidate cont cap)
+          nextCont = advanceCaptureContinuation updatedCap cont
+          (restUpdated, endCont) = go nextCont rest
+      in (updatedCap : restUpdated, endCont)
 
 data TargetResolution
   = TargetObserved (SemanticObservationOf (PreparedDependentSlot, InterpretedValue))
@@ -375,6 +401,57 @@ data SelectedRefreshMode
   = RefreshForWake
   | RefreshForVerify
 
+captureNeedsDelta :: CompletedCandidateCapture -> Bool
+captureNeedsDelta capture = case completedCaptureState capture of
+  CaptureStructural _ -> False
+  CaptureDeferredTarget {} -> True
+  CaptureSemantic _ obs -> case observedCaptureResult obs of
+    SemanticPublicationBlocked _ -> True
+    _ -> False
+
+-- | Single capture-delta refresh authority shared by 'refreshSelectedCandidate'
+-- and 'rebaseCandidateState'. Never re-evaluates structural captures or
+-- already-proved targets/actuals.
+refreshCompletedCapture
+  :: SelectedRefreshMode
+  -> SyntaxEvaluator
+  -> StructuralCandidate
+  -> CandidateContinuation
+  -> CompletedCandidateCapture
+  -> Maybe (Bool, CompletedCandidateCapture)
+refreshCompletedCapture mode evaluate candidate cont capture =
+  let contEnv = candidateContinuationScope cont
+      MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
+      capExpr = outcomeExpression (completedCaptureOutcome capture)
+      observeActual scope expr = observeExpressionWithBindings evaluate scope expr
+  in case completedCaptureState capture of
+      CaptureDeferredTarget prevMissing prevObserved ->
+        case expectedHole evaluate contEnv candidate capKind of
+          SemanticProved pair ->
+            let fallbackActual = case observedCaptureResult prevObserved of
+                  SemanticProved _ -> prevObserved
+                  _ -> observeActual contEnv capExpr
+            in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
+              Right (preparedExpr, captureState)
+                | preparedExpr == capExpr ->
+                    Just (True, capture { completedCaptureState = captureState })
+              _ -> Nothing
+          SemanticPublicationBlocked nextMissing
+            | RefreshForWake <- mode ->
+                Just
+                  ( nextMissing /= prevMissing
+                  , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevObserved }
+                  )
+          _ -> Nothing
+      CaptureSemantic targetPair prevObserved
+        | SemanticPublicationBlocked prevMissing <- observedCaptureResult prevObserved ->
+            let observed = observeActual contEnv capExpr
+            in Just
+                 ( observationAdvanced prevMissing (observedCaptureResult observed)
+                 , capture { completedCaptureState = CaptureSemantic targetPair observed }
+                 )
+      _ -> Just (False, capture)
+
 -- | Delta-only refresh of a prepared 'SelectedCandidate' in a newer scope.
 -- Never re-evaluates structural captures, already-proved targets, already-proved
 -- actuals, or an already-proved return observation.
@@ -389,7 +466,7 @@ refreshSelectedCandidate
   -> Maybe (Bool, SelectedCandidate)
 refreshSelectedCandidate mode evaluate newEnv selected = do
   ((updatedCaptures, finalCont), Any capturesAdvanced) <-
-    if needsCaptureDelta (selectedCaptures selected)
+    if any captureNeedsDelta (selectedCaptures selected)
       then runStateT
         (walkSelectedCapturesContinuation refreshCapture
           (initialCandidateContinuation newEnv)
@@ -417,46 +494,8 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
   Just (capturesAdvanced || returnAdvanced, updatedSelected)
   where
     candidate = selectedStructuralCandidate selected
-    observeActual scope expr = observeExpressionWithBindings evaluate scope expr
-
-    needsCaptureDelta = any captureNeedsDelta
-    captureNeedsDelta capture = case completedCaptureState capture of
-      CaptureStructural _ -> False
-      CaptureDeferredTarget {} -> True
-      CaptureSemantic _ obs -> case observedCaptureResult obs of
-        SemanticPublicationBlocked _ -> True
-        _ -> False
-
     refreshCapture cont capture = do
-      let contEnv = candidateContinuationScope cont
-          MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
-          capExpr = outcomeExpression (completedCaptureOutcome capture)
-      (capAdvanced, updatedCapture) <- lift $ case completedCaptureState capture of
-        CaptureDeferredTarget prevMissing prevObserved ->
-          case expectedHole evaluate contEnv candidate capKind of
-            SemanticProved pair ->
-              let fallbackActual = case observedCaptureResult prevObserved of
-                    SemanticProved _ -> prevObserved
-                    _ -> observeActual contEnv capExpr
-              in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
-                Right (preparedExpr, captureState)
-                  | preparedExpr == capExpr ->
-                      Just (True, capture { completedCaptureState = captureState })
-                _ -> Nothing
-            SemanticPublicationBlocked nextMissing
-              | RefreshForWake <- mode ->
-                  Just
-                    ( nextMissing /= prevMissing
-                    , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevObserved }
-                    )
-            _ -> Nothing
-        CaptureSemantic targetPair prevObserved
-          | SemanticPublicationBlocked prevMissing <- observedCaptureResult prevObserved ->
-              let observed = observeActual contEnv capExpr
-              in Just
-                   ( observationAdvanced prevMissing (observedCaptureResult observed)
-                   , capture { completedCaptureState = CaptureSemantic targetPair observed }
-                   )
-        _ -> Just (False, capture)
+      (capAdvanced, updatedCapture) <- lift
+        (refreshCompletedCapture mode evaluate candidate cont capture)
       modify' (<> Any capAdvanced)
       pure (updatedCapture, advanceCaptureContinuation updatedCapture cont)

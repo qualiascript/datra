@@ -259,18 +259,20 @@ trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots =
     deferPolicy blockerSatisfied = SubtreeUnzipPolicy
       { policyFilterChild = const True
       , policyOverrideFrame = \_ _ -> Nothing
-      , policyMatchLeaf = \_ newEnv expr leafOcc leafKind -> pure $ case leafKind of
-          LeafHeldCandidate held
-            | any blockerSatisfied (NonEmpty.toList (heldCandidateBlockers held)) ->
-                case heldCandidateStage held of
-                  HoldingCaptureTarget blocked ->
-                    let missing = NonEmpty.head (heldCandidateBlockers held)
-                        rebasedState = rebaseCandidateState newEnv (bctState blocked)
-                        nextStep = runCandidateM (bctContinue blocked (TargetDeferred missing)) rebasedState
-                    in Just (ResumeCapture newEnv expr leafOcc (heldCandidate held) (heldCandidateRest held) nextStep, Nothing)
-                  HoldingPreparedCandidate selected _ ->
-                    Just (ResumeDeferredCommit newEnv expr leafOcc (heldCandidateRest held) selected, Just selected)
-          _ -> Nothing
+      , policyMatchLeaf = \_ newEnv expr leafOcc leafKind -> do
+          eval <- askEvaluator
+          pure $ case leafKind of
+            LeafHeldCandidate held
+              | any blockerSatisfied (NonEmpty.toList (heldCandidateBlockers held)) ->
+                  case heldCandidateStage held of
+                    HoldingCaptureTarget blocked ->
+                      let missing = NonEmpty.head (heldCandidateBlockers held)
+                          rebasedState = rebaseCandidateState eval (heldCandidate held) newEnv (bctState blocked)
+                          nextStep = runCandidateM (bctContinue blocked (TargetDeferred missing)) rebasedState
+                      in Just (ResumeCapture newEnv expr leafOcc (heldCandidate held) (heldCandidateRest held) nextStep, Nothing)
+                    HoldingPreparedCandidate selected _ ->
+                      Just (ResumeDeferredCommit newEnv expr leafOcc (heldCandidateRest held) selected, Just selected)
+            _ -> Nothing
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
       , policyContainerPendingWakes = \_ -> []
       }

@@ -1739,17 +1739,18 @@ regressionTests = do
     "reverse specification reverses its operands"
     "range 2 to 5 <~ 2..3"
     ((natural 2 <..> natural 3) ~> rangeTo 2 5)
+  let identExpr = IdentifierExpression . AST.asciiString
   assertAstOutput
     "reverse specification accepts parenthesized composite operands"
     "($a; Nat) <~ ($a; 50)"
-    ( (AST.asciiString "a" <:> natural 50)
-        ~> (AST.asciiString "a" <:> ref "Nat")
+    ( (identExpr "a" <:> natural 50)
+        ~> (identExpr "a" <:> ref "Nat")
     )
   assertAstOutput
     "reverse specification accepts concatenated composite operands"
     "$a, range 1 to 10 <~ $a, 3, 4, 5"
-    ( (AST.asciiString "a" <.> natural 3 <.> natural 4 <.> natural 5)
-        ~> (AST.asciiString "a" <.> rangeTo 1 10)
+    ( (identExpr "a" <.> natural 3 <.> natural 4 <.> natural 5)
+        ~> (identExpr "a" <.> rangeTo 1 10)
     )
   assertAstOutput
     "reverse specification chains associate right"
@@ -1771,7 +1772,7 @@ regressionTests = do
     "unit identifier equals its identifier string"
     "$Value = (Value : ())"
     (AST.equal
-      (AST.asciiString "Value")
+      (identExpr "Value")
       (AST.dependentArgumentType "Value" AST.emptyMap))
   assertAstOutput
     "full identifier assignment"
@@ -1922,9 +1923,9 @@ regressionTests = do
     "''value" (ref "''value")
   assertRejected "an identifier cannot start with a digit" "345abc"
   assertParsed
-    "SimpleIdentifierString produces an ASCII string literal"
+    "SimpleIdentifierString produces an identifier expression"
     "$text"
-    (asciiString "text")
+    (identExpr "text")
   assertRejected
     "compact strings cannot be entirely numeric"
     "$12"
@@ -1934,31 +1935,31 @@ regressionTests = do
   assertAstOutput
     "SimpleIdentifierString accepts all canonical continuation characters"
     "$A_0'z"
-    (AST.asciiString "A_0'z")
+    (identExpr "A_0'z")
   assertAstOutput
     "compact strings allow a leading underscore"
     "$_abc"
-    (AST.asciiString "_abc")
+    (identExpr "_abc")
   assertAstOutput
     "compact strings allow a single separating underscore"
     "$abc_def"
-    (AST.asciiString "abc_def")
+    (identExpr "abc_def")
   assertAstOutput
     "compact strings allow consecutive underscores"
     "$abc__def"
-    (AST.asciiString "abc__def")
+    (identExpr "abc__def")
   assertAstOutput
     "compact strings allow a trailing underscore"
     "$abc_"
-    (AST.asciiString "abc_")
+    (identExpr "abc_")
   assertAstOutput
     "compact strings allow doubled leading underscores"
     "$__abc"
-    (AST.asciiString "__abc")
+    (identExpr "__abc")
   assertAstOutput
     "a lone compact underscore is an identifier string"
     "$_"
-    (AST.asciiString "_")
+    (identExpr "_")
   assertAstOutput
     "standard strings may contain a trailing underscore"
     "\"abc_\""
@@ -2072,7 +2073,7 @@ regressionTests = do
     "a compact string can itself be interpolated"
     "\"%$abc\""
     (testStringTemplate
-      [TemplateInterpolation (asciiString "abc")])
+      [TemplateInterpolation (identExpr "abc")])
   assertParsed
     "signed interpolation requires the compound form"
     "\"%(-10)\""
@@ -2161,11 +2162,11 @@ regressionTests = do
   assertAstOutput
     "strings use the ordinary concatenation operator"
     "$ab, $cd"
-    (AST.asciiString "ab" <.> AST.asciiString "cd")
+    (identExpr "ab" <.> identExpr "cd")
   assertAstOutput
     "strings use the ordinary access operator"
     "$abcd@(1..3)"
-    (AST.asciiString "abcd" <@> (natural 1 <..> natural 3))
+    (identExpr "abcd" <@> (natural 1 <..> natural 3))
   assertAstOutput
     "bounded super-ellipsis range"
     "(2..10)"
@@ -2193,15 +2194,15 @@ regressionTests = do
   assertAstOutput
     "access binds before arithmetic"
     "$a + $b@$c"
-    (AST.asciiString "a" AST.+ (AST.asciiString "b" <@> AST.asciiString "c"))
+    (identExpr "a" AST.+ (identExpr "b" <@> identExpr "c"))
   assertAstOutput
     "grouping moves access outside arithmetic"
     "($a + $b)@$c"
-    ((AST.asciiString "a" AST.+ AST.asciiString "b") <@> AST.asciiString "c")
+    ((identExpr "a" AST.+ identExpr "b") <@> identExpr "c")
   assertAstOutput
     "access chains associate left"
     "$a@$b@$c"
-    ((AST.asciiString "a" <@> AST.asciiString "b") <@> AST.asciiString "c")
+    ((identExpr "a" <@> identExpr "b") <@> identExpr "c")
   assertAstOutput
     "module scope retains an ordinary concatenation RHS"
     "a.(b, c)"
@@ -2252,14 +2253,15 @@ regressionTests = do
         (renderSourceExpression value == expected)
       assertAstOutput "rendered lookup reparses" expected value)
     [ (Lookup (ref "a"), "~a")
-    , (Lookup (asciiString "a"), "~$a")
+    , (Lookup (identExpr "a"), "~$a")
+    , (Lookup (asciiString "a"), "~\"a\"")
     , (Lookup tupleOperand, "~(a , b)")
     , (MapAccess (Lookup (ref "a")) (natural 0), "~a@0")
     , (Lookup (Addition (ref "a") (ref "b")), "~(a + b)")
     , (MapAccess (scopeAccess (ref "_this") "a") (natural 0), "_this.a@0")
     , (MapAccess (scopeAccess (ref "other") "a") (natural 1), "other.a@1")
     ]
-  let alternatives = EitherType (AST.asciiString "up") (AST.asciiString "down")
+  let alternatives = EitherType (identExpr "up") (identExpr "down")
   assertAstOutput "assignment retains its complete alternative value"
     "x := $up | $down"
     (AST.declarationValue "x" alternatives)
@@ -2274,21 +2276,21 @@ regressionTests = do
   assertAstOutput
     "access insertion accepts another access"
     "$a@($b@$c)"
-    (AST.asciiString "a" <@> (AST.asciiString "b" <@> AST.asciiString "c"))
+    (identExpr "a" <@> (identExpr "b" <@> identExpr "c"))
   assertAstOutput
     "access insertion accepts a postfix range"
     "$a@(1..)"
-    (AST.asciiString "a" <@> (natural 1 ..+))
+    (identExpr "a" <@> (natural 1 ..+))
   assertAstOutput
     "access insertion accepts a range with an identifier boundary"
     "$a@(0..n)"
-    (AST.asciiString "a" <@> (natural 0 <..> ref "n"))
+    (identExpr "a" <@> (natural 0 <..> ref "n"))
   assertAstOutput
     "access insertion accepts an explicitly constructed map"
     "$a@(1; 2)"
-    (AST.asciiString "a" <@> (natural 1 <:> natural 2))
+    (identExpr "a" <@> (natural 1 <:> natural 2))
   let headTailAccess =
-        AST.asciiString "a"
+        identExpr "a"
           <@> AtlasMap [natural 0, rangeUpwards 1]
   assertAstOutput
     "access insertion accepts the grouped selector map"
@@ -2504,11 +2506,11 @@ regressionTests = do
   assertRejected "multiple trailing semicolons are rejected" "(1; 2;;)"
   assertRejected "SimpleIdentifierString rejects a missing body" "$"
   assertAstOutput "SimpleIdentifierString accepts a leading apostrophe"
-    "$'bad" (AST.asciiString "'bad")
+    "$'bad" (identExpr "'bad")
   assertRejected "SimpleIdentifierString rejects an apostrophe without a body" "$'"
   assertRejected "SimpleIdentifierString requires alphanumeric after apostrophe" "$'_bad"
   assertParsed "a hyphen terminates a compact string and starts subtraction" "$bad-name"
-    (Subtraction (asciiString "bad") (ref "name"))
+    (Subtraction (identExpr "bad") (ref "name"))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""
   assertParsed "percent introduces a lexical interpolation" "\"bad%value\""
     (testStringTemplate [templateLiteral "bad", TemplateInterpolation (ref "value")])
