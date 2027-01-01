@@ -15474,7 +15474,7 @@
     {
       "id": "ATLAS-MAP-FEDERATION-CHOOSE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
-      "haskell_declaration": "atlasMapFederation",
+      "haskell_declaration": "atlasMapFederationAtlasMap",
       "lean_namespace": "Datra.Executable.AtlasMapFederation.Package",
       "lean_declaration": "chosen"
     },
@@ -18872,14 +18872,25 @@
       "types": [
         "AtlasMapFederation"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "atlasMapFederation",
+        "atlasMapFederationAtlasMap"
+      ],
+      "refinements": [
+        "atlasMapFederation",
+        "atlasMapFederationForgottenMap",
+        "atlasMapFederationAtlasMap"
+      ],
       "lean_target": "Datra.Executable.AtlasMapFederation",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "measures": [
+        "atlasMapFederationAtlasFederation",
+        "atlasMapFederationForgottenMap"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs",

@@ -17,6 +17,7 @@ import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
 import AtlasConfederation
 import AtlasFederation
+import AtlasMapFederation
 import qualified EllipsisNatural
 import NaturalEncoding (encodeNaturalList, pairNatural)
 import NaturalRange (upwards)
@@ -3677,6 +3678,14 @@ testAtlasFederation = do
         atlasFederation
           emptyAtlasConfederation
           (\impossible _ -> absurd impossible)
+      -- A navigation would send the represented identity to a report
+      -- carrying a tag of the empty family.
+      emptyMapFamily = atlasMapFederation emptyFederation $ \n ->
+        absurd (forgottenTag emptyFederation (mapNavigation n (Yoneda Category.id)))
+      retained = atlasMapFederationAtlasFederation emptyMapFamily
+      action = dataTransformationMapDataTransformation (atlasMapFederationForgottenMap emptyMapFamily)
+  action `seq` assert "the forgotten map of the empty family retains its federation"
+    (isNothing (unrank (atlasFederationIndexDominion retained) 0))
   assert "the empty Atlas federation has no tags"
     (isNothing (unrank (atlasFederationIndexDominion emptyFederation) 0))
   forgetAtlasFederationTags emptyFederation $ \result ->
