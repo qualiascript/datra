@@ -5119,40 +5119,48 @@ pr3fFunAndCoalizedCollectionTests =
           =<< evalFunText
             [ "apply := ({value? : Nat} -> Nat) (do yield value + 1)" ]
             "apply (fun 5)"
-        assertEqual "inline fun factorial evaluates to 720" "720"
+        assertEqual "inline fun factorial uses _this 1 inside nested do block" "720"
           =<< evalFunText
-            [ "inlineFact := fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1)))" ]
+            [ "inlineFact := fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * (_this 1) (n - 1)))" ]
             "inlineFact 6"
-        assertEqual "productive recursive string concatenation unfolds finitely" "\"hi:hi:\""
+        assertEqual "nested do inside fun keeps _this 0 as the do block" "()"
+          =<< evalFunText
+            [ "f := fun (({n? : Int} -> Any) (do yield this))" ]
+            "f 0"
+        assertEqual "productive recursive string concatenation unfolds finitely (from 0 to 5)" "\"hi:hi:\""
           =<< evalFunText
             [ "name := fun (\"hi:\", this)" ]
-            "name@(range 0 to 5)"
+            "name@(from 0 to 5)"
+        assertEqual "productive recursive string concatenation unfolds finitely (0..5)" "\"hi:hi:\""
+          =<< evalFunText
+            [ "name := fun (\"hi:\", this)" ]
+            "name@(0..5)"
         assertEqual "productive recursive numeric concatenation unfolds finitely" "(1; 1; 1; 1)"
           =<< evalFunText
             [ "vals := fun (1, this)" ]
-            "vals@(range 0 to 3)"
+            "vals@(from 0 to 3)"
         assertEqual "productive recursive semicolon sequence unfolds finitely" "(1; 2; 1; 2; 1; 2)"
           =<< evalFunText
             [ "vals := fun (1; 2; this)" ]
-            "vals@(range 0 to 5)"
+            "vals@(from 0 to 5)"
         assertEqual "renamed fun_body rule preserves productive prefix access" "(1; 1; 1; 1)"
           =<< evalFunText
             [ "rule `fix %(Expr)` := ((&_e :: Expr) -> (fun_type _e)) fun_body"
             , "vals := fix (1, this)"
             ]
-            "vals@(range 0 to 3)"
+            "vals@(from 0 to 3)"
         assertEqual "indirect dependent signature attaches fun_body cleanly" "720"
           =<< evalFunText
             [ "sig := ((&_e :: Expr) -> (fun_type _e))"
             , "rule `fix %(Expr)` := sig fun_body"
-            , "inlineFact := fix (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1)))"
+            , "inlineFact := fix (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * (_this 1) (n - 1)))"
             ]
             "inlineFact 6"
         anyVal <- evalFunVal [] "Any"
         assertBool "fun_type on abstract Expr returns Any"
           . valuesProveEqual anyVal =<< evalFunVal [] "fun_type Expr"
         intToIntSig <- evalFunVal [] "({n? : Int} -> Int)"
-        factVal <- evalFunVal [] "fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1)))"
+        factVal <- evalFunVal [] "fun (({n? : Int} -> Int) (do yield if n = 0 then 1 else n * (_this 1) (n - 1)))"
         assertEqual "fun with attached signature preserves function contract" (DecisionProved ())
           (decideValueSubfederation factVal intToIntSig)
         funInnerSpec <- evalFunVal [] "fun (5 ~> Nat)"
