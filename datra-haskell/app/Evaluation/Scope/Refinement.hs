@@ -150,11 +150,8 @@ data ConditionalArm = ConditionalArm
 
 -- | Unpacked payload of @Datra.if_body@: condition value, required @then@ arm,
 -- and optional @else@ arm.
-data ConditionalCall = ConditionalCall
-  { conditionalCallCondition :: !InterpretedValue
-  , conditionalCallThen :: !ConditionalArm
-  , conditionalCallElse :: !(Maybe ConditionalArm)
-  }
+data ConditionalCall
+  = ConditionalCall !InterpretedValue !ConditionalArm !(Maybe ConditionalArm)
 
 -- | Path-sensitive @if cond then thenArm (else elseArm)?@ evaluation with
 -- explicit per-arm origin scopes: refines the condition in the active scope,

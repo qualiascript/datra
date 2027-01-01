@@ -239,6 +239,7 @@ negateSymbolicTerm term = case term of
   SymbolicLessOrEqual a b -> SymbolicLessThan b a
   SymbolicAnd a b -> SymbolicOr (negateSymbolicTerm a) (negateSymbolicTerm b)
   SymbolicOr a b -> SymbolicAnd (negateSymbolicTerm a) (negateSymbolicTerm b)
+  SymbolicIf c t e -> SymbolicIf c (negateSymbolicTerm t) (negateSymbolicTerm e)
   other -> SymbolicNot other
 
 -- | Source-independent semantic identity retained after existential Atlas

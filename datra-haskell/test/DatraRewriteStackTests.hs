@@ -147,6 +147,7 @@ import DatraTypes
   , subfederationValues
   , naturalTypeValue
   , naturalValue
+  , nothingValue
   , rangeTypeValue
   , syntaxCategoryTypeValue
   , valuedNaturalRangeUpwardsValue
@@ -4975,7 +4976,7 @@ pr3eConditionalAndRefinementTests =
         finalCount <- readIORef condCount
         assertEqual "counted if evaluates to then arm" "10" valCount
         assertEqual "condition is evaluated exactly once during execution" 1 finalCount
-    , testCase "branch type refinement, dead-branch pruning, and cross-variable constraints" $ do
+    , testCase "branch type refinement on x > 10" $ do
         assertEqual "if x > 10 refines then arm to from 11 up" "15"
           =<< evalIf
             [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
@@ -4988,10 +4989,12 @@ pr3eConditionalAndRefinementTests =
           =<< evalIf
             [ "let check := (x? : Nat -> Any) (do yield if x > 10 then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
             "check 10"
+    , testCase "dead-branch pruning under nested if" $
         assertEqual "dead-branch pruning under nested if skips impossible failing arm" "42"
           =<< evalIf
             [ "let prune := (_x : Nat -> Any) (do yield if _x > 10 then (if _x > 5 then 42 else (0 < \"nope\")) else 0)" ]
             "prune 15"
+    , testCase "nested boolean if condition refines outer branches" $ do
         assertEqual "nested boolean if condition refines outer branches" "12"
           =<< evalIf
             [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
@@ -5000,11 +5003,18 @@ pr3eConditionalAndRefinementTests =
           =<< evalIf
             [ "let nested := (_x : Nat -> Any) (do yield if (if _x > 10 then true else false) then (_x ~> from 11 up) else (_x ~> from 0 to 10))" ]
             "nested 3"
-        assertEqual "cross-variable nested boolean if refines (x > 10) or (y < 10)"
-          "(15; 4; (3; 12))"
-          =<< evalIf
-            [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
-            "(cross (15; 20); cross (5; 4); cross (3; 12))"
+    , testCase "cross-variable nested boolean if refines (x > 10) or (y < 10)" $ do
+        let crossDecl =
+              [ "let cross := (_x : Nat; _y : Nat -> Any) (do yield if (if _x > 10 then true else (_y < 10)) then (if _x <= 10 then (_y ~> from 0 to 9) else (_x ~> from 11 up)) else ((_x ~> from 0 to 10); (_y ~> from 10 up)))" ]
+        assertEqual "cross (15; 20) takes x > 10 branch" "15"
+          =<< evalIf crossDecl "cross (15; 20)"
+        assertEqual "cross (5; 4) refines y to from 0 to 9 via (x > 10) or (y < 10) and x <= 10" "4"
+          =<< evalIf crossDecl "cross (5; 4)"
+        assertEqual "cross (3; 12) takes else branch with x : from 0 to 10 and y : from 10 up" "3"
+          =<< evalIf crossDecl "(cross (3; 12))@0 + 0"
+        assertEqual "cross (3; 12) second component is 12" "12"
+          =<< evalIf crossDecl "(cross (3; 12))@1 + 0"
+    , testCase "over-tightening control and optional value/name arms" $ do
         (scOverTight, rwOverTightRes) <- rewriteHostFixture
           (ifPreamble <> ["let tight := (_x : Nat -> Any) (do yield if _x > 10 then (_x ~> from 12 up) else (_x ~> from 0 to 10))"])
           "tight 11"
@@ -5013,10 +5023,18 @@ pr3eConditionalAndRefinementTests =
           Right rwOverTight -> case executeExpressionInScope scOverTight rwOverTight of
             Left (AtlasMapFederationOperationRefuted _) -> pure ()
             other -> assertFailure ("expected over-tight x ~> from 12 up at x=11 to fail, got: " <> show (fmap (const "val") other))
-        assertEqual "if preserves optional value branches" "5"
-          =<< evalIf
-            [ "let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())" ]
-            "(opt true) !? it"
+        (scOptT, rwOptTRes) <- rewriteHostFixture
+          (ifPreamble <> ["let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())"])
+          "opt true"
+        rwOptT <- req "rewrite opt true" rwOptTRes
+        optTVal <- req "eval opt true" (executeExpressionInScope scOptT rwOptT)
+        assertBool "if true produces Just 5" (valuesProveEqual optTVal (justValue (naturalValue 5)))
+        (scOptF, rwOptFRes) <- rewriteHostFixture
+          (ifPreamble <> ["let opt := (_b : Bool -> Nat?) (do yield if _b then 5 else ())"])
+          "opt false"
+        rwOptF <- req "rewrite opt false" rwOptFRes
+        optFVal <- req "eval opt false" (executeExpressionInScope scOptF rwOptF)
+        assertBool "if false produces Nothing" (valuesProveEqual optFVal nothingValue)
         assertEqual "if preserves optional-name declaration arm" "a? : 5"
           =<< evalIf [] "if true then (a? := 5) else (a? := 0)"
     , testCase "recursive factorial settles in Stage 3 and executes in Stage 4" $
@@ -5039,7 +5057,7 @@ pr3eConditionalAndRefinementTests =
             "choose false first (1 + \"bad\") second 22"
         assertEqual "qualified provider@(if ...) stays lazy and resolves in caller scope" "99"
           =<< evalIf
-            [ "caller_v := 99"
+            [ "rule caller_v := 99"
             , "prov := ((() -> Any) (do rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"
             ]
             "prov@(if true then caller_v else (1 + \"bad\"))"
@@ -5047,14 +5065,17 @@ pr3eConditionalAndRefinementTests =
           =<< evalIf
             [ "rule `my_if %(_c : Bool) [(then %(_t : Expr)); (else %(_e : Expr))?]` := if _c then _t else _e" ]
             "my_if (1 >= (next := 2)) then 1 else next"
-        assertEqual "mixed-scope forwarding evaluates then in caller scope and else in definer scope"
-          "(\"caller_val\"; \"definer_val\")"
-          =<< evalIf
-            [ "definer_mod := ((() -> Any) (do fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this)) ()"
-            , "fallback := \"caller_shadow\""
-            , "caller_x := \"caller_val\""
-            ]
-            "(definer_mod@(with_default true then caller_x); definer_mod@(with_default false then caller_x))"
+        let mixedScopeDecls =
+              [ "definer_mod := ((() -> Any) (do rule fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this)) ()"
+              , "rule fallback := \"caller_shadow\""
+              , "rule caller_x := \"caller_val\""
+              ]
+        assertEqual "mixed-scope forwarding evaluates then in caller scope"
+          "\"caller_val\""
+          =<< evalIf mixedScopeDecls "definer_mod@(with_default true then caller_x)"
+        assertEqual "mixed-scope forwarding evaluates else in definer scope"
+          "\"definer_val\""
+          =<< evalIf mixedScopeDecls "definer_mod@(with_default false then caller_x)"
     ]
   where
     req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure

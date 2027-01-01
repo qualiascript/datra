@@ -24,7 +24,7 @@ module Evaluation.Constraints
 
 import BooleanType (DatraBoolean (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, isJust)
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.SlotIndex
@@ -279,9 +279,10 @@ imposeOriented term sc0 = case term of
   SymbolicOr left right ->
     imposeClause (flattenDisjunction left ++ flattenDisjunction right) sc0
   SymbolicIf cond tArm fArm ->
-    imposeOriented
-      (SymbolicOr (SymbolicAnd cond tArm) (SymbolicAnd (negateSymbolicTerm cond) fArm))
-      sc0
+    imposeOriented (SymbolicOr cond fArm) sc0 >>= \case
+      ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
+      ConstraintsConsistent sc1 ->
+        imposeOriented (SymbolicOr (negateSymbolicTerm cond) tArm) sc1
   SymbolicNot inner -> case inner of
     SymbolicAnd {} -> imposeOriented (negateSymbolicTerm inner) sc0
     SymbolicOr {} -> imposeOriented (negateSymbolicTerm inner) sc0
@@ -764,6 +765,9 @@ decideTermTruthDirect sc term
             pure $ case dr of
               DecisionProved () -> DecisionProved ()
               _ -> DecisionUndecidable
+      SymbolicIf cond tArm fArm ->
+        decideTermTruthDirect sc
+          (SymbolicAnd (SymbolicOr cond fArm) (SymbolicOr (negateSymbolicTerm cond) tArm))
       SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v)
         | areEquivalent (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc) ->
             pure (DecisionProved ())
@@ -933,29 +937,37 @@ splitResidualFor relevantOccs sc0 query
   | otherwise =
       case pickRelevantClause relevantOccs sc0 of
         Nothing -> query sc0
-        Just clauseTerms ->
-          combineBranchDecisions <$> splitExhaustive clauseTerms sc0
+        Just clauseEntries ->
+          combineBranchDecisions <$> splitExhaustive clauseEntries sc0
   where
     splitExhaustive [] _ = pure []
-    splitExhaustive (litTerm : rest) curSc = do
-      posResult <- imposeOriented litTerm curSc >>= \case
+    splitExhaustive ((lit, litTerm) : rest) curSc = do
+      posResult <- assumeBranchLit lit litTerm curSc >>= \case
         ConstraintsUnsatisfiable -> pure []
         ConstraintsConsistent posSc -> (: []) <$> splitResidualFor relevantOccs posSc query
       negResults <- case rest of
         [] -> pure []
-        _ -> imposeOriented (negateSymbolicTerm litTerm) curSc >>= \case
+        _ -> assumeBranchLit (negateLit lit) (negateSymbolicTerm litTerm) curSc >>= \case
           ConstraintsUnsatisfiable -> pure []
           ConstraintsConsistent negSc -> splitExhaustive rest negSc
       pure (posResult ++ negResults)
 
-pickRelevantClause :: Set DeclarationOccurrence -> ScopeConstraints -> Maybe [SymbolicTerm]
+    assumeBranchLit targetLit term sc =
+      case assertUnitLit targetLit (constraintImplication sc) of
+        Nothing -> Right ConstraintsUnsatisfiable
+        Just (imp', forced) ->
+          applyForcedAndPropagate forced (sc { constraintImplication = imp' }) >>= \case
+            ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
+            ConstraintsConsistent sc1 -> imposeOriented term sc1
+
+pickRelevantClause :: Set DeclarationOccurrence -> ScopeConstraints -> Maybe [(LitId, SymbolicTerm)]
 pickRelevantClause relevantOccs sc =
   case
     [ decoded
     | clauseLits <- residualClauses (constraintImplication sc)
-    , let decoded = catMaybes (map (decodeLit sc) clauseLits)
+    , let decoded = [(lit, term) | lit <- clauseLits, Just term <- [decodeLit sc lit]]
     , hasAtLeastTwo decoded
-    , any (intersectsOccs relevantOccs) decoded
+    , any (intersectsOccs relevantOccs . snd) decoded
     ] of
     firstClause : _ -> Just firstClause
     [] -> Nothing
