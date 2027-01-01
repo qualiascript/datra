@@ -1,5 +1,6 @@
 import Executable.StableConfederalData.Federation
 import Executable.DataTransformationMap
+import Executable.Atlas.Realization
 
 namespace Datra.Executable.AtlasMapFederation
 open CategoryTheory Opposite
@@ -136,6 +137,15 @@ theorem fromNative_onto_iff (a : Federation family) (B : Atlas) :
       ⟨_, _, rfl⟩
     obtain ⟨p, hp⟩ := (StableConfederalData.Federation.reachable_iff (A := B) a i f).mpr (onto i f)
     exact ⟨p, (routes a.interpret _).injective ((fromNative_routes a p).trans (hp.trans h.symm))⟩
+
+/-- At an executable source each semantic route has a native presentation.
+Choosing a component and an identity report reduces the construction to
+realizing its incoming Atlas arrow. -/
+-- ALIGN: ATLAS-MAP-FEDERATION-NATIVE-REPRESENTATIVE.
+theorem fromNative_onto (a : Federation family) (B : Atlas) :
+    Function.Surjective (fromNative a (B := B)) :=
+  (fromNative_onto_iff a B).mpr fun i =>
+    Atlas.Hom.finiteSemantics_surjective B (family.component i).owner
 
 /-- The navigation callback is checked at the result of applying forget
 to this federation. The implementation cannot substitute another target

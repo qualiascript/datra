@@ -15633,6 +15633,69 @@
       "lean_declaration": "fromNative_onto_iff"
     },
     {
+      "id": "ATLAS-MAP-FEDERATION-ARROW-REPRESENTATIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.finiteSemantics_surjective"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-NATIVE-REPRESENTATIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation",
+      "lean_declaration": "fromNative_onto"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-NATIVE-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederationForgottenMap",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Native",
+      "lean_declaration": "fromNative_reindex"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-NATIVE-ROUTE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Native",
+      "lean_declaration": "represents_route"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-NATIVE-COVERAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Native",
+      "lean_declaration": "covers_iff_owners"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-RAW-EXTENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Native",
+      "lean_declaration": "empty_component"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-RAW-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Native",
+      "lean_declaration": "map_of_raw_callback"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-SINGLE-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Probe",
+      "lean_declaration": "semantic"
+    },
+    {
+      "id": "ATLAS-MAP-FEDERATION-RAW-OBSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs",
+      "haskell_declaration": "atlasMapFederation",
+      "lean_namespace": "Datra.Executable.AtlasMapFederation.Probe",
+      "lean_declaration": "no_callback"
+    },
+    {
       "id": "HOR-SUM-INTRO",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
       "haskell_declaration": "horizontalSumValue",
