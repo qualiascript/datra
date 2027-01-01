@@ -4176,6 +4176,41 @@ testSurveyLookups =
         && destinations (presentHorizontalSum (lookupInReports reports reports move)) == expected)
     assert "switching one inclusion changes the selected tag"
       (destinations (early first first) == [Left (Left ()), Right (Left ())])
+    let unit = emptyAtlasConfederation
+        unitReport = identityAtlasConfederationHom
+        lookupUnit = OfficeLookup unit unit identityAtlasConfederationHom unitReport
+        lookupOffice = OfficeLookup local offices second here
+        leftMove = HorizontalSumLookup (SurveyLookups (atlasLeftUnitorInv local) lookupUnit lookupOffice)
+        rightMove = HorizontalSumLookup (SurveyLookups (atlasRightUnitorInv local) lookupOffice lookupUnit)
+        selected path = mapAtlasConfederationIndex (atlasConfederationWitness local) path ()
+        readLeft = horizontalSumObserver emptyMap reports
+          (\(HorizontalSumGenerator (Survey l r survey x (SurveyReport y))) ->
+            selected (composeAtlasConfederationHoms (atlasLeftUnitorHom offices)
+              (composeAtlasConfederationHoms (atlasHorizontalSumHom l r unit offices (emptyPath x) y) survey)))
+          (const ())
+        readRight = horizontalSumObserver reports emptyMap
+          (\(HorizontalSumGenerator (Survey l r survey (SurveyReport x) y)) ->
+            selected (composeAtlasConfederationHoms (atlasRightUnitorHom offices)
+              (composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices unit x (emptyPath y)) survey)))
+          (const ())
+        leftValue = mapStableConfederalData (horizontalSum emptyMap reports) (atlasLeftUnitorInv local)
+          (horizontalSumValue unit local unitReport (lookupAt second))
+        rightValue = mapStableConfederalData (horizontalSum reports emptyMap) (atlasRightUnitorInv local)
+          (horizontalSumValue local unit (lookupAt second) unitReport)
+    assert "the left Day unit preserves the selected office before and after lookup"
+      (checkUnitLookup readLeft leftMove leftValue (selected second))
+    assert "the right Day unit preserves the selected office before and after lookup"
+      (checkUnitLookup readRight rightMove rightValue (selected second))
+
+checkUnitLookup :: Eq tag => HorizontalSumObserver l r x tag -> HorizontalSumLookup l r x
+  -> HorizontalSumValue l r x -> tag -> Bool
+checkUnitLookup observer move value expected =
+  horizontalSumObserverLookup observer move `seq`
+    all (\v -> withHorizontalSumValue v observer == expected)
+      [ value
+      , presentHorizontalSum (lookupInSurvey move)
+      , presentHorizontalSum (lookupInReports (horizontalSumLeft observer) (horizontalSumRight observer) move)
+      ]
 
 -- A representable stable presheaf. Moving the lookup changes the stored
 -- report, so an observer that drops either arrow fails the test.

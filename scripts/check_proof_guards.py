@@ -2758,13 +2758,50 @@ observedMap :: StableConfederalData v -> StableConfederalData w
   -> StableConfederalDataHom v s -> StableConfederalDataHom w t
   -> StableConfederalDataHom (HorizontalSumValues v w) (HorizontalSumValues s t)
 observedMap = horizontalSumHom
+
+{-@ observedOffice :: s:AtlasConfederation a i -> t:AtlasConfederation b j
+      -> {f:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j) | FamilyBetween s t f}
+      -> StableConfederalDataValue l (AtlasConfederationObject b j) -> OfficeLookup l a i b j @-}
+observedOffice :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j)
+  -> StableConfederalDataValue l (AtlasConfederationObject b j) -> OfficeLookup l a i b j
+observedOffice = OfficeLookup
+
+{-@ ple observedPaths @-}
+{-@ observedPaths :: l:StableConfederalData v -> r:StableConfederalData w
+      -> ls:AtlasConfederation a i -> rs:AtlasConfederation b j
+      -> lt:AtlasConfederation c k -> rt:AtlasConfederation d m
+      -> u:AtlasConfederationHom z (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+      -> f:{AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k) | FamilyBetween ls lt f}
+      -> g:{AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d m) | FamilyBetween rs rt g}
+      -> x:StableConfederalDataValue v (AtlasConfederationObject c k)
+      -> y:StableConfederalDataValue w (AtlasConfederationObject d m)
+      -> {p:HorizontalSumLookup v w z |
+           lookupInSurvey p == HorizontalSumGenerator (Survey lt rt
+             (composeAtlasConfederationHoms (mergeAtlasConfederationHoms ls rs lt rt f g) u) x y) &&
+           lookupInReports l r p == HorizontalSumGenerator
+             (Survey ls rs u (mapStableConfederalData l f x) (mapStableConfederalData r g y))} @-}
+observedPaths :: StableConfederalData v -> StableConfederalData w
+  -> AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation c k -> AtlasConfederation d m
+  -> AtlasConfederationHom z (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
+  -> AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d m)
+  -> StableConfederalDataValue v (AtlasConfederationObject c k)
+  -> StableConfederalDataValue w (AtlasConfederationObject d m)
+  -> HorizontalSumLookup v w z
+observedPaths _ _ ls rs lt rt u f g x y =
+  HorizontalSumLookup (SurveyLookups u (OfficeLookup ls lt f x) (OfficeLookup rs rt g y))
 """
 
 
 DAY_PUBLIC_GUARDS = {
     **{"Day " + label: public_observation_guard(
-           DAY_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name == "Read")
+           DAY_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name in {"Read", "Paths"})
        for label, name, old, new in [
+           ("checks office owners", "Office", "FamilyBetween s t f", "True"),
+           ("stores the paired survey", "Paths", "lookupInSurvey p ==", "lookupInSurvey p /="),
+           ("applies both report actions", "Paths", "lookupInReports l r p ==", "lookupInReports l r p /="),
            ("requires lookup agreement", "Build", "h (lookupInSurvey m) == h (lookupInReports l r m)", "True"),
            ("retains the left action", "Build", "horizontalSumLeft obs ==", "horizontalSumLeft obs /="),
            ("retains the right action", "Build", "horizontalSumRight obs ==", "horizontalSumRight obs /="),

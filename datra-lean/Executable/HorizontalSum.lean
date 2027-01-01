@@ -5,8 +5,8 @@ open Datra.Semantics CategoryTheory Opposite MonoidalCategory
 
 noncomputable section
 
-/-- A HorizontalSumValue after interpreting its two indexing families,
-survey arrow and reports. The Haskell constructor exposes all five fields. -/
+/-- A HorizontalSumGenerator after interpreting its two indexing families,
+survey arrow and reports. The Day value identifies generators related by lookup. -/
 structure Generator (F G : StaConfDa) (X : StableAtlasFamily) where
   left : StableAtlasFamily
   right : StableAtlasFamily

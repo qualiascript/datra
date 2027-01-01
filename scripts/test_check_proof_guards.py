@@ -553,9 +553,13 @@ class BatchedGuardTests(unittest.TestCase):
         source = guards.DAY_PUBLIC_SOURCE
         cases = guards.DAY_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
-        self.assertEqual(len(batch.spans), 11)
+        self.assertEqual(len(batch.spans), 14)
         self.assertIn("import HorizontalSum\n", source)
         self.assertNotIn("HorizontalSum.Internal", source)
+        self.assertIn("mergeAtlasConfederationHoms ls rs lt rt f g", baseline.source)
+        self.assertIn("mapStableConfederalData l f x", baseline.source)
+        self.assertIn("mapStableConfederalData r g y", baseline.source)
+        self.assertNotIn("FamilyBetween s t f", cases["Day checks office owners"])
         self.assertIn("h (lookupInSurvey m) == h (lookupInReports l r m)", baseline.source)
         self.assertIn("withHorizontalSumValue (presentHorizontalSum p)", baseline.source)
         self.assertIn("horizontalSumObserver l r (\\p -> p) (\\_ -> ())", batch.source)

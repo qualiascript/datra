@@ -90,6 +90,54 @@ theorem tensor_map {X X' Y Y' : Model} (a : X ⟶ X') (b : Y ⟶ Y') :
         StaConfDaInc.map (view.map a ⊗ₘ view.map b) := interpret_map (view.map a) (view.map b)
   rw [← Category.assoc, ← h, Category.assoc, Iso.hom_inv_id, Category.comp_id]
 
+open Opposite
+open AtlasConfederation (Object interpretation)
+open StableConfederalData (Action Observation represented)
+open StableConfederalData.EmptyMap (observe unique_arrow)
+open Native (Raw present observation observe_map)
+
+/-- Read exactly the path stored by the empty map, before transporting
+it to the chosen Day unit. -/
+def emptyReport : Observation (represented StableConfederalData.EmptyMap.empty) reports where
+  read f := ULift.up (interpretation.map f ≫ eqToHom AtlasHorizontalSum.interpret_unit)
+  along _ _ := congrArg ULift.up (unique_arrow _ _)
+
+theorem emptyReport_day {S : Object} (f : S ⟶ StableConfederalData.EmptyMap.empty) :
+    dayIso.hom.app (op (interpretation.obj S)) (emptyReport.read f) = observe.read f := rfl
+
+variable {A : Action.{2}} {S : Object} {X : Model}
+  (p : Observation A (StaConfDaInc.obj (view.obj X)))
+
+/-- On either side, applying the transported unitor to the represented
+survey agrees with observing the same two reports in the Day tensor. -/
+-- ALIGN: HOR-SUM-LEFT-UNIT.
+theorem leftUnit_observe (v : Raw (represented StableConfederalData.EmptyMap.empty) A S) :
+    (StaConfDaInc.map (view.map (λ_ X).hom)).app (op (interpretation.obj S))
+        (present (F := view.obj empty) (G := view.obj X) emptyReport p v) =
+      (StaConfDaInc.map (λ_ (view.obj X)).hom).app (op (interpretation.obj S))
+        ((observation (F := 𝟙_ StaConfDa) (G := view.obj X) observe p).read v) := by
+  change (StaConfDaInc.map (((compare empty X).hom ≫ (compareUnit.hom ⊗ₘ 𝟙 (view.obj X))) ≫
+    (λ_ (view.obj X)).hom)).app _ _ = _
+  rw [StaConfDaInc.map_comp, StaConfDaInc.map_comp]
+  exact congrArg ((StaConfDaInc.map (λ_ (view.obj X)).hom).app _)
+    (observe_map (F := view.obj empty) (G := view.obj X) (H := 𝟙_ StaConfDa) (K := view.obj X)
+      emptyReport p observe p (𝟙 _) (𝟙 _) compareUnit.hom (𝟙 (view.obj X))
+      (fun x => (emptyReport_day x).symm) (fun _ => rfl) v).symm
+
+-- ALIGN: HOR-SUM-RIGHT-UNIT.
+theorem rightUnit_observe (v : Raw A (represented StableConfederalData.EmptyMap.empty) S) :
+    (StaConfDaInc.map (view.map (ρ_ X).hom)).app (op (interpretation.obj S))
+        (present (F := view.obj X) (G := view.obj empty) p emptyReport v) =
+      (StaConfDaInc.map (ρ_ (view.obj X)).hom).app (op (interpretation.obj S))
+        ((observation (F := view.obj X) (G := 𝟙_ StaConfDa) p observe).read v) := by
+  change (StaConfDaInc.map (((compare X empty).hom ≫ (𝟙 (view.obj X) ⊗ₘ compareUnit.hom)) ≫
+    (ρ_ (view.obj X)).hom)).app _ _ = _
+  rw [StaConfDaInc.map_comp, StaConfDaInc.map_comp]
+  exact congrArg ((StaConfDaInc.map (ρ_ (view.obj X)).hom).app _)
+    (observe_map (F := view.obj X) (G := view.obj empty) (H := view.obj X) (K := 𝟙_ StaConfDa)
+      p emptyReport p observe (𝟙 _) (𝟙 _) (𝟙 (view.obj X)) compareUnit.hom
+      (fun _ => rfl) (fun x => (emptyReport_day x).symm) v).symm
+
 end Model
 end
 end Datra.Executable.HorizontalSum

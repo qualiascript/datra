@@ -189,6 +189,8 @@ dayValues l r = DayEncoding l r valueIso
 -- ALIGN: HOR-SUM-OBSERVE.
 -- ALIGN: HOR-SUM-OBSERVE-LOOKUP.
 -- ALIGN: HOR-SUM-COHERENCE.
+-- ALIGN: HOR-SUM-LEFT-UNIT.
+-- ALIGN: HOR-SUM-RIGHT-UNIT.
 {-@ inline horizontalSum @-}
 horizontalSum :: StableConfederalData l -> StableConfederalData r
   -> StableConfederalData (HorizontalSumValues l r)
@@ -211,7 +213,6 @@ mapGenerator :: StableConfederalDataHom a c -> StableConfederalDataHom b d
 mapGenerator f g (HorizontalSumGenerator (Survey l r survey x y)) =
   HorizontalSumGenerator (Survey l r survey (mapStableConfederalDataHom f x) (mapStableConfederalDataHom g y))
 
--- ALIGN: HOR-SUM-ENCODE-MAP.
 {-@ reflect generatorNaturality @-}
 {-@ generatorNaturality :: f:StableConfederalDataHom a c -> g:StableConfederalDataHom b d
       -> u:AtlasConfederationHom x y -> p:HorizontalSumGenerator a b y
@@ -220,6 +221,7 @@ generatorNaturality :: StableConfederalDataHom a c -> StableConfederalDataHom b 
   -> AtlasConfederationHom x y -> HorizontalSumGenerator a b y -> ()
 generatorNaturality _ _ _ (HorizontalSumGenerator (Survey _ _ _ _ _)) = ()
 
+-- ALIGN: HOR-SUM-ENCODE-MAP.
 {-@ reflect mapDay @-}
 mapDay :: DayEncoding v a b -> DayEncoding w c d
   -> StableConfederalDataHom a c -> StableConfederalDataHom b d

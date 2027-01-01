@@ -15675,6 +15675,20 @@
       "lean_declaration": "reindex_comp"
     },
     {
+      "id": "HOR-SUM-LEFT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "horizontalSum",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Model",
+      "lean_declaration": "leftUnit_observe"
+    },
+    {
+      "id": "HOR-SUM-RIGHT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "horizontalSum",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Model",
+      "lean_declaration": "rightUnit_observe"
+    },
+    {
       "id": "STACONFDA-MONAD-FUNCTOR",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalDataEndofunctor",
