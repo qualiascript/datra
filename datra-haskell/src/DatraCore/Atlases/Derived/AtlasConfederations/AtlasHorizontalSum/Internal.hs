@@ -67,6 +67,10 @@ identityComponentAt
   -> AtlasConfederationComponent
 identityComponentAt = atlasConfederationComponent
 
+-- ALIGN: ATLAS-HORIZONTAL-SUM-SELECTION.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-FORWARD-INVERSE.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-INVERSE-FORWARD.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-REINDEXING.
 reindexingHom
   :: AtlasConfederation sourceScope sourceIndex
   -> AtlasConfederation targetScope targetIndex
@@ -83,6 +87,7 @@ reindexingHom source target indexMap =
 
 -- | The object action of the Atlas horizontal-sum bifunctor. It preserves the
 -- left and right tags and merges their stored Atlas presentations.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-OBJECT.
 atlasHorizontalSum
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation rightScope rightIndex
@@ -93,6 +98,10 @@ atlasHorizontalSum = mergeAtlasConfederations
 
 -- | The arrow action of the Atlas horizontal-sum bifunctor. Each component
 -- morphism is applied independently on its side of the disjoint tag union.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-IDENTITY.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-COMPOSITION.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-INTERPRETATION.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-NORMALIZED-COMPOSITION.
 atlasHorizontalSumHom
   :: AtlasConfederation leftSourceScope leftSourceIndex
   -> AtlasConfederation rightSourceScope rightSourceIndex
@@ -126,6 +135,8 @@ horizontalLemma
 horizontalLemma = atlasHorizontalSum
 
 -- | Swap the left and right tags of a horizontal sum.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-BRAIDER.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-BRAIDER-NATURALITY.
 atlasBraiderHom
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation rightScope rightIndex
@@ -142,6 +153,7 @@ atlasBraiderHom left right =
     swapEither (Right index) = Left index
 
 -- | The symmetric braider and its inverse.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-SYMMETRY.
 atlasBraider
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation rightScope rightIndex
@@ -153,6 +165,10 @@ atlasBraider left right =
 
 -- | Reassociate tags from @((left + middle) + right)@ to
 -- @(left + (middle + right))@.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-ASSOCIATOR-NATURALITY.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-PENTAGON.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-TRIANGLE.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-FORWARD-HEXAGON.
 atlasAssociatorHom
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation middleScope middleIndex
@@ -173,6 +189,7 @@ atlasAssociatorHom left middle right =
     associate (Right index) = Right (Right index)
 
 -- | Inverse reassociation of three horizontal-sum tag families.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-REVERSE-HEXAGON.
 atlasAssociatorInv
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation middleScope middleIndex
@@ -193,6 +210,7 @@ atlasAssociatorInv left middle right =
     unassociate (Right (Right index)) = Right index
 
 -- | The horizontal-sum associator and its inverse.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-ASSOCIATOR.
 atlasAssociator
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation middleScope middleIndex
@@ -208,6 +226,7 @@ atlasAssociator left middle right =
   )
 
 -- | Delete the impossible left tag of @empty + value@.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-LEFT-NATURALITY.
 atlasLeftUnitorHom
   :: AtlasConfederation scope index
   -> AtlasConfederationHom
@@ -234,6 +253,7 @@ atlasLeftUnitorInv value =
     Right
 
 -- | The left unitor and its inverse.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-LEFT-UNIT.
 atlasLeftUnitor
   :: AtlasConfederation scope index
   -> AtlasConfederationIsomorphism
@@ -244,6 +264,7 @@ atlasLeftUnitor value =
   (atlasLeftUnitorHom value, atlasLeftUnitorInv value)
 
 -- | Delete the impossible right tag of @value + empty@.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-RIGHT-NATURALITY.
 atlasRightUnitorHom
   :: AtlasConfederation scope index
   -> AtlasConfederationHom
@@ -270,6 +291,7 @@ atlasRightUnitorInv value =
     Left
 
 -- | The right unitor and its inverse.
+-- ALIGN: ATLAS-HORIZONTAL-SUM-RIGHT-UNIT.
 atlasRightUnitor
   :: AtlasConfederation scope index
   -> AtlasConfederationIsomorphism

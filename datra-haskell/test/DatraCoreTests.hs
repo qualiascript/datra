@@ -3582,17 +3582,30 @@ testAtlasFederation = do
             let singleton = singletonAtlasConfederation valueAtlas
                 include = leftAtlasConfederationInclusion family singleton
                 swap = atlasBraiderHom family singleton
-                witness = atlasConfederationWitness family
-                route = swap Category.. include
-                endpoints tag =
-                  let path = mapAtlasConfederationComponent witness route tag
-                  in (mapAtlasConfederationIndex witness route tag,
-                      componentPageCount (atlasConfederationComponentSource path),
-                      componentPageCount (atlasConfederationComponentTarget path),
-                      componentPrimitiveCount path)
+                endpoints = observeFamilyRoute family (swap Category.. include)
             assert "braiding after inclusion retains the selected leaf at both ends"
               (endpoints False == (Right False, 2, 2, 0)
                 && endpoints True == (Right True, 1, 1, 0))
+            let primitive = singletonAtlasConfederationHom
+                  valueAtlas valueAtlas identityStableAtlasTransversal
+                pair = atlasHorizontalSum family singleton
+                twins = atlasHorizontalSum singleton singleton
+                source = atlasHorizontalSum pair singleton
+                summed = atlasHorizontalSumHom family singleton family singleton Category.id primitive
+                onTwins = atlasHorizontalSumHom singleton singleton singleton singleton primitive Category.id
+                before = atlasHorizontalSumHom pair singleton pair singleton summed Category.id
+                after = atlasHorizontalSumHom family twins family twins Category.id onTwins
+                (forward, backward) = atlasAssociator family singleton singleton
+                tags = [Left (Left False), Left (Left True), Left (Right ()), Right ()]
+                observe route = map (observeFamilyRoute source route) tags
+                expected = [(Left False, 2, 2, 0), (Left True, 1, 1, 0),
+                            (Right (Left ()), 1, 1, 1), (Right (Right ()), 1, 1, 0)]
+            assert "reassociation preserves both endpoints and the primitive on just one repeated leaf"
+              (observe (forward Category.. before) == expected
+                && observe (after Category.. forward) == expected)
+            assert "inverse reassociation restores every tag and the original paths"
+              (all (\tag -> observeFamilyRoute source (backward Category.. after Category.. forward) tag
+                             == observeFamilyRoute source before tag) tags)
             assert "retagging preserves the exact presentation and its depth"
               (atlasMergePresentationSize (atlasConfederationPresentation family) == 2
                 && forgetAtlasConfederationTags family atlasCardinality == 3)
@@ -3609,6 +3622,19 @@ testAtlasFederation = do
                   (SeparatedCorrespondingPageElements
                     0 correspondingPosition)
             )
+
+observeFamilyRoute
+  :: AtlasConfederation s i
+  -> AtlasConfederationHom (AtlasConfederationObject s i) (AtlasConfederationObject t j)
+  -> i -> (j, Natural, Natural, Natural)
+observeFamilyRoute family route tag =
+  let witness = atlasConfederationWitness family
+      path = mapAtlasConfederationComponent witness route tag
+  in ( mapAtlasConfederationIndex witness route tag
+     , componentPageCount (atlasConfederationComponentSource path)
+     , componentPageCount (atlasConfederationComponentTarget path)
+     , componentPrimitiveCount path
+     )
 
 componentPageCount :: AtlasConfederationComponent -> Natural
 componentPageCount component = withAtlasConfederationComponent component $ \witness ->

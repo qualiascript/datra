@@ -14343,6 +14343,160 @@
       "haskell_declaration": "dataTransversalHomRightIdentity",
       "lean_namespace": "Datra.Executable.TransversalPresheaf",
       "lean_declaration": "right_identity"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-SELECTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "reindexingHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum.Retag",
+      "lean_declaration": "selected"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-FORWARD-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "reindexingHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum.Retag",
+      "lean_declaration": "hom_inv"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-INVERSE-FORWARD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "reindexingHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum.Retag",
+      "lean_declaration": "inv_hom"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-REINDEXING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "reindexingHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum.Retag",
+      "lean_declaration": "naturality"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasHorizontalSum",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "merge_retains"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasHorizontalSumHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "pair_identity"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasHorizontalSumHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "pair_comp"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasHorizontalSumHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "interpret_pair"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-NORMALIZED-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasHorizontalSumHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "interpret_pair_compose"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-SYMMETRY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasBraider",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "symmetry"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-BRAIDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasBraiderHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "interpret_braider"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-BRAIDER-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasBraiderHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "braider_naturality"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-ASSOCIATOR",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasAssociator",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "interpret_associator"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-ASSOCIATOR-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasAssociatorHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "associator_naturality"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-LEFT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasLeftUnitor",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "interpret_leftUnitor"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-RIGHT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasRightUnitor",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "interpret_rightUnitor"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-LEFT-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasLeftUnitorHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "leftUnitor_naturality"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-RIGHT-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasRightUnitorHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "rightUnitor_naturality"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-PENTAGON",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasAssociatorHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "pentagon"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-TRIANGLE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasAssociatorHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "triangle"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-FORWARD-HEXAGON",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasAssociatorHom",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "hexagon_forward"
+    },
+    {
+      "id": "ATLAS-HORIZONTAL-SUM-REVERSE-HEXAGON",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",
+      "haskell_declaration": "atlasAssociatorInv",
+      "lean_namespace": "Datra.Executable.AtlasHorizontalSum",
+      "lean_declaration": "hexagon_reverse"
     }
   ],
   "modules": [
@@ -17291,7 +17445,7 @@
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.AtlasHorizontalSum",
-      "coverage": "pending",
+      "coverage": "partial",
       "aliases": [
         "AtlasConfederationIsomorphism",
         "HorizontalSumObject",
@@ -23549,6 +23703,7 @@
       "AtlasConfederation",
       "AtlasCoveredPageElement",
       "AtlasExtent",
+      "AtlasHorizontalSum",
       "AtlasInclusionTrace",
       "AtlasMap",
       "AtlasMerge.Action",
@@ -23776,7 +23931,8 @@
       "Datra.Semantics.coalization_idempotent",
       "Datra.Semantics.coalization_obj",
       "Datra.Semantics.coalization_oneSlot",
-      "Datra.Semantics.dominionUnit_isIso"
+      "Datra.Semantics.dominionUnit_isIso",
+      "Datra.Executable.AtlasHorizontalSum.interpret_unit"
     ]
   }
 }
