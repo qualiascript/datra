@@ -24,6 +24,7 @@ EXCLUDED = (
     b'datra-haskell/test/',
 )
 HERE = Path(__file__).resolve().parent
+CI_REF = 'refs/dashboard/ci-test-results'
 REPORTS = ('datra-haskell/temp-docs/TEST_TRIAGE_REPORT.md',
            'datra-haskell/docs/TEST_TRIAGE_REPORT.md')
 
@@ -66,6 +67,8 @@ class History:
         self.g = ['git', '--git-dir=' + str(self.gitdir)]
         self.blobs, self.counts, self.churns = {}, {}, {}
         self.last_remote_sync = None
+        self.ci_remote, self.ci_warning = None, None
+        self.next_ci_sync = float('inf')
 
     def git(self, *args):
         return run(self.g + list(args)).stdout.decode('utf-8', 'replace').strip()
@@ -77,6 +80,23 @@ class History:
         branch = name.stdout.decode().strip() if not name.returncode else 'Detached HEAD'
         return head, branch
 
+    def sync_ci(self):
+        """Poll independently of HEAD because tests often finish after a push."""
+        self.progress('Checking for new CI test results')
+        before = self.git('for-each-ref', '--format=%(objectname)', CI_REF)
+        previous_warning = self.ci_warning
+        try:
+            result = subprocess.run(self.g + ['fetch', '--quiet', '--no-tags', self.ci_remote,
+                                             '+refs/heads/ci-test-results:' + CI_REF],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+                                    env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
+            failed = result.returncode != 0
+        except subprocess.TimeoutExpired:
+            failed = True
+        self.next_ci_sync = time.monotonic() + 300
+        self.ci_warning = 'CI refresh unavailable. Showing saved results.' if failed else None
+        return previous_warning != self.ci_warning or before != self.git('for-each-ref', '--format=%(objectname)', CI_REF)
+
     def test_results(self, head):
         def read_file(sha, path):
             result = run(self.g + ['show', sha + ':' + path], check=False)
@@ -85,12 +105,19 @@ class History:
         # The archive preserves complete CI measurements after logs expire.
         # Only apply them to the exact revisions on the selected branch.
         results = {}
-        archive = read_file(head, 'tools/loc-dashboard/ci-results.csv')
-        for row in csv.DictReader(archive.splitlines()):
-            if all((row.get(k) or '').isdecimal() for k in ('passed', 'total', 'run_id')):
+        for archive in (read_file(head, 'tools/loc-dashboard/ci-results.csv'),
+                        read_file(CI_REF, 'results.csv')):
+            for row in csv.DictReader(archive.splitlines()):
+                if row.get('status', 'complete') != 'complete':
+                    continue
+                if not all((row.get(k) or '').isdecimal() for k in ('passed', 'total', 'run_id')):
+                    continue
                 passed, total = int(row['passed']), int(row['total'])
                 if passed <= total and total:
-                    results[row.get('commit')] = (passed, total, 'CI run ' + row['run_id'])
+                    source = 'CI run ' + row['run_id']
+                    if (row.get('attempt') or '').isdecimal():
+                        source += ' attempt ' + row['attempt']
+                    results[row.get('commit')] = (passed, total, source)
         previous = None
         changes = self.git('log', '--first-parent', '--reverse', '--format=%H', head, '--', *REPORTS)
         for sha in changes.splitlines():
@@ -119,7 +146,9 @@ class History:
         remote = run(['git', '-C', str(self.repo), 'remote', 'get-url', 'origin'], check=False).stdout.decode().strip()
         github = bool(re.match(r'^(?:https?://github\.com/|git@github\.com:|ssh://git@github\.com/)', remote))
         warnings = []
+        self.ci_remote = remote if github and not self.offline else None
         if github and not self.offline and head != self.last_remote_sync:
+            self.sync_ci()
             self.progress('Reading original PR commits from GitHub')
             env = dict(os.environ, GIT_TERMINAL_PROMPT='0')
             try:
@@ -129,8 +158,10 @@ class History:
             except subprocess.TimeoutExpired:
                 warnings.append('PR refresh timed out; using any previously cached PR history.')
             self.last_remote_sync = head
+        if self.ci_warning:
+            warnings.append(self.ci_warning)
         self.progress('Counting implementation lines across commits')
-        raw = self.git('log', '--all', '--format=%H%x00%P%x00%aI%x00%cI%x00%s')
+        raw = self.git('log', '--exclude=' + CI_REF, '--all', '--format=%H%x00%P%x00%aI%x00%cI%x00%s')
         metadata = {}
         for line in raw.splitlines():
             sha, parents, author, committer, subject = line.split('\0', 4)
@@ -296,10 +327,14 @@ class Dashboard:
             with self.lock: self.error = str(error)
             return
         with self.lock:
-            if self.busy or key == self.key: return
+            unchanged = key == self.key
+            if self.busy or (unchanged and (not self.history.ci_remote or time.monotonic() < self.history.next_ci_sync)):
+                return
             self.busy, self.error = True, None
         def build():
             try:
+                if unchanged and not self.history.sync_ci():
+                    return
                 result = self.history.build(head, branch)
                 with self.lock:
                     self.data, self.key, self.error = result, key, None
@@ -318,7 +353,7 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--timezone', default='America/New_York')
     parser.add_argument('--cache-dir', help='Isolated history cache; defaults to a directory under the system temp directory')
-    parser.add_argument('--offline', action='store_true', help='Use local/cached PR history without fetching GitHub')
+    parser.add_argument('--offline', action='store_true', help='Use local/cached PR and test history without fetching GitHub')
     args = parser.parse_args()
     repo = Path(run(['git', '-C', str(Path(args.repo).resolve()), 'rev-parse', '--show-toplevel']).stdout.decode().strip())
     token = hashlib.sha256(str(repo).encode()).hexdigest()[:16]

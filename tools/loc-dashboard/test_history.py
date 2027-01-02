@@ -92,6 +92,30 @@ class HistoryTests(unittest.TestCase):
         self.commit('Same archive on a different branch')
         self.assertTrue(all(r['test_pass_pct'] is None for r in self.build()['rows']))
 
+    def test_published_results_refresh_without_a_new_commit_and_work_offline(self):
+        head = self.git('rev-parse', 'HEAD')
+        self.git('checkout', '-b', 'ci-test-results')
+        (self.repo / 'results.csv').write_text(
+            'commit,passed,total,percentage,status,run_id,attempt\n'
+            f'{head},1,4,25,complete,123,1\n'
+            f'{head},3,4,75,complete,123,2\n'
+            f'{head},1,1,100,partial,124,1\n'
+            f'{head},0,0,,unavailable,125,1\n')
+        self.commit('Publish CI attempts')
+        self.git('checkout', 'main')
+        dashboard = Dashboard(self.history)
+        initial = self.rebuild(dashboard)
+        self.assertIsNone(initial['rows'][0]['test_pass_pct'])
+        self.history.ci_remote = str(self.repo)
+        self.history.next_ci_sync = 0
+        updated = self.rebuild(dashboard)
+        self.assertEqual(updated['head'], head)
+        self.assertEqual(updated['rows'][0]['test_pass_pct'], 75)
+        self.assertEqual(updated['rows'][0]['test_source'], 'CI run 123 attempt 2')
+        self.assertEqual(updated['total'], initial['total'])
+        offline = History(self.repo, self.root / 'cache', 'America/New_York', offline=True)
+        self.assertEqual(offline.build(*offline.snapshot())['rows'], updated['rows'])
+
     def squash_feature(self):
         self.git('checkout', '-b', 'feature')
         self.code.write_text('a\nb\nc\nd\n')
@@ -219,30 +243,31 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(result['missing_prs'], [999])
         self.assertTrue(any('#999' in warning for warning in result['warnings']))
 
+    def rebuild(self, dashboard):
+        dashboard.check()
+        deadline = time.monotonic() + 10
+        while dashboard.status()['busy'] and time.monotonic() < deadline:
+            time.sleep(.01)
+        status = dashboard.status()
+        self.assertFalse(status['busy'], 'History calculation did not finish')
+        self.assertIsNone(status['error'])
+        return status['data']
+
     def test_watcher_follows_branches_and_commits_but_ignores_uncommitted_edits(self):
         dashboard = Dashboard(self.history)
-        def rebuild():
-            dashboard.check()
-            deadline = time.monotonic() + 10
-            while dashboard.status()['busy'] and time.monotonic() < deadline:
-                time.sleep(.01)
-            status = dashboard.status()
-            self.assertFalse(status['busy'], 'History calculation did not finish')
-            self.assertIsNone(status['error'])
-            return status['data']
-        initial = rebuild()
+        initial = self.rebuild(dashboard)
         self.assertEqual(initial['branch'], 'main')
         self.git('checkout', '-b', 'shrink')
-        renamed = rebuild()
+        renamed = self.rebuild(dashboard)
         self.assertEqual(renamed['branch'], 'shrink')
         self.assertEqual(renamed['head'], initial['head'])
         self.code.write_text('a\n')
         new_head = self.commit('Remove implementation lines')
-        result = rebuild()
+        result = self.rebuild(dashboard)
         self.assertEqual(result['head'], new_head)
         self.assertEqual(result['total'], 1)
         self.code.write_text('uncommitted\n' * 500)
-        unchanged = rebuild()
+        unchanged = self.rebuild(dashboard)
         self.assertEqual(unchanged['head'], new_head)
         self.assertEqual(unchanged['total'], 1)
 

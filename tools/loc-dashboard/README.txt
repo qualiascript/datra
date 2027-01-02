@@ -13,7 +13,8 @@ Press Ctrl+C in its terminal to stop it. Use --port 8766 if needed.
 
 WHAT IT DOES
 - Reads the checkout's currently selected branch and committed HEAD.
-- Automatically rebuilds after commits, branch changes, or a new calendar day.
+- Automatically rebuilds after commits, branch changes, new CI results, or a
+  new calendar day.
 - Draws total physical LOC, the percentage of Haskell tests passing, and daily
   code churn (lines added + lines removed). The summary and CSV keep the
   trailing seven-calendar-day net growth figures.
@@ -74,18 +75,26 @@ percentage is 100 times the sum of passed tests divided by the sum of all tests.
 The inspector and CSV include both counts and the source. Gaps mean there was
 no complete measurement. No tests run when you open the dashboard.
 
-The helper reads committed changes to datra-haskell/{docs,temp-docs}/
-TEST_TRIAGE_REPORT.md. Each test-suite in that revision's datra-haskell.cabal
-must have a full row with numeric Total, Pass and Fail counts that reconcile.
-A report move, a subset of a suite or a partial run supplies no new point.
+Each datra-haskell CI attempt writes the percentage and counts to the GitHub
+Actions summary and uploads haskell-tests.json with per-suite results. The
+coverage step uses Cabal's --keep-going and a 120-second Tasty timeout per
+test. A failing suite still contributes its individual test counts. If any
+suite has no final summary, the run is marked partial and its percentage
+covers only completed suites. If none finished, the percentage is unavailable.
+These cases never replace a complete measurement. CI still fails on test errors.
 
-The committed tools/loc-dashboard/ci-results.csv archive also preserves
-verified GitHub Actions results after logs expire. It takes precedence over
-a report for the same commit. To add a run, record its full tested commit SHA,
-passed count, total count and GitHub run ID. Use individual test summaries
-from the datra-haskell workflow's test job and check every suite against the
-tested Cabal file. Skip runs that stopped early. The dashboard does not fetch
-CI logs or infer test counts from the workflow's success or failure.
+For pushes, an isolated job appends each attempt to results.csv on the
+ci-test-results branch. Only that job has contents write permission. It never
+checks out project code. Pull requests test temporary merge commits, so
+their results stay in the run summary and artifact. No manual CSV edits are
+needed. The helper fetches the results branch into its Git cache on startup,
+when HEAD changes and every five minutes. Offline mode uses the cached copy.
+
+Older results come from tools/loc-dashboard/ci-results.csv and from committed
+TEST_TRIAGE_REPORT.md files under datra-haskell/docs/ and datra-haskell/temp-docs/.
+Each test-suite in that revision's datra-haskell.cabal must have a full row
+with numeric Total, Pass and Fail counts that reconcile. The latest complete
+CI result takes precedence over a report for the same commit.
 
 TESTS
 From the repository root:
