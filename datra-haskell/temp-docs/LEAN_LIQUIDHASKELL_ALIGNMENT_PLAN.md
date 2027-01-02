@@ -24,10 +24,14 @@ local. Do not push.
 
 ## Audit and immediate priority
 
-All 290 DatraCore modules meet their module-level criteria. The remaining
-work is [integration validation](#closure-criteria). Refresh the affected
-Kleisli checks, verify the complete library with the pinned checker, and
-run the public proof guards and cross-language fixtures.
+All 290 DatraCore modules meet their module-level criteria.
+`check_alignment.py --require-complete`, the full Lean build and the
+shared axiom audit pass. The focused checks cover the changed monad
+and all Kleisli dependents, including the three public clients.
+The 68 selected Core tests pass in 0.87 seconds in the built executable.
+All 97 cross-language fixtures pass. The remaining [integration
+checks](#closure-criteria) are the pinned library build and the full
+public guard suite.
 
 For any reopened modules, choose the easiest complete change across areas. Use the
 [remaining module audit](#remaining-module-audit) in order, skipping a row
@@ -2387,9 +2391,8 @@ module imports this worker. Its dependency closure has 118 modules.
 `StableEffectPublicGuard` checks these arrows alongside
 the monad with a batch size of 48. The positive baseline passes and
 all 40 false laws fail at their own locations. These comprise nine
-endofunctor, sixteen monad and fifteen Kleisli cases. The two compiler
-calls take 560 seconds including 211 seconds of cooling. Cached replay
-takes 0.3 seconds with zero compiler calls.
+endofunctor, sixteen monad and fifteen Kleisli cases. The baseline
+takes 300.8 seconds and the rejection batch takes 244.6 seconds.
 
 Check evaluation with a separate equation on the input report.
 `observedKleisliApply` states the equality as a proposition and the guard
@@ -2429,8 +2432,15 @@ the operations through their public import. The positive client passes
 and all eleven mutations fail at their own call sites. These include a
 step checked at a different package, a different middle action, a
 different final target and both reversals of the intended order.
-The baseline and rejection batch take 671 seconds including 296 seconds
-of cooling. A repeat takes 0.3 seconds with zero compiler calls.
+The baseline takes 260.1 seconds and the rejection batch takes
+261.6 seconds.
+
+With the monoidal interface available, refreshing the Kleisli worker,
+its public export and the syntax module takes 831.5 seconds including
+60.6 seconds of cooling. A repeat plan reuses all 119 modules.
+At batch size 48 the effect, Fubini and program clients cover 77 cases.
+A repeat reuses three positive baselines and three rejection batches
+in 0.4 seconds with zero compiler calls.
 
 The focused tests distinguish the two orders on 29. Incrementing and
 then doubling gives 60, while doubling first gives 59. Sequencing through
@@ -5395,7 +5405,7 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=48 \
 make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataKleisli.Syntax
 make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataKleisli.Syntax MAX_CHECKS=4
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=48 \
-  GUARD_CLIENTS=StableProgramPublicGuard \
+  GUARD_CLIENTS='StableEffectPublicGuard StableFubiniPublicGuard StableProgramPublicGuard' \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasMapFederation
 make -C datra-haskell verify-liquid-focused MODULES=AtlasMapFederation MAX_CHECKS=4
