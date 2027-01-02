@@ -166,6 +166,7 @@ testTree =
         , testCase "restricted data transformations" testRestrictedDataTransformations
         , testCase "horizontal sum survey lookups" testSurveyLookups
         , testCase "forget stable confederal data" testForgetStableConfederalData
+        , testCase "stable confederal Fubini" testStableConfederalFubini
         , testCase "stable confederal Kleisli syntax" testStableConfederalKleisliSyntax
         , testCase "charter" testCharter
         , testCase "charter canonicalizes duplicate decoder codes" testCharterCanonicalCodes
@@ -1736,7 +1737,16 @@ identityStableConfederalMonad =
       (\_ (IdentityStableConfederalValue _) -> ())
       (\_ (IdentityStableConfederalValue (IdentityStableConfederalValue (IdentityStableConfederalValue _))) -> ()))
     identityStableConfederalFubini
-    (\_ _ -> ())
+    (\_ _ _ _ _ _ _ (IdentityStableConfederalValue _) _ (IdentityStableConfederalValue _) -> ())
+    (\_ _ _ _ _ _ -> ())
+    (\_ _ _ (IdentityStableConfederalValue (IdentityStableConfederalValue _))
+           _ (IdentityStableConfederalValue (IdentityStableConfederalValue _)) -> ())
+    (\_ _ _ _ agree i (IdentityStableConfederalValue x) -> agree i x)
+    (\_ _ _ _ agree i (IdentityStableConfederalValue x) -> agree i x)
+    (\_ _ _ _ _ _ agree i (IdentityStableConfederalValue x) j (IdentityStableConfederalValue y)
+                      k (IdentityStableConfederalValue z) -> agree i x j y k z)
+    (\_ _ _ _ _ agree i (IdentityStableConfederalValue x) j (IdentityStableConfederalValue y) ->
+      agree i x j y)
 
 incrementIdentityStableConfederalKleisli
   :: StableConfederalDataKleisliHom
@@ -1768,6 +1778,106 @@ identityHorizontalSumComponents
   -> (Natural, Natural)
 identityHorizontalSumComponents
   (IdentityStableConfederalValue value) = horizontalSumComponents value
+
+-- Read two constant reports through the public, lookup-invariant eliminator.
+observeTestPair
+  :: StableConfederalData a -> StableConfederalData b
+  -> (forall x y. StableConfederalDataValue a x -> StableConfederalDataValue b y -> Natural)
+  -> StableConfederalDataHom (HorizontalSumValues a b) TestRestrictedDataValues
+observeTestPair l r readPair =
+  stableConfederalDataHom (horizontalSum l r) testStableConfederalData
+    (\p -> withHorizontalSumValue p $
+      horizontalSumObserver l r
+        (\(HorizontalSumGenerator (Survey _ _ _ x y)) -> TestRestrictedDataValue (readPair x y))
+        (const ()))
+    (\_ _ -> ())
+
+testStableConfederalFubini :: IO ()
+testStableConfederalFubini = do
+  let k = identityStableConfederalMonad
+      a = testStableConfederalData
+      office = emptyAtlasConfederation
+      two = atlasHorizontalSum office office
+      ab = horizontalSum a a
+      ta = mapMonadObject k a
+      x = TestRestrictedDataValue 11
+      y = TestRestrictedDataValue 17
+      unit = stableConfederalReturn k a
+      p = mapStableConfederalDataHom unit x
+      q = mapStableConfederalDataHom unit y
+      z = mapStableConfederalDataHom unit (TestRestrictedDataValue 23)
+      pair = horizontalSumValueAt office office p q
+      comparison = stableConfederalFubini k a a
+      xy = mapStableConfederalDataHom comparison pair
+      yx = mapStableConfederalDataHom comparison (horizontalSumValueAt office office q p)
+      yz = mapStableConfederalDataHom comparison (horizontalSumValueAt office office q z)
+      pp = mapStableConfederalDataHom (stableConfederalReturn k ta) p
+      qq = mapStableConfederalDataHom (stableConfederalReturn k ta) q
+      leftUnit = observeTestPair emptyMap a (\_ (TestRestrictedDataValue n) -> n)
+      rightUnit = observeTestPair a emptyMap (\(TestRestrictedDataValue n) _ -> n)
+      packLeft = observeTestPair ab a (\v (TestRestrictedDataValue c) ->
+        let (i, j) = horizontalSumComponents v in 10000 * i + 100 * j + c)
+      packRight = observeTestPair a ab (\(TestRestrictedDataValue i) v ->
+        let (j, c) = horizontalSumComponents v in 10000 * i + 100 * j + c)
+      forward = observeTestPair a a (\(TestRestrictedDataValue i) (TestRestrictedDataValue j) -> 100 * i + j)
+      backward = observeTestPair a a (\(TestRestrictedDataValue j) (TestRestrictedDataValue i) -> 100 * i + j)
+      empty = mapStableConfederalDataHom (stableConfederalReturn k emptyMap) emptyMapPoint
+      leftValue = mapStableConfederalDataHom (stableConfederalFubini k emptyMap a)
+        (horizontalSumValueAt office office empty p)
+      rightValue = mapStableConfederalDataHom (stableConfederalFubini k a emptyMap)
+        (horizontalSumValueAt office office p empty)
+      xyzLeft = mapStableConfederalDataHom (stableConfederalFubini k ab a)
+        (horizontalSumValueAt two office xy z)
+      xyzRight = mapStableConfederalDataHom (stableConfederalFubini k a ab)
+        (horizontalSumValueAt office two p yz)
+      observe source arrow = mapStableConfederalDataHom (stableConfederalFmap k source a arrow)
+      thenLeft = composeStableConfederalDataHoms unit incrementStableConfederalData
+      thenRight = composeStableConfederalDataHoms unit doubleStableConfederalData
+      together = composeStableConfederalDataHoms comparison (horizontalSumHom a a ta ta thenLeft thenRight)
+      result = mapStableConfederalDataHom (stableConfederalBind k ab ab comparison together) pair
+      separate = mapStableConfederalDataHom comparison
+        (horizontalSumValueAt office office
+          (mapStableConfederalDataHom (stableConfederalBind k a a unit thenLeft) x)
+          (mapStableConfederalDataHom (stableConfederalBind k a a unit thenRight) y))
+  stableConfederalFubiniNatural k a a a a incrementStableConfederalData doubleStableConfederalData
+    office p office q `seq` stableConfederalFubiniPure k a a office x office y `seq`
+    stableConfederalFubiniJoin k a a office pp office qq `seq` pure ()
+  stableConfederalFubiniLeftUnit k a a leftUnit identityStableConfederalDataHom
+    (\_ _ -> ()) office p `seq`
+    stableConfederalFubiniRightUnit k a a rightUnit identityStableConfederalDataHom
+      (\_ _ -> ()) office p `seq` pure ()
+  stableConfederalFubiniAssoc k a a a a packLeft packRight (\_ _ _ _ _ _ -> ())
+    office p office q office z `seq`
+    stableConfederalMonadCommutativity k a a a forward backward (\_ _ _ _ -> ())
+      office p office q `seq` pure ()
+  stableConfederalInterchange k a a a a unit unit thenLeft thenRight office x office y `seq` pure ()
+  assert "return and join preserve both reports"
+    (identityHorizontalSumComponents xy == (11, 17)
+      && identityHorizontalSumComponents
+        (mapStableConfederalDataHom (stableConfederalReturn k ab) (horizontalSumValueAt office office x y))
+          == (11, 17)
+      && identityHorizontalSumComponents
+        (mapStableConfederalDataHom (stableConfederalJoin k ab)
+          (mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum ta ta) (mapMonadObject k ab) comparison)
+            (mapStableConfederalDataHom (stableConfederalFubini k ta ta)
+              (horizontalSumValueAt office office pp qq)))) == (11, 17))
+  assert "the empty report is a unit on either side"
+    (identityStableConfederalNatural (observe (horizontalSum emptyMap a) leftUnit leftValue) == 11
+      && identityStableConfederalNatural (observe (horizontalSum a emptyMap) rightUnit rightValue) == 11
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasLeftUnitorHom office) p) == 11
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasRightUnitorHom office) p) == 11)
+  assert "association retains all three reports in order"
+    (identityStableConfederalNatural (observe (horizontalSum ab a) packLeft xyzLeft) == 111723
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasAssociatorHom office office office)
+        (observe (horizontalSum a ab) packRight xyzRight)) == 111723)
+  assert "exchange reverses the slots before the reverse observation"
+    (identityStableConfederalNatural (observe ab forward xy) == 1117
+      && identityStableConfederalNatural (observe ab forward yx) == 1711
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasBraiderHom office office)
+        (observe ab backward yx)) == 1117)
+  assert "joint bind and the two independent binds agree"
+    (identityHorizontalSumComponents result == (12, 34)
+      && identityHorizontalSumComponents separate == (12, 34))
 
 testStableConfederalKleisliSyntax :: IO ()
 testStableConfederalKleisliSyntax = do
@@ -4498,7 +4608,7 @@ testRestrictedDataTransformations = do
   stableConfederalMonadLeftIdentity effect action report `seq`
     stableConfederalMonadRightIdentity effect action report `seq`
     stableConfederalMonadAssociativity effect action (IdentityStableConfederalValue nested) `seq`
-    stableConfederalMonadCommutativity effect action action `seq` pure ()
+    pure ()
   stableConfederalBindBetween effect action action action first next `seq`
     stableConfederalBindEvaluate effect action action first next input `seq` pure ()
   assert "bind applies the continuation under the effect and then joins at its target"

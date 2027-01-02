@@ -33,28 +33,42 @@ module StableConfederalDataMonoidal.Internal
   , stableConfederalBindBetween
   , stableConfederalBindEvaluate
   , stableConfederalFubini
+  , horizontalSumValueAt
+  , emptyMapPoint
+  , stableConfederalFubiniNatural
+  , stableConfederalFubiniPure
+  , stableConfederalFubiniJoin
+  , stableConfederalFubiniLeftUnit
+  , stableConfederalFubiniRightUnit
+  , stableConfederalFubiniAssoc
+  , stableConfederalInterchange
   , stableConfederalMonadLeftIdentity
   , stableConfederalMonadRightIdentity
   , stableConfederalMonadAssociativity
   , stableConfederalMonadCommutativity
   ) where
 
-import Data.Kind (Type)
-import HorizontalSum
-  ( HorizontalSumValues
+import AtlasConfederation
+  ( AtlasConfederation, AtlasConfederationObject, EmptyAtlasConfederationScope
+  , MergedAtlasConfederationScope, identityAtlasConfederationHom
 #ifdef DATRA_LIQUID
-  , horizontalSum
+  , emptyAtlasConfederation
 #endif
   )
-import StableConfederalData.Presheaf
-  ( StableConfederalData
-  , StableConfederalDataHom
-  , StableConfederalDataValue
-  , composeStableConfederalDataHoms
-  , stableConfederalDataHomComposition
 #ifdef DATRA_LIQUID
-  , identityStableConfederalDataHom
-  , mapStableConfederalDataHom
+import AtlasHorizontalSum
+  ( atlasHorizontalSum, atlasBraiderHom, atlasAssociatorHom, atlasLeftUnitorHom, atlasRightUnitorHom )
+#endif
+import Data.Kind (Type)
+import Data.Void (Void)
+import HorizontalSum
+  ( HorizontalSumValues, horizontalSum, horizontalSumHom, horizontalSumValue )
+import StableConfederalData.Presheaf
+  ( StableConfederalData, StableConfederalDataHom, StableConfederalDataValue
+  , EmptyMapValues, composeStableConfederalDataHoms
+  , mapStableConfederalDataHom, stableConfederalDataHomComposition
+#ifdef DATRA_LIQUID
+  , emptyMap, identityStableConfederalDataHom, mapStableConfederalData
 #endif
   )
 
@@ -261,37 +275,266 @@ monadTarget (StableConfederalDataMonad k _ _ _ _ _ _ _) d = mapStableConfederalD
           BetweenConfederalActions (horizontalSum (monadTarget M l) (monadTarget M r))
                                    (monadTarget M (horizontalSum l r)) h} @-}
 
--- | A monad equipped with a comparison map for horizontal sums.
+-- Specialize the two polymorphic components at each object of a diagram.
+#ifdef DATRA_LIQUID
+{-@ reflect monadUnitAt @-}
+monadUnitAt :: StableConfederalDataMonad t -> StableConfederalData a -> StableConfederalDataHom a (t a)
+monadUnitAt (StableConfederalDataMonad _ unit _ _ _ _ _ _) d = unit d
+
+{-@ reflect monadJoinAt @-}
+monadJoinAt :: StableConfederalDataMonad t -> StableConfederalData a -> StableConfederalDataHom (t (t a)) (t a)
+monadJoinAt (StableConfederalDataMonad _ _ join _ _ _ _ _) d = join d
+#endif
+
+type ReportAt v s i = StableConfederalDataValue v (AtlasConfederationObject s i)
+
+-- | The identity survey at the associated carrier used by the monad.
+-- ALIGN: STACONFDA-MONAD-PAIR.
+{-@ reflect horizontalSumValueAt @-}
+horizontalSumValueAt :: AtlasConfederation s i -> AtlasConfederation o j -> ReportAt a s i -> ReportAt b o j
+  -> ReportAt (HorizontalSumValues a b) (MergedAtlasConfederationScope s o) (Either i j)
+horizontalSumValueAt l r p q = horizontalSumValue l r p q
+
+-- | The generating report for the represented unit.
+-- ALIGN: STACONFDA-MONAD-EMPTY.
+{-@ reflect emptyMapPoint @-}
+emptyMapPoint :: ReportAt EmptyMapValues EmptyAtlasConfederationScope Void
+emptyMapPoint = identityAtlasConfederationHom
+
+-- In the shared equations D and A act on objects and arrows, U and J are
+-- return and join, and C is the chosen comparison. ReportBasis proves
+-- that testing these generators determines the transformations.
+{-@ type FubiniNatural t A C = forall a b c d s i o j.
+      l:StableConfederalData a -> r:StableConfederalData b -> u:StableConfederalData c
+      -> v:StableConfederalData d
+      -> f:{StableConfederalDataHom a c | BetweenConfederalActions l u f}
+      -> g:{StableConfederalDataHom b d | BetweenConfederalActions r v g}
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> {mapStableConfederalDataHom (C u v)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (A l u f) p)
+              (mapStableConfederalDataHom (A r v g) q)) ==
+          mapStableConfederalDataHom (A
+            (horizontalSum l r) (horizontalSum u v) (horizontalSumHom l r u v f g))
+              (mapStableConfederalDataHom (C l r) (horizontalSumValueAt i j p q))} @-}
+
+{-@ type FubiniPure U C = forall a b s i o j.
+      l:StableConfederalData a -> r:StableConfederalData b
+      -> i:AtlasConfederation s i -> p:ReportAt a s i
+      -> j:AtlasConfederation o j -> q:ReportAt b o j
+      -> {mapStableConfederalDataHom (C l r)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (U l) p)
+              (mapStableConfederalDataHom (U r) q)) ==
+          mapStableConfederalDataHom (U (horizontalSum l r))
+            (horizontalSumValueAt i j p q)} @-}
+
+{-@ type FubiniJoin t D A J C = forall a b s i o j.
+      l:StableConfederalData a -> r:StableConfederalData b
+      -> i:AtlasConfederation s i -> p:ReportAt (t (t a)) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t (t b)) o j
+      -> {mapStableConfederalDataHom (C l r)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (J l) p)
+              (mapStableConfederalDataHom (J r) q)) ==
+          mapStableConfederalDataHom (J (horizontalSum l r))
+            (mapStableConfederalDataHom (A
+              (horizontalSum (D l) (D r)) (D (horizontalSum l r))
+              (C l r)) (mapStableConfederalDataHom (C (D l) (D r))
+                (horizontalSumValueAt i j p q)))} @-}
+
+-- For each structure map, f and g observe the two results in the same
+-- action d. Their agreement must hold at every office. The lifted maps
+-- must then agree at the offices of the computations.
+{-@ type FubiniLeftUnit t D A U C = forall a d s i.
+      l:StableConfederalData a -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues EmptyMapValues a) d |
+             BetweenConfederalActions (horizontalSum emptyMap l) d f}
+      -> g:{StableConfederalDataHom a d | BetweenConfederalActions l d g}
+      -> agree:(forall u v. b:AtlasConfederation u v -> x:ReportAt a u v
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt emptyAtlasConfederation b emptyMapPoint x) ==
+              mapStableConfederalData d (atlasLeftUnitorHom b) (mapStableConfederalDataHom g x)})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> {mapStableConfederalDataHom (A (horizontalSum emptyMap l) d f)
+            (mapStableConfederalDataHom (C emptyMap l)
+              (horizontalSumValueAt emptyAtlasConfederation i
+                (mapStableConfederalDataHom (U emptyMap) emptyMapPoint) p)) ==
+          mapStableConfederalData (D d) (atlasLeftUnitorHom i)
+            (mapStableConfederalDataHom (A l d g) p)} @-}
+
+{-@ type FubiniRightUnit t D A U C = forall a d s i.
+      l:StableConfederalData a -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues a EmptyMapValues) d |
+             BetweenConfederalActions (horizontalSum l emptyMap) d f}
+      -> g:{StableConfederalDataHom a d | BetweenConfederalActions l d g}
+      -> agree:(forall u v. b:AtlasConfederation u v -> x:ReportAt a u v
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt b emptyAtlasConfederation x emptyMapPoint) ==
+              mapStableConfederalData d (atlasRightUnitorHom b) (mapStableConfederalDataHom g x)})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> {mapStableConfederalDataHom (A (horizontalSum l emptyMap) d f)
+            (mapStableConfederalDataHom (C l emptyMap)
+              (horizontalSumValueAt i emptyAtlasConfederation
+                p (mapStableConfederalDataHom (U emptyMap) emptyMapPoint))) ==
+          mapStableConfederalData (D d) (atlasRightUnitorHom i)
+            (mapStableConfederalDataHom (A l d g) p)} @-}
+
+{-@ type FubiniAssoc t D A C = forall a b c d s i o j h w.
+      l:StableConfederalData a -> m:StableConfederalData b -> r:StableConfederalData c
+      -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues (HorizontalSumValues a b) c) d |
+             BetweenConfederalActions (horizontalSum (horizontalSum l m) r) d f}
+      -> g:{StableConfederalDataHom (HorizontalSumValues a (HorizontalSumValues b c)) d |
+             BetweenConfederalActions (horizontalSum l (horizontalSum m r)) d g}
+      -> agree:(forall u v e n x y. a1:AtlasConfederation u v -> x1:ReportAt a u v
+          -> a2:AtlasConfederation e n -> x2:ReportAt b e n
+          -> a3:AtlasConfederation x y -> x3:ReportAt c x y
+          -> {mapStableConfederalDataHom f
+                (horizontalSumValueAt (atlasHorizontalSum a1 a2) a3 (horizontalSumValueAt a1 a2 x1 x2) x3) ==
+              mapStableConfederalData d (atlasAssociatorHom a1 a2 a3)
+                (mapStableConfederalDataHom g
+                  (horizontalSumValueAt a1 (atlasHorizontalSum a2 a3) x1 (horizontalSumValueAt a2 a3 x2 x3)))})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> w:AtlasConfederation h w -> z:ReportAt (t c) h w
+      -> {mapStableConfederalDataHom (A
+            (horizontalSum (horizontalSum l m) r) d f)
+            (mapStableConfederalDataHom (C (horizontalSum l m) r)
+              (horizontalSumValueAt (atlasHorizontalSum i j) w
+                (mapStableConfederalDataHom (C l m) (horizontalSumValueAt i j p q)) z)) ==
+          mapStableConfederalData (D d) (atlasAssociatorHom i j w)
+            (mapStableConfederalDataHom (A
+              (horizontalSum l (horizontalSum m r)) d g)
+              (mapStableConfederalDataHom (C l (horizontalSum m r))
+                (horizontalSumValueAt i (atlasHorizontalSum j w) p
+                  (mapStableConfederalDataHom (C m r) (horizontalSumValueAt j w q z)))))} @-}
+
+{-@ type FubiniBraid t D A C = forall a b d s i o j.
+      l:StableConfederalData a -> r:StableConfederalData b -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues a b) d |
+             BetweenConfederalActions (horizontalSum l r) d f}
+      -> g:{StableConfederalDataHom (HorizontalSumValues b a) d |
+             BetweenConfederalActions (horizontalSum r l) d g}
+      -> agree:(forall u v m n. e:AtlasConfederation u v -> x:ReportAt a u v
+          -> h:AtlasConfederation m n -> y:ReportAt b m n
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt e h x y) ==
+              mapStableConfederalData d (atlasBraiderHom e h)
+                (mapStableConfederalDataHom g (horizontalSumValueAt h e y x))})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> {mapStableConfederalDataHom (A (horizontalSum l r) d f)
+            (mapStableConfederalDataHom (C l r) (horizontalSumValueAt i j p q)) ==
+          mapStableConfederalData (D d) (atlasBraiderHom i j)
+            (mapStableConfederalDataHom (A (horizontalSum r l) d g)
+              (mapStableConfederalDataHom (C r l) (horizontalSumValueAt j i q p)))} @-}
+
+type DayComparison t = forall a b. StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
+
+type DayNatural t = forall a b c d s i o j.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalData d -> StableConfederalDataHom a c -> StableConfederalDataHom b d
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
+
+type DayPure = forall a b s i o j.
+  StableConfederalData a -> StableConfederalData b
+  -> AtlasConfederation s i -> ReportAt a s i
+  -> AtlasConfederation o j -> ReportAt b o j -> ()
+
+type DayJoin t = forall a b s i o j.
+  StableConfederalData a -> StableConfederalData b
+  -> AtlasConfederation s i -> ReportAt (t (t a)) s i
+  -> AtlasConfederation o j -> ReportAt (t (t b)) o j -> ()
+
+type DayLeftUnit t = forall a d s i.
+  StableConfederalData a -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues EmptyMapValues a) d
+  -> StableConfederalDataHom a d
+  -> (forall u v. AtlasConfederation u v -> ReportAt a u v -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i -> ()
+
+type DayRightUnit t = forall a d s i.
+  StableConfederalData a -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues a EmptyMapValues) d
+  -> StableConfederalDataHom a d
+  -> (forall u v. AtlasConfederation u v -> ReportAt a u v -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i -> ()
+
+type DayAssoc t = forall a b c d s i o j h w.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues (HorizontalSumValues a b) c) d
+  -> StableConfederalDataHom (HorizontalSumValues a (HorizontalSumValues b c)) d
+  -> (forall u v e n x y. AtlasConfederation u v -> ReportAt a u v
+      -> AtlasConfederation e n -> ReportAt b e n
+      -> AtlasConfederation x y -> ReportAt c x y -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j
+  -> AtlasConfederation h w -> ReportAt (t c) h w -> ()
+
+type DayBraid t = forall a b d s i o j.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues a b) d
+  -> StableConfederalDataHom (HorizontalSumValues b a) d
+  -> (forall u v m n. AtlasConfederation u v -> ReportAt a u v
+      -> AtlasConfederation m n -> ReportAt b m n -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
+
+-- | A monad equipped with a coherent comparison for horizontal sums.
 type role CommutativeStableConfederalDataMonad nominal
 {-@ data CommutativeStableConfederalDataMonad t = CommutativeStableConfederalDataMonad
       { underlyingMonad :: StableConfederalDataMonad t
       , compareDay :: ConfederalFubini t underlyingMonad
-      , commuteDay :: forall a b. StableConfederalData a -> StableConfederalData b -> ()
+      , compareNatural :: FubiniNatural t (mapStableConfederalDataArrow (monadAction underlyingMonad)) compareDay
+      , comparePure :: FubiniPure (monadUnitAt underlyingMonad) compareDay
+      , compareJoin :: FubiniJoin t (monadTarget underlyingMonad)
+          (mapStableConfederalDataArrow (monadAction underlyingMonad))
+          (monadJoinAt underlyingMonad) compareDay
+      , compareLeftUnit :: FubiniLeftUnit t (monadTarget underlyingMonad)
+          (mapStableConfederalDataArrow (monadAction underlyingMonad))
+          (monadUnitAt underlyingMonad) compareDay
+      , compareRightUnit :: FubiniRightUnit t (monadTarget underlyingMonad)
+          (mapStableConfederalDataArrow (monadAction underlyingMonad))
+          (monadUnitAt underlyingMonad) compareDay
+      , compareAssoc :: FubiniAssoc t (monadTarget underlyingMonad)
+          (mapStableConfederalDataArrow (monadAction underlyingMonad)) compareDay
+      , compareBraid :: FubiniBraid t (monadTarget underlyingMonad)
+          (mapStableConfederalDataArrow (monadAction underlyingMonad)) compareDay
       } @-}
 data CommutativeStableConfederalDataMonad (t :: Type -> Type) = CommutativeStableConfederalDataMonad
-  (StableConfederalDataMonad t)
-  (forall a b. StableConfederalData a -> StableConfederalData b
-      -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b)))
-  (forall a b. StableConfederalData a -> StableConfederalData b -> ())
+  (StableConfederalDataMonad t) (DayComparison t)
+  (DayNatural t) DayPure (DayJoin t) (DayLeftUnit t) (DayRightUnit t) (DayAssoc t) (DayBraid t)
 
--- ALIGN: STACONFDA-MONAD-INTERCHANGE.
+-- | Store all seven laws with the comparison. Applying the comparison
+-- never evaluates a proof.
 {-@ reflect commutativeStableConfederalDataMonad @-}
-{-@ commutativeStableConfederalDataMonad :: m:StableConfederalDataMonad t
-      -> ConfederalFubini t m
-      -> (forall a b. StableConfederalData a -> StableConfederalData b -> ())
+{-@ commutativeStableConfederalDataMonad :: base:StableConfederalDataMonad t
+      -> c:ConfederalFubini t base
+      -> FubiniNatural t (mapStableConfederalDataArrow (monadAction base)) c
+      -> FubiniPure (monadUnitAt base) c
+      -> FubiniJoin t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
+           (monadJoinAt base) c
+      -> FubiniLeftUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
+           (monadUnitAt base) c
+      -> FubiniRightUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
+           (monadUnitAt base) c
+      -> FubiniAssoc t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
+      -> FubiniBraid t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
       -> CommutativeStableConfederalDataMonad t @-}
-commutativeStableConfederalDataMonad :: StableConfederalDataMonad t
-  -> (forall a b. StableConfederalData a -> StableConfederalData b
-      -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b)))
-  -> (forall a b. StableConfederalData a -> StableConfederalData b -> ())
+commutativeStableConfederalDataMonad :: StableConfederalDataMonad t -> DayComparison t
+  -> DayNatural t -> DayPure -> DayJoin t
+  -> DayLeftUnit t -> DayRightUnit t -> DayAssoc t -> DayBraid t
   -> CommutativeStableConfederalDataMonad t
-commutativeStableConfederalDataMonad m comparison commute =
-  CommutativeStableConfederalDataMonad m comparison commute
+commutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid =
+  CommutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid
+
 
 -- | The object action used at each intermediate endpoint.
 {-@ measure selectedMonad @-}
 selectedMonad :: CommutativeStableConfederalDataMonad t -> StableConfederalDataMonad t
-selectedMonad (CommutativeStableConfederalDataMonad m _ _) = m
+selectedMonad (CommutativeStableConfederalDataMonad m _ _ _ _ _ _ _ _) = m
 
 {-@ inline mapMonadObject @-}
 mapMonadObject :: CommutativeStableConfederalDataMonad t
@@ -305,7 +548,8 @@ mapMonadObject k d = monadTarget (selectedMonad k) d
       -> {h:StableConfederalDataHom a (t a) | BetweenConfederalActions d (mapMonadObject m d) h} @-}
 stableConfederalReturn :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
   -> StableConfederalDataHom a (t a)
-stableConfederalReturn (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ unit _ _ _ _ _ _) _ _) d =
+stableConfederalReturn
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ unit _ _ _ _ _ _) _ _ _ _ _ _ _ _) d =
   unit d
 
 -- ALIGN: STACONFDA-MONAD-FMAP.
@@ -319,7 +563,8 @@ stableConfederalReturn (CommutativeStableConfederalDataMonad (StableConfederalDa
 stableConfederalFmap :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalData b
   -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b)
-stableConfederalFmap (CommutativeStableConfederalDataMonad (StableConfederalDataMonad k _ _ _ _ _ _ _) _ _) s u f =
+stableConfederalFmap
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad k _ _ _ _ _ _ _) _ _ _ _ _ _ _ _) s u f =
   mapStableConfederalDataArrow k s u f
 
 -- ALIGN: STACONFDA-MONAD-JOIN.
@@ -330,7 +575,8 @@ stableConfederalFmap (CommutativeStableConfederalDataMonad (StableConfederalData
             BetweenConfederalActions (mapMonadObject m (mapMonadObject m d)) (mapMonadObject m d) h} @-}
 stableConfederalJoin :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalDataHom (t (t a)) (t a)
-stableConfederalJoin (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ join _ _ _ _ _) _ _) d =
+stableConfederalJoin
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ join _ _ _ _ _) _ _ _ _ _ _ _ _) d =
   join d
 
 {-@ ple stableConfederalFmapIdentity @-}
@@ -340,7 +586,7 @@ stableConfederalJoin (CommutativeStableConfederalDataMonad (StableConfederalData
 stableConfederalFmapIdentity :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData v -> StableConfederalDataValue (t v) x -> ()
 stableConfederalFmapIdentity
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad k _ _ _ _ _ _ _) _ _) d p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad k _ _ _ _ _ _ _) _ _ _ _ _ _ _ _) d p =
   stableConfederalEndofunctorIdentity k d p
 
 {-@ ple stableConfederalFmapComposition @-}
@@ -357,7 +603,7 @@ stableConfederalFmapComposition :: CommutativeStableConfederalDataMonad t
   -> StableConfederalDataHom b c -> StableConfederalDataHom a b
   -> StableConfederalDataValue (t a) x -> ()
 stableConfederalFmapComposition
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad k _ _ _ _ _ _ _) _ _) s m u g f p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad k _ _ _ _ _ _ _) _ _ _ _ _ _ _ _) s m u g f p =
   stableConfederalEndofunctorComposition k s m u g f p
 
 -- ALIGN: STACONFDA-MONAD-PURE-NATURAL.
@@ -373,7 +619,7 @@ stableConfederalReturnNatural :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalData b
   -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ()
 stableConfederalReturnNatural
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ law _ _ _ _) _ _) s d f p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ law _ _ _ _) _ _ _ _ _ _ _ _) s d f p =
   law s d f p
 
 -- ALIGN: STACONFDA-MONAD-JOIN-NATURAL.
@@ -392,7 +638,7 @@ stableConfederalJoinNatural :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalData b
   -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ()
 stableConfederalJoinNatural
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ law _ _ _) _ _) s d f p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ law _ _ _) _ _ _ _ _ _ _ _) s d f p =
   law s d f p
 
 -- ALIGN: STACONFDA-MONAD-LEFT.
@@ -404,7 +650,7 @@ stableConfederalJoinNatural
 stableConfederalMonadLeftIdentity :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalDataValue (t a) x -> ()
 stableConfederalMonadLeftIdentity
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ law _ _) _ _) d p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ law _ _) _ _ _ _ _ _ _ _) d p =
   law d p
 
 -- ALIGN: STACONFDA-MONAD-RIGHT.
@@ -417,7 +663,7 @@ stableConfederalMonadLeftIdentity
 stableConfederalMonadRightIdentity :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalDataValue (t a) x -> ()
 stableConfederalMonadRightIdentity
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ _ law _) _ _) d p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ _ law _) _ _ _ _ _ _ _ _) d p =
   law d p
 
 -- ALIGN: STACONFDA-MONAD-ASSOC.
@@ -433,7 +679,7 @@ stableConfederalMonadRightIdentity
 stableConfederalMonadAssociativity :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ()
 stableConfederalMonadAssociativity
-    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ _ _ law) _ _) d p =
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ _ _ law) _ _ _ _ _ _ _ _) d p =
   law d p
 
 -- The first source need not be supplied to run a computation. A symbolic
@@ -509,10 +755,6 @@ stableConfederalBindBetween k s m u f g =
 
 -- | The symmetric Fubini map witnessing compatibility with horizontal sum.
 -- ALIGN: STACONFDA-MONAD-FUBINI.
--- ALIGN: STACONFDA-MONAD-FUBINI-NATURAL.
--- ALIGN: STACONFDA-MONAD-FUBINI-ASSOC.
--- ALIGN: STACONFDA-MONAD-FUBINI-PURE.
--- ALIGN: STACONFDA-MONAD-FUBINI-JOIN.
 {-@ reflect stableConfederalFubini @-}
 {-@ stableConfederalFubini :: m:CommutativeStableConfederalDataMonad t
       -> l:StableConfederalData a -> r:StableConfederalData b
@@ -522,13 +764,151 @@ stableConfederalBindBetween k s m u f g =
 stableConfederalFubini :: CommutativeStableConfederalDataMonad t
   -> StableConfederalData a -> StableConfederalData b
   -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
-stableConfederalFubini (CommutativeStableConfederalDataMonad _ fubini _) l r = fubini l r
+stableConfederalFubini (CommutativeStableConfederalDataMonad _ fubini _ _ _ _ _ _ _) l r = fubini l r
+
+-- Identify the public operations before specializing them at a Day
+-- object. The seven projections can then use the stored equations
+-- without unfolding the underlying survey or any component lookup.
+{-@ ple selectedOperations @-}
+{-@ selectedOperations :: k:CommutativeStableConfederalDataMonad t
+      -> {stableConfederalFubini k == compareDay k &&
+          stableConfederalFmap k == mapStableConfederalDataArrow (monadAction (selectedMonad k)) &&
+          stableConfederalReturn k == monadUnitAt (selectedMonad k) &&
+          stableConfederalJoin k == monadJoinAt (selectedMonad k)} @-}
+selectedOperations :: CommutativeStableConfederalDataMonad t -> ()
+selectedOperations
+    (CommutativeStableConfederalDataMonad (StableConfederalDataMonad _ _ _ _ _ _ _ _) _ _ _ _ _ _ _ _) = ()
+
+-- ALIGN: STACONFDA-MONAD-FUBINI-NATURAL.
+{-@ stableConfederalFubiniNatural :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniNatural t (stableConfederalFmap k) (stableConfederalFubini k) @-}
+stableConfederalFubiniNatural :: CommutativeStableConfederalDataMonad t -> DayNatural t
+stableConfederalFubiniNatural
+    k@(CommutativeStableConfederalDataMonad _ _ law _ _ _ _ _ _)
+    l r u v f g i p j q = selectedOperations k `seq` law l r u v f g i p j q
+
+-- ALIGN: STACONFDA-MONAD-FUBINI-PURE.
+{-@ stableConfederalFubiniPure :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniPure (stableConfederalReturn k) (stableConfederalFubini k) @-}
+stableConfederalFubiniPure :: CommutativeStableConfederalDataMonad t -> DayPure
+stableConfederalFubiniPure
+    k@(CommutativeStableConfederalDataMonad _ _ _ law _ _ _ _ _)
+    l r i p j q = selectedOperations k `seq` law l r i p j q
+
+-- ALIGN: STACONFDA-MONAD-FUBINI-JOIN.
+{-@ stableConfederalFubiniJoin :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniJoin t (mapMonadObject k) (stableConfederalFmap k)
+           (stableConfederalJoin k) (stableConfederalFubini k) @-}
+stableConfederalFubiniJoin :: CommutativeStableConfederalDataMonad t -> DayJoin t
+stableConfederalFubiniJoin
+    k@(CommutativeStableConfederalDataMonad _ _ _ _ law _ _ _ _)
+    l r i p j q = selectedOperations k `seq` law l r i p j q
+
+-- ALIGN: STACONFDA-MONAD-FUBINI-LEFT.
+{-@ stableConfederalFubiniLeftUnit :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniLeftUnit t (mapMonadObject k) (stableConfederalFmap k)
+           (stableConfederalReturn k) (stableConfederalFubini k) @-}
+stableConfederalFubiniLeftUnit :: CommutativeStableConfederalDataMonad t -> DayLeftUnit t
+stableConfederalFubiniLeftUnit
+    k@(CommutativeStableConfederalDataMonad _ _ _ _ _ law _ _ _)
+    l d f g agree i p = selectedOperations k `seq` law l d f g agree i p
+
+-- ALIGN: STACONFDA-MONAD-FUBINI-RIGHT.
+{-@ stableConfederalFubiniRightUnit :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniRightUnit t (mapMonadObject k) (stableConfederalFmap k)
+           (stableConfederalReturn k) (stableConfederalFubini k) @-}
+stableConfederalFubiniRightUnit :: CommutativeStableConfederalDataMonad t -> DayRightUnit t
+stableConfederalFubiniRightUnit
+    k@(CommutativeStableConfederalDataMonad _ _ _ _ _ _ law _ _)
+    l d f g agree i p = selectedOperations k `seq` law l d f g agree i p
+
+-- ALIGN: STACONFDA-MONAD-FUBINI-ASSOC.
+{-@ stableConfederalFubiniAssoc :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniAssoc t (mapMonadObject k) (stableConfederalFmap k)
+           (stableConfederalFubini k) @-}
+stableConfederalFubiniAssoc :: CommutativeStableConfederalDataMonad t -> DayAssoc t
+stableConfederalFubiniAssoc
+    k@(CommutativeStableConfederalDataMonad _ _ _ _ _ _ _ law _)
+    l m r d f g agree i p j q w z = selectedOperations k `seq` law l m r d f g agree i p j q w z
 
 -- ALIGN: STACONFDA-MONAD-COMMUTES.
+{-@ stableConfederalMonadCommutativity :: k:CommutativeStableConfederalDataMonad t
+      -> FubiniBraid t (mapMonadObject k) (stableConfederalFmap k)
+           (stableConfederalFubini k) @-}
+stableConfederalMonadCommutativity :: CommutativeStableConfederalDataMonad t -> DayBraid t
 stableConfederalMonadCommutativity
-  :: CommutativeStableConfederalDataMonad transform
-  -> StableConfederalData left
-  -> StableConfederalData right
-  -> ()
-stableConfederalMonadCommutativity
-  (CommutativeStableConfederalDataMonad _ _ law) = law
+    k@(CommutativeStableConfederalDataMonad _ _ _ _ _ _ _ _ law)
+    l r d f g agree i p j q = selectedOperations k `seq` law l r d f g agree i p j q
+
+-- Evaluate a bind whose continuation factors through an intermediate
+-- action. Use functoriality at ordinary arrow types before specializing
+-- the computation to a horizontal sum.
+{-@ ple bindThrough @-}
+{-@ bindThrough :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> n:StableConfederalData c -> u:StableConfederalData d
+      -> f:{StableConfederalDataHom a (t b) | ConfederalInto (mapMonadObject k m) f}
+      -> g:{StableConfederalDataHom b c | BetweenConfederalActions m n g}
+      -> h:{StableConfederalDataHom c (t d) | BetweenConfederalActions n (mapMonadObject k u) h}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalDataHom
+            (stableConfederalBind k m u f (composeStableConfederalDataHoms h g)) p ==
+          mapStableConfederalDataHom (stableConfederalJoin k u)
+            (mapStableConfederalDataHom (stableConfederalFmap k n (mapMonadObject k u) h)
+              (mapStableConfederalDataHom (stableConfederalFmap k m n g)
+                (mapStableConfederalDataHom f p)))} @-}
+bindThrough :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c -> StableConfederalData d
+  -> StableConfederalDataHom a (t b) -> StableConfederalDataHom b c
+  -> StableConfederalDataHom c (t d) -> StableConfederalDataValue a x -> ()
+bindThrough k m n u f g h p =
+  composedBetween m n (mapMonadObject k u) h g `seq`
+  stableConfederalBindEvaluate k m u f (composeStableConfederalDataHoms h g) p `seq`
+  stableConfederalFmapComposition k m n (mapMonadObject k u) h g (mapStableConfederalDataHom f p)
+
+-- | Combine the two intermediate reports and then bind the joint
+-- continuation, or bind each component first and combine the results.
+-- ALIGN: STACONFDA-MONAD-INTERCHANGE.
+{-@ stableConfederalInterchange :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> u:StableConfederalData c -> v:StableConfederalData d
+      -> first:{StableConfederalDataHom e (t a) | ConfederalInto (mapMonadObject k l) first}
+      -> second:{StableConfederalDataHom h (t b) | ConfederalInto (mapMonadObject k r) second}
+      -> f:{StableConfederalDataHom a (t c) | BetweenConfederalActions l (mapMonadObject k u) f}
+      -> g:{StableConfederalDataHom b (t d) | BetweenConfederalActions r (mapMonadObject k v) g}
+      -> i:AtlasConfederation s i -> p:ReportAt e s i
+      -> j:AtlasConfederation o j -> q:ReportAt h o j
+      -> {mapStableConfederalDataHom
+            (stableConfederalBind k (horizontalSum l r) (horizontalSum u v)
+              (stableConfederalFubini k l r)
+              (composeStableConfederalDataHoms (stableConfederalFubini k u v)
+                (horizontalSumHom l r (mapMonadObject k u) (mapMonadObject k v) f g)))
+            (horizontalSumValueAt i j (mapStableConfederalDataHom first p)
+                                     (mapStableConfederalDataHom second q)) ==
+          mapStableConfederalDataHom (stableConfederalFubini k u v)
+            (horizontalSumValueAt i j (mapStableConfederalDataHom (stableConfederalBind k l u first f) p)
+                        (mapStableConfederalDataHom (stableConfederalBind k r v second g) q))} @-}
+stableConfederalInterchange :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalData c -> StableConfederalData d
+  -> StableConfederalDataHom e (t a) -> StableConfederalDataHom h (t b)
+  -> StableConfederalDataHom a (t c) -> StableConfederalDataHom b (t d)
+  -> AtlasConfederation s i -> ReportAt e s i
+  -> AtlasConfederation o j -> ReportAt h o j -> ()
+stableConfederalInterchange k l r u v first second f g i p j q =
+  let tu = mapMonadObject k u
+      tv = mapMonadObject k v
+      middle = horizontalSum l r
+      target = horizontalSum u v
+      sumArrow = horizontalSumHom l r tu tv f g
+      before = stableConfederalFubini k l r
+      after = stableConfederalFubini k u v
+      x = mapStableConfederalDataHom first p
+      y = mapStableConfederalDataHom second q
+  in bindThrough k middle (horizontalSum tu tv) target before sumArrow after
+       (horizontalSumValueAt i j x y) `seq`
+     stableConfederalFubiniNatural k l r tu tv f g i x j y `seq`
+     stableConfederalFubiniJoin k u v
+       i (mapStableConfederalDataHom (stableConfederalFmap k l tu f) x)
+       j (mapStableConfederalDataHom (stableConfederalFmap k r tv g) y) `seq`
+     stableConfederalBindEvaluate k l u first f p `seq`
+     stableConfederalBindEvaluate k r v second g q

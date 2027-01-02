@@ -31,6 +31,15 @@ module StableConfederalDataMonoidal
   , stableConfederalBindBetween
   , stableConfederalBindEvaluate
   , stableConfederalFubini
+  , horizontalSumValueAt
+  , emptyMapPoint
+  , stableConfederalFubiniNatural
+  , stableConfederalFubiniPure
+  , stableConfederalFubiniJoin
+  , stableConfederalFubiniLeftUnit
+  , stableConfederalFubiniRightUnit
+  , stableConfederalFubiniAssoc
+  , stableConfederalInterchange
   , stableConfederalMonadLeftIdentity
   , stableConfederalMonadRightIdentity
   , stableConfederalMonadAssociativity

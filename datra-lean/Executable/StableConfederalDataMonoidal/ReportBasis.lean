@@ -27,6 +27,7 @@ theorem eval_restrict (f : X ⟶ Y) (u : S ⟶ L) (x : Report X L) :
   congrFun ((StaConfDaInc.map (Model.view.map f)).naturality u.op) x
 
 /-- The report constructed by `horizontalSumValue`, with the identity survey. -/
+-- ALIGN: STACONFDA-MONAD-PAIR.
 def pair (x : Report X L) (y : Report Y R) : Report (X ⊗ Y) (L ⊗ R) :=
   introduce (F := Model.view.obj X) (G := Model.view.obj Y) (𝟙 (L ⊗ R)) x y
 
@@ -46,6 +47,7 @@ def all (X : Model) : Family X where
     exact congrFun ((StaConfDaInc.obj (Model.view.obj X)).map_id (op S)) x
 
 /-- The identity path at the empty Atlas family generates the represented unit. -/
+-- ALIGN: STACONFDA-MONAD-EMPTY.
 def emptyPoint : Report (𝟙_ Model) stableAtlasUnit := ULift.up (𝟙 stableAtlasUnit)
 
 def empty : Family (𝟙_ Model) where
@@ -309,6 +311,7 @@ theorem join_iff (X Y : Model) :
 
 /-- Test a unitor using an arbitrary pair of maps with the same codomain.
 Agreement is required at every office before lifting the maps through the monad. -/
+-- ALIGN: STACONFDA-MONAD-FUBINI-LEFT.
 theorem left_iff (X : Model) :
     AgreeOnReports (λ_ (m.monad.obj X)).hom
       (m.pure (𝟙_ Model) ▷ m.monad.obj X ≫ c (𝟙_ Model) X ≫ m.fmap (λ_ X).hom) ↔
@@ -321,6 +324,7 @@ theorem left_iff (X : Model) :
     structural_iff m (empty.tensor (all (m.monad.obj X))) (empty.tensor (all X))]
   simp only [left_tests, eval_comp, eval_left, eval_whiskerRight, eval_restrict, combine]
 
+-- ALIGN: STACONFDA-MONAD-FUBINI-RIGHT.
 theorem right_iff (X : Model) :
     AgreeOnReports (ρ_ (m.monad.obj X)).hom
       (m.monad.obj X ◁ m.pure (𝟙_ Model) ≫ c X (𝟙_ Model) ≫ m.fmap (ρ_ X).hom) ↔
@@ -362,6 +366,20 @@ theorem braid_iff (X Y : Model) :
   rw [agreeOnReports_iff, structural_iff m
     ((all (m.monad.obj X)).tensor (all (m.monad.obj Y))) ((all X).tensor (all Y))]
   simp only [pair_tests, eval_comp, eval_braid, eval_restrict, combine]
+
+/-- Test interchange after evaluating both first steps. The observation of
+the joint bind starts at their pair, which avoids choosing a representative
+for the input survey. -/
+theorem interchange_iff {X' Y' Z' : Model}
+    (f : X ⟶ m.monad.obj Y) (g : X' ⟶ m.monad.obj Y')
+    (a : Y ⟶ m.monad.obj Z) (b : Y' ⟶ m.monad.obj Z') :
+    m.bind ((f ⊗ₘ g) ≫ c Y Y') ((a ⊗ₘ b) ≫ c Z Z') =
+      (m.bind f a ⊗ₘ m.bind g b) ≫ c Z Z' ↔
+    ∀ L (x : Report X L) R (y : Report X' R),
+      evaluate (m.bind (c Y Y') ((a ⊗ₘ b) ≫ c Z Z')) (pair (evaluate f x) (evaluate g y)) =
+        combine m c (evaluate (m.bind f a) x) (evaluate (m.bind g b) y) := by
+  rw [← ((all X).tensor (all X')).tests_iff]
+  simp only [pair_tests, MonadPackage.bind, eval_comp, eval_tensor, combine]
 
 end ReportBasis
 

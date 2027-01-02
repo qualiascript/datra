@@ -684,6 +684,29 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("KleisliInto k u g", cases["stable Kleisli requires the continuation source"])
         self.assertIn("KleisliInto k m f", cases["stable Kleisli retains the original source"])
 
+    def test_fubini_guards_require_seven_laws_and_lift_the_same_observers(self):
+        source = guards.STABLE_FUBINI_PUBLIC_SOURCE
+        cases = guards.STABLE_FUBINI_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual(len(batch.spans), 24)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        self.assertNotIn(".Internal", source)
+        self.assertIn("c:DayComparison t", cases["stable Fubini requires both comparison endpoints"])
+        for name, label in (("Natural", "naturality"), ("Pure", "return"), ("Join", "join"),
+                            ("LeftUnit", "left unit"), ("RightUnit", "right unit"),
+                            ("Assoc", "associativity"), ("Braid", "symmetry")):
+            erased = cases["stable Fubini requires " + label]
+            self.assertNotIn("Fubini" + name + " ", erased)
+            self.assertIn("commutativeStableConfederalDataMonad base c natural unit join", erased)
+            conclusion = cases["stable Fubini checks " + label]
+            self.assertEqual(conclusion.count(" /="), 1)
+            if label in ("left unit", "right unit", "associativity", "symmetry"):
+                self.assertEqual(conclusion.count(" =="), 1)
+                dropped = cases["stable Fubini requires agreement for " + label]
+                self.assertEqual(dropped.count(" =="), 1)
+                self.assertIn("mapStableConfederalData (mapMonadObject k d)", dropped)
+        self.assertIn("stableConfederalBind k l u first f", cases["stable Fubini checks both orders of bind"])
+
     def test_program_client_checks_selected_effect_middle_target_and_order(self):
         source = guards.STABLE_PROGRAM_PUBLIC_SOURCE
         cases = guards.STABLE_PROGRAM_PUBLIC_GUARDS

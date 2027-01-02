@@ -15969,6 +15969,34 @@
       "lean_declaration": "bind_evaluate"
     },
     {
+      "id": "STACONFDA-MONAD-PAIR",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
+      "haskell_declaration": "horizontalSumValueAt",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.ReportBasis",
+      "lean_declaration": "pair"
+    },
+    {
+      "id": "STACONFDA-MONAD-EMPTY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
+      "haskell_declaration": "emptyMapPoint",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.ReportBasis",
+      "lean_declaration": "emptyPoint"
+    },
+    {
+      "id": "STACONFDA-MONAD-FUBINI-LEFT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
+      "haskell_declaration": "stableConfederalFubiniLeftUnit",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.ReportBasis",
+      "lean_declaration": "left_iff"
+    },
+    {
+      "id": "STACONFDA-MONAD-FUBINI-RIGHT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
+      "haskell_declaration": "stableConfederalFubiniRightUnit",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.ReportBasis",
+      "lean_declaration": "right_iff"
+    },
+    {
       "id": "STACONFDA-MONAD-FUBINI",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalFubini",
@@ -15978,28 +16006,28 @@
     {
       "id": "STACONFDA-MONAD-FUBINI-NATURAL",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalFubini",
+      "haskell_declaration": "stableConfederalFubiniNatural",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "combine_natural"
     },
     {
       "id": "STACONFDA-MONAD-FUBINI-ASSOC",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalFubini",
+      "haskell_declaration": "stableConfederalFubiniAssoc",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "combine_assoc"
     },
     {
       "id": "STACONFDA-MONAD-FUBINI-PURE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalFubini",
+      "haskell_declaration": "stableConfederalFubiniPure",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "combine_pure"
     },
     {
       "id": "STACONFDA-MONAD-FUBINI-JOIN",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalFubini",
+      "haskell_declaration": "stableConfederalFubiniJoin",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "combine_join"
     },
@@ -16013,7 +16041,7 @@
     {
       "id": "STACONFDA-MONAD-INTERCHANGE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "commutativeStableConfederalDataMonad",
+      "haskell_declaration": "stableConfederalInterchange",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "interchange"
     },
@@ -19573,6 +19601,10 @@
         "mapStableConfederalDataArrow",
         "stableConfederalDataMonad",
         "monadTarget",
+        "monadUnitAt",
+        "monadJoinAt",
+        "horizontalSumValueAt",
+        "emptyMapPoint",
         "commutativeStableConfederalDataMonad",
         "mapMonadObject",
         "stableConfederalReturn",
@@ -19602,11 +19634,31 @@
         "stableConfederalBindEvaluate",
         "composedBetween",
         "stableConfederalBindBetween",
-        "stableConfederalFubini"
+        "stableConfederalFubini",
+        "selectedOperations",
+        "stableConfederalFubiniNatural",
+        "stableConfederalFubiniPure",
+        "stableConfederalFubiniJoin",
+        "stableConfederalFubiniLeftUnit",
+        "stableConfederalFubiniRightUnit",
+        "stableConfederalFubiniAssoc",
+        "stableConfederalMonadCommutativity",
+        "bindThrough",
+        "stableConfederalInterchange"
       ],
       "lean_target": "Datra.Executable.StableConfederalDataMonoidal",
       "coverage": "partial",
-      "aliases": [],
+      "aliases": [
+        "ReportAt",
+        "DayComparison",
+        "DayNatural",
+        "DayPure",
+        "DayJoin",
+        "DayLeftUnit",
+        "DayRightUnit",
+        "DayAssoc",
+        "DayBraid"
+      ],
       "embeddings": [],
       "predicates": [
         "PreservesConfederalIdentity",
@@ -19621,7 +19673,14 @@
         "ConfederalLeftUnit",
         "ConfederalRightUnit",
         "ConfederalAssociativity",
-        "ConfederalFubini"
+        "ConfederalFubini",
+        "FubiniNatural",
+        "FubiniPure",
+        "FubiniJoin",
+        "FubiniLeftUnit",
+        "FubiniRightUnit",
+        "FubiniAssoc",
+        "FubiniBraid"
       ],
       "measures": [
         "selectedMonad"
@@ -26376,6 +26435,7 @@
       "Datra.Executable.StableConfederalDataMonoidal.ReportBasis.right_iff",
       "Datra.Executable.StableConfederalDataMonoidal.ReportBasis.assoc_iff",
       "Datra.Executable.StableConfederalDataMonoidal.ReportBasis.braid_iff",
+      "Datra.Executable.StableConfederalDataMonoidal.ReportBasis.interchange_iff",
       "Datra.Executable.StableConfederalDataMonoidal.Effect.identity",
       "Datra.Executable.StableConfederalDataMonoidal.evaluate",
       "Datra.Executable.StableConfederalDataMonoidal.report_ext",

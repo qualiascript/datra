@@ -3389,6 +3389,301 @@ STABLE_KLEISLI_PUBLIC_GUARDS = {
 }
 
 
+STABLE_FUBINI_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module StableFubiniPublicGuard where
+import AtlasConfederation
+import AtlasHorizontalSum
+import StableConfederalDataMonoidal
+import StableConfederalData.Presheaf
+
+type ReportAt v s i = StableConfederalDataValue v (AtlasConfederationObject s i)
+type DayComparison t = forall a b. StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
+
+type DayNatural t = forall a b c d s i o j.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalData d -> StableConfederalDataHom a c -> StableConfederalDataHom b d
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
+
+type DayPure = forall a b s i o j.
+  StableConfederalData a -> StableConfederalData b
+  -> AtlasConfederation s i -> ReportAt a s i
+  -> AtlasConfederation o j -> ReportAt b o j -> ()
+
+type DayJoin t = forall a b s i o j.
+  StableConfederalData a -> StableConfederalData b
+  -> AtlasConfederation s i -> ReportAt (t (t a)) s i
+  -> AtlasConfederation o j -> ReportAt (t (t b)) o j -> ()
+
+type DayLeftUnit t = forall a d s i.
+  StableConfederalData a -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues EmptyMapValues a) d
+  -> StableConfederalDataHom a d
+  -> (forall u v. AtlasConfederation u v -> ReportAt a u v -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i -> ()
+
+type DayRightUnit t = forall a d s i.
+  StableConfederalData a -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues a EmptyMapValues) d
+  -> StableConfederalDataHom a d
+  -> (forall u v. AtlasConfederation u v -> ReportAt a u v -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i -> ()
+
+type DayAssoc t = forall a b c d s i o j h w.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues (HorizontalSumValues a b) c) d
+  -> StableConfederalDataHom (HorizontalSumValues a (HorizontalSumValues b c)) d
+  -> (forall u v e n x y. AtlasConfederation u v -> ReportAt a u v
+      -> AtlasConfederation e n -> ReportAt b e n
+      -> AtlasConfederation x y -> ReportAt c x y -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j
+  -> AtlasConfederation h w -> ReportAt (t c) h w -> ()
+
+type DayBraid t = forall a b d s i o j.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues a b) d
+  -> StableConfederalDataHom (HorizontalSumValues b a) d
+  -> (forall u v m n. AtlasConfederation u v -> ReportAt a u v
+      -> AtlasConfederation m n -> ReportAt b m n -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
+
+{-@ observedDayBuild :: base:StableConfederalDataMonad t
+      -> c:ConfederalFubini t base
+      -> FubiniNatural t (mapStableConfederalDataArrow (monadAction base)) c
+      -> FubiniPure (monadUnitAt base) c
+      -> FubiniJoin t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
+           (monadJoinAt base) c
+      -> FubiniLeftUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
+           (monadUnitAt base) c
+      -> FubiniRightUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
+           (monadUnitAt base) c
+      -> FubiniAssoc t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
+      -> FubiniBraid t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
+      -> CommutativeStableConfederalDataMonad t @-}
+observedDayBuild :: StableConfederalDataMonad t -> DayComparison t
+  -> DayNatural t -> DayPure -> DayJoin t
+  -> DayLeftUnit t -> DayRightUnit t -> DayAssoc t -> DayBraid t
+  -> CommutativeStableConfederalDataMonad t
+observedDayBuild base c natural unit join leftUnit rightUnit assoc braid =
+  commutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid
+
+{-@ observedDayNatural :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b -> u:StableConfederalData c
+      -> v:StableConfederalData d
+      -> f:{StableConfederalDataHom a c | BetweenConfederalActions l u f}
+      -> g:{StableConfederalDataHom b d | BetweenConfederalActions r v g}
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> {mapStableConfederalDataHom (stableConfederalFubini k u v)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (stableConfederalFmap k l u f) p)
+              (mapStableConfederalDataHom (stableConfederalFmap k r v g) q)) ==
+          mapStableConfederalDataHom (stableConfederalFmap k
+            (horizontalSum l r) (horizontalSum u v) (horizontalSumHom l r u v f g))
+              (mapStableConfederalDataHom (stableConfederalFubini k l r) (horizontalSumValueAt i j p q))} @-}
+observedDayNatural :: CommutativeStableConfederalDataMonad t -> DayNatural t
+observedDayNatural k l r u v f g i p j q =
+  stableConfederalFubiniNatural k l r u v f g i p j q
+
+{-@ observedDayPure :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> i:AtlasConfederation s i -> p:ReportAt a s i
+      -> j:AtlasConfederation o j -> q:ReportAt b o j
+      -> {mapStableConfederalDataHom (stableConfederalFubini k l r)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (stableConfederalReturn k l) p)
+              (mapStableConfederalDataHom (stableConfederalReturn k r) q)) ==
+          mapStableConfederalDataHom (stableConfederalReturn k (horizontalSum l r))
+            (horizontalSumValueAt i j p q)} @-}
+observedDayPure :: CommutativeStableConfederalDataMonad t -> DayPure
+observedDayPure k l r i p j q =
+  stableConfederalFubiniPure k l r i p j q
+
+{-@ observedDayJoin :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> i:AtlasConfederation s i -> p:ReportAt (t (t a)) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t (t b)) o j
+      -> {mapStableConfederalDataHom (stableConfederalFubini k l r)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (stableConfederalJoin k l) p)
+              (mapStableConfederalDataHom (stableConfederalJoin k r) q)) ==
+          mapStableConfederalDataHom (stableConfederalJoin k (horizontalSum l r))
+            (mapStableConfederalDataHom (stableConfederalFmap k
+              (horizontalSum (mapMonadObject k l) (mapMonadObject k r)) (mapMonadObject k (horizontalSum l r))
+              (stableConfederalFubini k l r)) (mapStableConfederalDataHom (stableConfederalFubini k (mapMonadObject k l) (mapMonadObject k r))
+                (horizontalSumValueAt i j p q)))} @-}
+observedDayJoin :: CommutativeStableConfederalDataMonad t -> DayJoin t
+observedDayJoin k l r i p j q =
+  stableConfederalFubiniJoin k l r i p j q
+
+{-@ observedDayLeftUnit :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues EmptyMapValues a) d |
+             BetweenConfederalActions (horizontalSum emptyMap l) d f}
+      -> g:{StableConfederalDataHom a d | BetweenConfederalActions l d g}
+      -> agree:(forall u v. b:AtlasConfederation u v -> x:ReportAt a u v
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt emptyAtlasConfederation b emptyMapPoint x) ==
+              mapStableConfederalData d (atlasLeftUnitorHom b) (mapStableConfederalDataHom g x)})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> {mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum emptyMap l) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k emptyMap l)
+              (horizontalSumValueAt emptyAtlasConfederation i
+                (mapStableConfederalDataHom (stableConfederalReturn k emptyMap) emptyMapPoint) p)) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasLeftUnitorHom i)
+            (mapStableConfederalDataHom (stableConfederalFmap k l d g) p)} @-}
+observedDayLeftUnit :: CommutativeStableConfederalDataMonad t -> DayLeftUnit t
+observedDayLeftUnit k l d f g agree i p =
+  stableConfederalFubiniLeftUnit k l d f g agree i p
+
+{-@ observedDayRightUnit :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues a EmptyMapValues) d |
+             BetweenConfederalActions (horizontalSum l emptyMap) d f}
+      -> g:{StableConfederalDataHom a d | BetweenConfederalActions l d g}
+      -> agree:(forall u v. b:AtlasConfederation u v -> x:ReportAt a u v
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt b emptyAtlasConfederation x emptyMapPoint) ==
+              mapStableConfederalData d (atlasRightUnitorHom b) (mapStableConfederalDataHom g x)})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> {mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum l emptyMap) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k l emptyMap)
+              (horizontalSumValueAt i emptyAtlasConfederation
+                p (mapStableConfederalDataHom (stableConfederalReturn k emptyMap) emptyMapPoint))) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasRightUnitorHom i)
+            (mapStableConfederalDataHom (stableConfederalFmap k l d g) p)} @-}
+observedDayRightUnit :: CommutativeStableConfederalDataMonad t -> DayRightUnit t
+observedDayRightUnit k l d f g agree i p =
+  stableConfederalFubiniRightUnit k l d f g agree i p
+
+{-@ observedDayAssoc :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> m:StableConfederalData b -> r:StableConfederalData c
+      -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues (HorizontalSumValues a b) c) d |
+             BetweenConfederalActions (horizontalSum (horizontalSum l m) r) d f}
+      -> g:{StableConfederalDataHom (HorizontalSumValues a (HorizontalSumValues b c)) d |
+             BetweenConfederalActions (horizontalSum l (horizontalSum m r)) d g}
+      -> agree:(forall u v e n x y. a1:AtlasConfederation u v -> x1:ReportAt a u v
+          -> a2:AtlasConfederation e n -> x2:ReportAt b e n
+          -> a3:AtlasConfederation x y -> x3:ReportAt c x y
+          -> {mapStableConfederalDataHom f
+                (horizontalSumValueAt (atlasHorizontalSum a1 a2) a3 (horizontalSumValueAt a1 a2 x1 x2) x3) ==
+              mapStableConfederalData d (atlasAssociatorHom a1 a2 a3)
+                (mapStableConfederalDataHom g
+                  (horizontalSumValueAt a1 (atlasHorizontalSum a2 a3) x1 (horizontalSumValueAt a2 a3 x2 x3)))})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> w:AtlasConfederation h w -> z:ReportAt (t c) h w
+      -> {mapStableConfederalDataHom (stableConfederalFmap k
+            (horizontalSum (horizontalSum l m) r) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k (horizontalSum l m) r)
+              (horizontalSumValueAt (atlasHorizontalSum i j) w
+                (mapStableConfederalDataHom (stableConfederalFubini k l m) (horizontalSumValueAt i j p q)) z)) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasAssociatorHom i j w)
+            (mapStableConfederalDataHom (stableConfederalFmap k
+              (horizontalSum l (horizontalSum m r)) d g)
+              (mapStableConfederalDataHom (stableConfederalFubini k l (horizontalSum m r))
+                (horizontalSumValueAt i (atlasHorizontalSum j w) p
+                  (mapStableConfederalDataHom (stableConfederalFubini k m r) (horizontalSumValueAt j w q z)))))} @-}
+observedDayAssoc :: CommutativeStableConfederalDataMonad t -> DayAssoc t
+observedDayAssoc k l m r d f g agree i p j q w z =
+  stableConfederalFubiniAssoc k l m r d f g agree i p j q w z
+
+{-@ observedDayBraid :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues a b) d |
+             BetweenConfederalActions (horizontalSum l r) d f}
+      -> g:{StableConfederalDataHom (HorizontalSumValues b a) d |
+             BetweenConfederalActions (horizontalSum r l) d g}
+      -> agree:(forall u v m n. e:AtlasConfederation u v -> x:ReportAt a u v
+          -> h:AtlasConfederation m n -> y:ReportAt b m n
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt e h x y) ==
+              mapStableConfederalData d (atlasBraiderHom e h)
+                (mapStableConfederalDataHom g (horizontalSumValueAt h e y x))})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> {mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum l r) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k l r) (horizontalSumValueAt i j p q)) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasBraiderHom i j)
+            (mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum r l) d g)
+              (mapStableConfederalDataHom (stableConfederalFubini k r l) (horizontalSumValueAt j i q p)))} @-}
+observedDayBraid :: CommutativeStableConfederalDataMonad t -> DayBraid t
+observedDayBraid k l r d f g agree i p j q =
+  stableConfederalMonadCommutativity k l r d f g agree i p j q
+
+{-@ observedDayInterchange :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> u:StableConfederalData c -> v:StableConfederalData d
+      -> first:{StableConfederalDataHom e (t a) | ConfederalInto (mapMonadObject k l) first}
+      -> second:{StableConfederalDataHom h (t b) | ConfederalInto (mapMonadObject k r) second}
+      -> f:{StableConfederalDataHom a (t c) | BetweenConfederalActions l (mapMonadObject k u) f}
+      -> g:{StableConfederalDataHom b (t d) | BetweenConfederalActions r (mapMonadObject k v) g}
+      -> i:AtlasConfederation s i -> p:ReportAt e s i
+      -> j:AtlasConfederation o j -> q:ReportAt h o j
+      -> {mapStableConfederalDataHom
+            (stableConfederalBind k (horizontalSum l r) (horizontalSum u v)
+              (stableConfederalFubini k l r)
+              (composeStableConfederalDataHoms (stableConfederalFubini k u v)
+                (horizontalSumHom l r (mapMonadObject k u) (mapMonadObject k v) f g)))
+            (horizontalSumValueAt i j (mapStableConfederalDataHom first p)
+                                     (mapStableConfederalDataHom second q)) ==
+          mapStableConfederalDataHom (stableConfederalFubini k u v)
+            (horizontalSumValueAt i j (mapStableConfederalDataHom (stableConfederalBind k l u first f) p)
+                        (mapStableConfederalDataHom (stableConfederalBind k r v second g) q))} @-}
+observedDayInterchange :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalData c -> StableConfederalData d
+  -> StableConfederalDataHom e (t a) -> StableConfederalDataHom h (t b)
+  -> StableConfederalDataHom a (t c) -> StableConfederalDataHom b (t d)
+  -> AtlasConfederation s i -> ReportAt e s i
+  -> AtlasConfederation o j -> ReportAt h o j -> ()
+observedDayInterchange = stableConfederalInterchange
+"""
+
+
+def stable_fubini_guards():
+    source = STABLE_FUBINI_PUBLIC_SOURCE
+    cases = {}
+
+    def mutate(label, name, old, new):
+        cases["stable Fubini " + label] = public_observation_guard(source, "observedDay" + name, old, new)
+
+    mutate("requires both comparison endpoints", "Build", "c:ConfederalFubini t base", "c:DayComparison t")
+    build = public_observation(source, "observedDayBuild").split("\n      -> ")
+    for name, label in (("Natural", "naturality"), ("Pure", "return"), ("Join", "join"),
+                        ("LeftUnit", "left unit"), ("RightUnit", "right unit"),
+                        ("Assoc", "associativity"), ("Braid", "symmetry")):
+        # Keep the same rank and carrier when dropping the proof requirement.
+        required, = (part for part in build if part.startswith("Fubini" + name + " "))
+        mutate("requires " + label, "Build", required, "Day" + name + ("" if name == "Pure" else " t"))
+        # The last equality is the conclusion. Preserve the hypothesis about the two maps.
+        law = public_observation(source, "observedDay" + name)
+        conclusion = law.rsplit(" ==\n", 1)[0].splitlines()[-1] + " ==\n"
+        mutate("checks " + label, name, conclusion, conclusion.replace(" ==", " /="))
+        if "-> agree:" in law:
+            premise = law.split("-> agree:", 1)[1].split("})\n", 1)[0]
+            mutate("requires agreement for " + label, name, "-> {" + premise.split("-> {", 1)[1] + "}", "-> ()")
+
+    mutate("requires the left input arrow", "Natural", "BetweenConfederalActions l u f", "True")
+    mutate("requires the right input arrow", "Natural", "BetweenConfederalActions r v g", "True")
+    mutate("checks the first target", "Interchange", "ConfederalInto (mapMonadObject k l) first", "True")
+    mutate("checks the right continuation", "Interchange", "BetweenConfederalActions r (mapMonadObject k v) g", "True")
+    mutate("checks both orders of bind", "Interchange",
+           "(mapStableConfederalDataHom second q)) ==", "(mapStableConfederalDataHom second q)) /=")
+    return cases
+
+
+STABLE_FUBINI_PUBLIC_GUARDS = stable_fubini_guards()
+
+
 STABLE_PROGRAM_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE QualifiedDo #-}
@@ -34358,6 +34653,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(STABLE_EFFECT_PUBLIC_SOURCE,
                     STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | STABLE_MONAD_PUBLIC_GUARDS | STABLE_KLEISLI_PUBLIC_GUARDS)
+        check_group(STABLE_FUBINI_PUBLIC_SOURCE, STABLE_FUBINI_PUBLIC_GUARDS)
         check_group(STABLE_PROGRAM_PUBLIC_SOURCE, STABLE_PROGRAM_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
