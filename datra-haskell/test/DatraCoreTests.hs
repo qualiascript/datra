@@ -1831,6 +1831,17 @@ testStableConfederalKleisliSyntax = do
     (runArrow leftPath == 60 && runArrow rightPath == 60
       && runArrow (stableConfederalKleisliBind effect object object doubleK incrementK) == 59
       && runArrow (stableConfederalKleisliHom (stableConfederalKleisliArrow incrementK)) == 30)
+  Kleisli.runStep effect object incrementK `seq`
+    Kleisli.runReturn effect object `seq`
+    Kleisli.runLift effect object doubleStableConfederalData `seq`
+    Kleisli.runSequence effect stepProgram liftedProgram `seq`
+    Kleisli.returnFirst effect object stepProgram sample `seq`
+    Kleisli.returnLast effect stepProgram sample `seq`
+    Kleisli.liftCompose effect object object doubleStableConfederalData doubleStableConfederalData sample `seq`
+    Kleisli.sequenceAssoc effect stepProgram (Kleisli.step wrapped wrapK) (Kleisli.step object finishK) sample `seq`
+    assert "Kleisli syntax lifts a composite at the stored target"
+      (evaluate (liftedProgram Kleisli.>=> liftedProgram) == 116
+        && evaluate (Kleisli.lift object (composeStableConfederalDataHoms doubleStableConfederalData doubleStableConfederalData)) == 116)
   assert "Kleisli syntax return is the identity"
     (evaluate identityProgram == 29)
   assert "Kleisli syntax introduces an existing Kleisli arrow"

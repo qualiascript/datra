@@ -3389,6 +3389,107 @@ STABLE_KLEISLI_PUBLIC_GUARDS = {
 }
 
 
+STABLE_PROGRAM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE QualifiedDo #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--etabeta" @-}
+module StableProgramPublicGuard where
+import qualified StableConfederalDataKleisli.Syntax as K
+import StableConfederalDataKleisli
+import StableConfederalDataMonoidal
+import StableConfederalData.Presheaf
+
+{-@ observedProgramStep :: k:CommutativeStableConfederalDataMonad t
+      -> j:CommutativeStableConfederalDataMonad t -> u:StableConfederalData b -> v:StableConfederalData b
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k u f}
+      -> {h:StableConfederalDataKleisliHom t a b | h == f} @-}
+observedProgramStep :: CommutativeStableConfederalDataMonad t -> CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData b -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataKleisliHom t a b
+observedProgramStep k _ u _ f = K.run k (K.step u f)
+
+{-@ observedProgramReturn :: k:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData a -> other:StableConfederalData a
+      -> {h:StableConfederalDataKleisliHom t a a | h == stableConfederalKleisliReturn k d} @-}
+observedProgramReturn :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalData a -> StableConfederalDataKleisliHom t a a
+observedProgramReturn k d _ = K.run k (K.return d)
+
+{-@ observedProgramLift :: k:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData b -> other:StableConfederalData b
+      -> f:{StableConfederalDataHom a b | ConfederalInto d f}
+      -> {h:StableConfederalDataKleisliHom t a b | stableConfederalKleisliArrow h ==
+          composeStableConfederalDataHoms (stableConfederalReturn k d) f} @-}
+observedProgramLift :: CommutativeStableConfederalDataMonad t -> StableConfederalData b
+  -> StableConfederalData b -> StableConfederalDataHom a b -> StableConfederalDataKleisliHom t a b
+observedProgramLift k d _ f = K.run k (K.lift d f)
+
+{-@ observedProgramDo :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> other:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> {h:StableConfederalDataKleisliHom t a c | h == stableConfederalKleisliBind k m u f g} @-}
+observedProgramDo :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t a b -> StableConfederalDataKleisliHom t b c
+  -> StableConfederalDataKleisliHom t a c
+observedProgramDo k m _ u f g =
+  K.run k (K.step m f) `seq` K.run k (K.step u g) `seq` K.run k (K.do
+    K.step m f
+    K.step u g)
+
+{-@ observedProgramTarget :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData a -> u:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliInto k m f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k m u g}
+      -> {d:StableConfederalData a | d == u} @-}
+observedProgramTarget :: CommutativeStableConfederalDataMonad t -> StableConfederalData a -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalData a
+observedProgramTarget _ m u f g = K.target (K.step m f K.>> K.step u g)
+
+{-@ observedProgramForward :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d g}
+      -> {h:StableConfederalDataKleisliHom t a a | h == stableConfederalKleisliBind k d d f g} @-}
+observedProgramForward :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a
+observedProgramForward k d f g =
+  K.run k (K.step d f) `seq` K.run k (K.step d g) `seq` K.run k (K.step d f K.>=> K.step d g)
+
+{-@ observedProgramReverse :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d g}
+      -> {h:StableConfederalDataKleisliHom t a a | h == stableConfederalKleisliBind k d d f g} @-}
+observedProgramReverse :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a
+observedProgramReverse k d f g =
+  K.run k (K.step d f) `seq` K.run k (K.step d g) `seq` K.run k (K.step d g K.<=< K.step d f)
+"""
+
+
+STABLE_PROGRAM_PUBLIC_GUARDS = {
+    "stable program " + label: public_observation_guard(
+        STABLE_PROGRAM_PUBLIC_SOURCE, "observedProgram" + name, old, new)
+    for label, name, old, new in [
+        ("checks the chosen package", "Step", "KleisliInto k u f", "KleisliInto j u f"),
+        ("checks the stored action", "Step", "KleisliInto k u f", "KleisliInto k v f"),
+        ("retains the supplied arrow", "Step", "h == f", "h /= f"),
+        ("returns at the selected action", "Return", "stableConfederalKleisliReturn k d", "stableConfederalKleisliReturn k other"),
+        ("requires a compatible lift", "Lift", "ConfederalInto d f", "True"),
+        ("lifts with the target unit", "Lift", "stableConfederalReturn k d", "stableConfederalReturn k other"),
+        ("matches the middle action", "Do", "KleisliBetween k m u g", "KleisliBetween k other u g"),
+        ("binds at the first target", "Do", "stableConfederalKleisliBind k m u", "stableConfederalKleisliBind k other u"),
+        ("keeps the final target", "Target", "d == u", "d == m"),
+        ("preserves forward order", "Forward", "stableConfederalKleisliBind k d d f g", "stableConfederalKleisliBind k d d g f"),
+        ("preserves reverse order", "Reverse", "stableConfederalKleisliBind k d d f g", "stableConfederalKleisliBind k d d g f"),
+    ]
+}
+
+
 ATLAS_MAP_FEDERATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -34257,6 +34358,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(STABLE_EFFECT_PUBLIC_SOURCE,
                     STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | STABLE_MONAD_PUBLIC_GUARDS | STABLE_KLEISLI_PUBLIC_GUARDS)
+        check_group(STABLE_PROGRAM_PUBLIC_SOURCE, STABLE_PROGRAM_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

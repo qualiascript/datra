@@ -84,7 +84,9 @@ def declarations(text):
     embeddings = re.findall(r"\{-@\s*embed\s+([^\n]*?)\s*@-\}", text)
     variances = [" ".join(value.split()) for value in
                  re.findall(r"\{-@\s*data\s+variance\s+(.+?)\s*@-\}", text, re.S)]
-    refinements = re.findall(r"\{-@\s*(?:assume\s+)?([a-z]\w*)\s*::", text)
+    # Infix declarations use parenthesized names, including in Liquid signatures.
+    refinements = re.findall(
+        r"\{-@\s*(?:assume\s+)?([a-z]\w*|\([!#$%&*+./:<=>?@\\^|~-]+\))\s*::", text)
     refined_instances = [" ".join(value.split()) for value in
                          re.findall(r"\{-@\s*instance\s+(.*?)\s+where\b", text, re.S)]
     return {

@@ -684,6 +684,29 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("KleisliInto k u g", cases["stable Kleisli requires the continuation source"])
         self.assertIn("KleisliInto k m f", cases["stable Kleisli retains the original source"])
 
+    def test_program_client_checks_selected_effect_middle_target_and_order(self):
+        source = guards.STABLE_PROGRAM_PUBLIC_SOURCE
+        cases = guards.STABLE_PROGRAM_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 11)
+        self.assertIn("import qualified StableConfederalDataKleisli.Syntax as K", baseline.source)
+        self.assertNotIn(".Internal", source)
+        package = cases["stable program checks the chosen package"]
+        self.assertIn("KleisliInto j u f", package)
+        self.assertIn("K.run k (K.step u f)", package)
+        middle = cases["stable program matches the middle action"]
+        self.assertIn("KleisliBetween k other u g", middle)
+        self.assertIn("K.do", middle)
+        self.assertIn("K.step m f", middle)
+        target = cases["stable program keeps the final target"]
+        self.assertIn("d == m", target)
+        self.assertIn("K.target (K.step m f K.>> K.step u g)", target)
+        for order, program in [("forward", "K.step d f K.>=> K.step d g"),
+                               ("reverse", "K.step d g K.<=< K.step d f")]:
+            case = cases["stable program preserves " + order + " order"]
+            self.assertIn(program, case)
+            self.assertIn("stableConfederalKleisliBind k d d g f", case)
+
     def test_map_federation_checks_both_navigation_endpoints_and_the_selected_map(self):
         source = guards.ATLAS_MAP_FEDERATION_PUBLIC_SOURCE
         cases = guards.ATLAS_MAP_FEDERATION_PUBLIC_GUARDS

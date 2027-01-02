@@ -16097,42 +16097,42 @@
     {
       "id": "STACONFDA-PROGRAM-STEP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "step",
+      "haskell_declaration": "runStep",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "run_step"
     },
     {
       "id": "STACONFDA-PROGRAM-LIFT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "lift",
+      "haskell_declaration": "runLift",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "run_lift"
     },
     {
       "id": "STACONFDA-PROGRAM-TARGET",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "run",
+      "haskell_declaration": "target",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "target_eq"
     },
     {
       "id": "STACONFDA-PROGRAM-RETURN",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "return",
+      "haskell_declaration": "runReturn",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "run_return"
     },
     {
       "id": "STACONFDA-PROGRAM-SEQUENCE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "(>>)",
+      "haskell_declaration": "runSequence",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "run_sequence"
     },
     {
       "id": "STACONFDA-PROGRAM-SEQUENCE-TARGET",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "(>>)",
+      "haskell_declaration": "sequencePrograms",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "target_sequence"
     },
@@ -16153,28 +16153,28 @@
     {
       "id": "STACONFDA-PROGRAM-LIFT-COMP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "lift",
+      "haskell_declaration": "liftCompose",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "lift_compose"
     },
     {
       "id": "STACONFDA-PROGRAM-FIRST",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "return",
+      "haskell_declaration": "returnFirst",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "return_first"
     },
     {
       "id": "STACONFDA-PROGRAM-LAST",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "return",
+      "haskell_declaration": "returnLast",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "return_last"
     },
     {
       "id": "STACONFDA-PROGRAM-ASSOC",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
-      "haskell_declaration": "(>>)",
+      "haskell_declaration": "sequenceAssoc",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "lean_declaration": "sequence_assoc"
     }
@@ -19509,16 +19509,55 @@
       "types": [
         "ProgramResult"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "run",
+        "step",
+        "return",
+        "liftArrow",
+        "lift",
+        "sequencePrograms"
+      ],
+      "refinements": [
+        "target",
+        "run",
+        "step",
+        "return",
+        "liftArrow",
+        "lift",
+        "sequencePrograms",
+        "(>>)",
+        "(>=>)",
+        "(<=<)",
+        "runObservation",
+        "runSequence",
+        "runStep",
+        "runReturn",
+        "returnFirst",
+        "returnLast",
+        "sequenceAssoc",
+        "runLift",
+        "liftBetween",
+        "evaluateLift",
+        "composeInto",
+        "liftCompose"
+      ],
       "lean_target": "Datra.Executable.StableConfederalDataKleisli.Syntax",
       "coverage": "partial",
       "aliases": [
         "Program"
       ],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "BuildsBind"
+      ],
+      "refinement_aliases": [
+        "ForwardSequence",
+        "ProgramAt",
+        "Following"
+      ],
+      "measures": [
+        "target"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",

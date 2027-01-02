@@ -545,8 +545,8 @@ inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
 All 290 inventoried modules have executable models. Of these, 288 are
-aligned and two are partial. Program syntax needs package and target
-checks. The commutative monad needs Fubini coherence.
+aligned and two are partial. Program syntax needs public client
+verification. The commutative monad needs Fubini coherence.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
@@ -2326,15 +2326,42 @@ requires its negation to fail. In the small diagnostic, attaching the
 negation directly to the result of type `StableConfederalDataValue (t b) x`
 allowed even `False` to pass. A type-family result alone is insufficient
 evidence for that law.
+
 [Program syntax](../../datra-lean/Executable/StableConfederalDataKleisli/Syntax.lean)
 retains the intermediate target. Both builders receive the same effect.
 The comparison with the canonical functor into the Kleisli category
 covers lifting and composition of base arrows. The two unit laws and
 associativity hold for whole programs across all choices of effect.
 
+The [Haskell program](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs)
+keeps a target and a builder. The input refinement says which choices
+of monad the builder admits. The output refinement records its result
+at that target. `run` chooses a single package. A `step` may then use a
+concrete arrow only when its target agrees with that package's action.
+A symbolic identity in the second step must connect the first stored
+target to the transformed final target. The bound in `sequencePrograms`
+checks this at each admitted package. Both builders receive that package.
+
+`runObservation` identifies a run with its stored builder. `runSequence`
+gives bind in execution order and composition in categorical order.
+The contracts for `(>>)`, `(>=>)` and `(<=<)` identify their results
+with the same program, including its final target. `returnFirst` and
+`returnLast` use the two Kleisli identity laws. `sequenceAssoc` retains
+the source of the inner composite before reassociating. For
+`liftCompose`, evaluate the first base arrow. At that report the
+remaining bind starts with return, so naturality of the unit and the
+left unit of the monad give the desired equality.
+
+LiquidHaskell checks 281 constraints in the syntax module. A repeat
+plan reuses all 117 entries. `StableProgramPublicGuard` exercises
+the operations through their public import. Keep the syntax row open
+until the baseline and all eleven rejection cases pass.
+
 The focused tests distinguish the two orders on 29. Incrementing and
 then doubling gives 60, while doubling first gives 59. Sequencing through
-a distinct wrapped intermediate carrier also gives 60. The Fubini check
+a distinct wrapped intermediate carrier also gives 60. Two successive
+lifted doublings and a single lift of their composite both give 116.
+The Fubini check
 compares the two paths for incrementing 11 on the left and doubling 17
 on the right. Both must produce `(12, 34)`.
 
@@ -5279,6 +5306,11 @@ make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataKleisli 
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=48 \
   GUARD_CLIENTS=StableEffectPublicGuard \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataKleisli.Syntax
+make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataKleisli.Syntax MAX_CHECKS=4
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=48 \
+  GUARD_CLIENTS=StableProgramPublicGuard \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasMapFederation
 make -C datra-haskell verify-liquid-focused MODULES=AtlasMapFederation MAX_CHECKS=4
 GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
@@ -5379,7 +5411,7 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Medium | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
+| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Medium | Verify the public client accepts the checked run equations and rejects mixing packages, changing a middle action, reporting the wrong target or reversing composition. |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Check naturality, the two unit diagrams, associativity and braiding of the Fubini comparison. Check compatibility with the selected unit and join, derive interchange and verify the public client. |
 
 ## DataTransformations implementation plans
@@ -5394,7 +5426,7 @@ The two chains share the checked confederal presheaf interface.
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
 
 Use the checked Kleisli operations in the syntax module first. Its focused
-plan reuses 116 of 117 entries. Program proofs can proceed independently
+plan reuses all 117 entries. Program proofs can proceed independently
 of the Fubini diagrams. Reassess the cheapest unblocked step after each
 check. Run one compiler at a time.
 
