@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from serve import Dashboard, History, ZoneInfo, run
+from serve import Dashboard, History, ZoneInfo, report_counts, run
 
 
 class HistoryTests(unittest.TestCase):
@@ -45,6 +45,52 @@ class HistoryTests(unittest.TestCase):
 
     def build(self):
         return self.history.build(*self.history.snapshot())
+
+    def test_complete_reports_use_individual_test_counts_and_leave_gaps(self):
+        root = self.repo / 'datra-haskell'
+        (root / 'datra-haskell.cabal').write_text('test-suite small\ntest-suite large\n')
+        report = root / 'docs/TEST_TRIAGE_REPORT.md'
+        report.write_text('| `small` | 1 | **1** | 0 |\n| `large` | 9 | 0 | 9 |\n')
+        self.commit('First report', days_ago=3)
+        report.write_text('| `small` | 1 | **1** | 0 |\n| `large` | 9 | 2 | 7 | 2/2 focused |\n'
+                          '| **Total** | **10** | **3** | **7** |\n')
+        latest = self.commit('Updated report', days_ago=3)
+        (root / 'docs').rename(root / 'temp-docs')
+        self.commit('Move report', days_ago=2)
+        report = root / 'temp-docs/TEST_TRIAGE_REPORT.md'
+        report.write_text('| `small` | 1 | 0 | 1 |\n| `large` | 9 | — | — |\n')
+        self.commit('Partial result', days_ago=1)
+        report.write_text('| `small` | 1 | 0 | 1 |\n| `large` | 9 | 0 | 9 |\n')
+        self.commit('All failed')
+        rows = self.build()['rows'][-4:]
+        self.assertEqual([r['test_pass_pct'] for r in rows], [30, None, None, 0])
+        self.assertEqual(rows[0]['test_source'], 'Report ' + latest[:8])
+        self.assertEqual((rows[0]['tests_passed'], rows[0]['tests_total']), (3, 10))
+        self.assertTrue(all(r['churn'] == 0 for r in rows[1:]))
+        self.assertIsNone(rows[2]['tests_total'])
+
+    def test_rejects_partial_or_invalid_suite_counts(self):
+        for report in ('| `suite` (subset) | 1 | 1 | 0 |', '| `suite` | 3 | 2 | 2 |',
+                       '| `suite` | 0 | 0 | 0 |', '| `suite` | 1 | 1 | 0 |\n' * 2):
+            with self.subTest(report=report):
+                self.assertIsNone(report_counts(report, 'test-suite suite'))
+
+    def test_ci_archive_matches_exact_branch_revisions(self):
+        self.git('checkout', '-b', 'tested')
+        self.code.write_text('different\n')
+        tested = self.commit('Tested change')
+        archive = self.repo / 'tools/loc-dashboard/ci-results.csv'
+        archive.parent.mkdir(parents=True)
+        archive.write_text('commit,passed,total,run_id\n' + tested + ',2,3,123\n')
+        self.assertIsNone(self.build()['rows'][-1]['test_pass_pct'])
+        self.commit('Archive test result')
+        row = self.build()['rows'][-1]
+        self.assertAlmostEqual(row['test_pass_pct'], 200 / 3)
+        self.assertEqual(row['test_source'], 'CI run 123')
+        self.git('checkout', 'main')
+        self.git('checkout', 'tested', '--', 'tools/loc-dashboard/ci-results.csv')
+        self.commit('Same archive on a different branch')
+        self.assertTrue(all(r['test_pass_pct'] is None for r in self.build()['rows']))
 
     def squash_feature(self):
         self.git('checkout', '-b', 'feature')

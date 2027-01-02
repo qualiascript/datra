@@ -2,6 +2,7 @@
 """A read-only local Git LOC dashboard. Requires Python 3.9+ and Git."""
 import argparse
 import collections
+import csv
 import datetime as dt
 import hashlib
 import json
@@ -23,6 +24,29 @@ EXCLUDED = (
     b'datra-haskell/test/',
 )
 HERE = Path(__file__).resolve().parent
+REPORTS = ('datra-haskell/temp-docs/TEST_TRIAGE_REPORT.md',
+           'datra-haskell/docs/TEST_TRIAGE_REPORT.md')
+
+def report_counts(report, cabal):
+    """Accept only full suites, ignoring aggregate rows and numbers in notes."""
+    expected = set(re.findall(r'^test-suite[ \t]+(\S+)', cabal, re.MULTILINE))
+    suites = {}
+    for line in report.splitlines():
+        cells = [cell.strip() for cell in line.split('|')]
+        if len(cells) < 5 or cells[1].strip('`') not in expected:
+            continue
+        name = cells[1].strip('`')
+        counts = [cell.strip('*') for cell in cells[2:5]]
+        if name in suites or not all(n.isdecimal() for n in counts):
+            return None
+        total, passed, failed = map(int, counts)
+        if passed + failed != total:
+            return None
+        suites[name] = (passed, total)
+    if expected and suites.keys() == expected:
+        passed, total = map(sum, zip(*suites.values()))
+        if total:
+            return passed, total
 
 def run(args, timeout=180, check=True):
     result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
@@ -52,6 +76,38 @@ class History:
         name = run(g + ['symbolic-ref', '--quiet', '--short', 'HEAD'], check=False)
         branch = name.stdout.decode().strip() if not name.returncode else 'Detached HEAD'
         return head, branch
+
+    def test_results(self, head):
+        def read_file(sha, path):
+            result = run(self.g + ['show', sha + ':' + path], check=False)
+            return result.stdout.decode('utf-8', 'replace') if not result.returncode else ''
+
+        # The archive preserves complete CI measurements after logs expire.
+        # Only apply them to the exact revisions on the selected branch.
+        results = {}
+        archive = read_file(head, 'tools/loc-dashboard/ci-results.csv')
+        for row in csv.DictReader(archive.splitlines()):
+            if all((row.get(k) or '').isdecimal() for k in ('passed', 'total', 'run_id')):
+                passed, total = int(row['passed']), int(row['total'])
+                if passed <= total and total:
+                    results[row.get('commit')] = (passed, total, 'CI run ' + row['run_id'])
+        previous = None
+        changes = self.git('log', '--first-parent', '--reverse', '--format=%H', head, '--', *REPORTS)
+        for sha in changes.splitlines():
+            report = read_file(sha, REPORTS[0]) or read_file(sha, REPORTS[1])
+            if not report or report == previous:  # A file move isn't a test run.
+                continue
+            previous = report
+            counts = report_counts(report, read_file(sha, 'datra-haskell/datra-haskell.cabal'))
+            if counts:
+                results.setdefault(sha, (*counts, 'Report ' + sha[:8]))
+        daily = {}
+        for line in self.git('log', '--first-parent', '--format=%H %cI', head).splitlines():
+            sha, stamp = line.split()
+            if sha in results:
+                date = dt.datetime.fromisoformat(stamp).astimezone(self.timezone).date().isoformat()
+                daily.setdefault(date, results[sha])  # Newest complete result that day.
+        return daily
 
     def build(self, head, branch):
         self.progress('Reading the selected branch')
@@ -196,7 +252,8 @@ class History:
         daily = collections.Counter()
         for date, value in events:
             daily[date] += value
-        dates = daily.keys() | churn_daily.keys()
+        tests = self.test_results(head)
+        dates = daily.keys() | churn_daily.keys() | tests.keys()
         start = dt.date.fromisoformat(min(dates))
         today = dt.datetime.now(self.timezone).date()
         end = max(today, dt.date.fromisoformat(max(dates)))
@@ -205,7 +262,10 @@ class History:
             date = (start + dt.timedelta(days=i)).isoformat()
             delta = daily[date]; total += delta
             net7 = None if i < 6 else sum(row['net_loc'] for row in rows[-6:]) + delta
+            passed, count, source = tests.get(date, (None, None, None))
             rows.append({'date': date, 'total_loc': total, 'net_loc': delta, 'churn': churn_daily[date],
+                         'tests_passed': passed, 'tests_total': count, 'test_source': source,
+                         'test_pass_pct': 100 * passed / count if count else None,
                          'rate': None if net7 is None else net7 / 7, 'net_7d': net7})
         assert rows[-1]['total_loc'] == endpoint
         if min(row['total_loc'] for row in rows) < 0:

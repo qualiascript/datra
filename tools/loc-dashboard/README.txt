@@ -14,9 +14,9 @@ Press Ctrl+C in its terminal to stop it. Use --port 8766 if needed.
 WHAT IT DOES
 - Reads the checkout's currently selected branch and committed HEAD.
 - Automatically rebuilds after commits, branch changes, or a new calendar day.
-- Draws total physical LOC, trailing seven-calendar-day net growth, and daily
-  code churn (lines added + lines removed). Churn is also in the day inspector
-  and CSV export.
+- Draws total physical LOC, the percentage of Haskell tests passing, and daily
+  code churn (lines added + lines removed). The summary and CSV keep the
+  trailing seven-calendar-day net growth figures.
 - Excludes docs/, temp-docs/, src/DatraCore/, and test/ (including fixtures)
   under datra-haskell/ throughout the full history.
 - Expands GitHub squash PRs whose commit subjects end with (#number), using
@@ -66,6 +66,26 @@ is counted once. Merge commits and squash reconciliation adjustments are omitted
 from churn to avoid counting branch work again. Inactive days have zero churn.
 The first six days have no seven-day rate. The daily reconstruction combines
 concurrent branch contributions; it is not a literal historical master checkout.
+
+TEST RESULTS
+Each point uses the last complete result for that day on the selected branch's
+first-parent history, dated by commit time in the configured timezone. The
+percentage is 100 times the sum of passed tests divided by the sum of all tests.
+The inspector and CSV include both counts and the source. Gaps mean there was
+no complete measurement. No tests run when you open the dashboard.
+
+The helper reads committed changes to datra-haskell/{docs,temp-docs}/
+TEST_TRIAGE_REPORT.md. Each test-suite in that revision's datra-haskell.cabal
+must have a full row with numeric Total, Pass and Fail counts that reconcile.
+A report move, a subset of a suite or a partial run supplies no new point.
+
+The committed tools/loc-dashboard/ci-results.csv archive also preserves
+verified GitHub Actions results after logs expire. It takes precedence over
+a report for the same commit. To add a run, record its full tested commit SHA,
+passed count, total count and GitHub run ID. Use individual test summaries
+from the datra-haskell workflow's test job and check every suite against the
+tested Cabal file. Skip runs that stopped early. The dashboard does not fetch
+CI logs or infer test counts from the workflow's success or failure.
 
 TESTS
 From the repository root:
