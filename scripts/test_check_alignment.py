@@ -2,7 +2,19 @@
 import re
 import unittest
 
-from check_alignment import lean_declarations, private_component_imports, source_markers
+from check_alignment import declarations, lean_declarations, private_component_imports, source_markers
+
+
+class HaskellInventoryTests(unittest.TestCase):
+    def test_infix_refinements_are_recorded_in_source_order(self):
+        source = """(>>>) :: a -> a
+{-@ (>>) :: ForwardSequence t a b c @-}
+{-@ step :: a -> Program t a b @-}
+{-@ (>=>) :: ForwardSequence t a b c @-}
+{-@ (<=<)
+       :: Program t b c -> Program t a b -> Program t a c @-}
+"""
+        self.assertEqual(declarations(source)["refinements"], ["(>>)", "step", "(>=>)", "(<=<)"])
 
 
 class SourceMarkerTests(unittest.TestCase):

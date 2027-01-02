@@ -1,4 +1,4 @@
-.PHONY: check check-alignment check-types-focused coverage prepare-liquid-toolchain verify-liquid verify-liquid-focused verify-liquid-plan docker-images docker-development docker-prod
+.PHONY: check check-alignment check-types-focused coverage prepare-liquid-dependencies prepare-liquid-toolchain verify-liquid verify-liquid-focused verify-liquid-plan docker-images docker-development docker-prod
 
 CABAL_PROJECT ?= cabal.project
 CABAL := cabal --project-file=$(CABAL_PROJECT)
@@ -30,10 +30,10 @@ check-alignment:
 coverage:
 	$(RUNTIME_CABAL) test all --enable-coverage -f-liquid -j1 --test-show-details=direct
 
-prepare-liquid-toolchain:
-	$(MAKE) -C .. prepare-liquid-toolchain
+prepare-liquid-dependencies prepare-liquid-toolchain:
+	$(MAKE) -C .. $@
 
-verify-liquid: $(if $(filter $(LIQUID_TOOLCHAIN_DIR)/cabal.project,$(abspath $(LIQUID_PROJECT))),prepare-liquid-toolchain)
+verify-liquid: $(if $(filter $(LIQUID_TOOLCHAIN_DIR)/cabal.project,$(abspath $(LIQUID_PROJECT))),prepare-liquid-dependencies)
 	python3 ../scripts/check_solver.py
 	$(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1
 

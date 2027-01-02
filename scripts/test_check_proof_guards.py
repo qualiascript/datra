@@ -7,10 +7,12 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from unittest.mock import patch
 
+from check_alignment import declarations
 import check_proof_guards as guards
 import check_liquid_modules as liquid
 from check_proof_guards import missing_rejections, guard_batch, guard_batches, independent_guard, public_observation_guard
@@ -40,6 +42,31 @@ class BatchedGuardTests(unittest.TestCase):
             guard = cases["sequence datum retains " + name]
             self.assertIn(change, guard)
             self.assertIn(retained, guard)
+
+    def test_atlas_reindexing_checks_the_payload_independently_of_its_lookup_key(self):
+        source = guards.ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE
+        cases = guards.ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 24))
+        self.assertEqual(len(batch.spans), 24)
+        weakened = cases["Atlas owned-element native index requires its actual lookup"]
+        self.assertIn("atlasPageCell owner index", weakened)
+        self.assertNotIn("== Just index", weakened)
+        self.assertIn("pageElementIndexOrigin index == originPageElement", weakened)
+        self.assertIn("== Just (pageElementIndexTrace index)", weakened)
+        for field in ("occurrence", "page", "position", "trace"):
+            wrong = cases["Atlas owned-element trace retains the " + field]
+            self.assertEqual(wrong.count("/="), 1)
+            self.assertIn("withAtlasCellTrace owner page positions", wrong)
+        self.assertIn("== Just (SomePageElement result)", baseline.source)
+        changed = cases["Atlas owned-element lookup excludes a replacement with the same trace"]
+        self.assertIn("== Just (SomePageElement candidate)", changed)
+        for field in ("pageElementPage", "pageElementPosition", "pageElementTrace"):
+            self.assertIn(f"{field} candidate == {field} (ownedPageElement source)", changed)
+        self.assertIn("atlasOwnedElement owner source", baseline.source)
+        self.assertIn("proofGuard = observedLookup", changed)
+        normalized = cases["Atlas owned-element lookup requires the normalization domain"]
+        self.assertIn("normalizeAtlasOwnedElement owner source", normalized)
+        self.assertNotIn("ownedPageElementDomain source", normalized)
 
     def test_native_lookup_guards_distinguish_trace_payload_and_owner(self):
         source = guards.OWNING_TRANSPOSAL_PUBLIC_SOURCE
@@ -390,6 +417,410 @@ class BatchedGuardTests(unittest.TestCase):
         indexed = cases["covered-element packaging checks evidence before indexed conversion"]
         self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
 
+    def test_atlas_facade_covers_local_operations_and_accounts_for_reexports(self):
+        facade = guards.ATLAS_PRESENTATION_SOURCE.read_text()
+        header, body = facade.split(") where", 1)
+        exports = set(re.findall(r"\b[a-z]\w*", header.split("module Atlas\n", 1)[1]))
+        # A qualified import is a worker call inside a wrapper, not a re-export.
+        forwarded = set()
+        for names in re.findall(r"^import Atlas\.[\w.]+\s+\((.*?)\)[ \t]*$", body, re.M | re.S):
+            forwarded.update(re.findall(r"\b[a-z]\w*", names))
+        local = exports - forwarded
+        self.assertEqual(len(exports), 99)
+        self.assertEqual(len(local), 13)
+        self.assertEqual(local, set(declarations(facade)["refinements"]))
+
+        source = guards.ATLAS_FACADE_PUBLIC_SOURCE
+        cases = guards.ATLAS_FACADE_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 76))
+        self.assertEqual(len(batch.spans), 76)
+        for method in ("Direct", "Build"):
+            for field in ("page owner", "action"):
+                self.assertIn(f"proofGuard = observed{method}", cases[f"Atlas facade {method} retains {field}"])
+        for method, witness in (("Identity", "atlasIdentityWitness"), ("Composition", "atlasCompositionWitness"),
+                                ("Coherence", "atlasCoherenceWitness"), ("Disjoint", "atlasDisjointWitness")):
+            checks = [case for name, case in cases.items() if name.startswith(f"Atlas facade {method} requires ")]
+            self.assertTrue(checks)
+            for case in checks:
+                self.assertIn("proofGuard = " + witness, case)
+        self.assertIn("pageElementLT l r", guards.public_observation(source, "observedMissing"))
+        for method, constructor in (("All", "atlasDataAction"), ("Restricted", "atlasRestrictedDataAction")):
+            self.assertIn(constructor, guards.public_observation(source, "observed" + method))
+            for field in ("domain", "membership", "dominion", "insertion"):
+                case = cases[f"Atlas facade {method} retains {field}"]
+                self.assertIn(f"proofGuard = observed{method}", case)
+        for endpoint in ("source", "target"):
+            case = cases[f"Atlas facade Restricted requires {endpoint} membership"]
+            self.assertIn("proofGuard = atlasRestrictedDataAction", case)
+        self.assertIn("import Atlas\n", source)
+        self.assertNotIn("import Atlas.", source)
+        for fixture in (baseline.source, "\n".join(cases.values())):
+            implementation = re.sub(r"\{-@.*?@-\}", "", fixture, flags=re.S)
+            self.assertEqual(local - set(re.findall(r"\b[a-z]\w*", implementation)), set())
+        for method in ("Presentation", "Build"):
+            for law in ("identity", "composition", "coherence", "disjointness"):
+                weakened = cases[f"Atlas facade {method} requires {law}"]
+                self.assertIn("Predicate p c a", weakened)
+                self.assertIn(r"(\_ ", weakened)
+
+    def test_kan_observer_requires_both_moves_and_rejects_the_target(self):
+        source = guards.KAN_OBSERVER_PUBLIC_SOURCE
+        cases = guards.KAN_OBSERVER_PUBLIC_GUARDS
+        self.assertNotIn(".Internal", source)
+        self.assertIn("withLeftKanExtensionValue (leftKanExtensionValue", source)
+        self.assertIn("kanObserver s", source)
+        self.assertIn("observedFixed s k", source)
+        self.assertIn("h after (composeAtlasHoms", source)
+        self.assertIn("h after (presheafCompose", source)
+        self.assertIn("h before path (mapStableDataTransversal s f x)", source)
+        owner = cases["Kan observer cannot recover the intermediate owner"]
+        self.assertIn("o == atlasWitnessOwner w", owner)
+        self.assertNotIn("o == k", owner)
+        self.assertIn("kanObserver s h", owner)
+        for dropped, retained in (("composeAtlasHoms", "presheafCompose"), ("presheafCompose", "composeAtlasHoms")):
+            guard = cases[f"Kan observer requires {dropped}"]
+            self.assertNotIn(dropped, guard)
+            self.assertIn(retained, guard)
+            self.assertIn("proofGuard = kanObserver", guard)
+            claim = cases[f"Kan observer respects {dropped}"]
+            self.assertEqual(claim.count("/="), 1)
+            self.assertIn("proofGuard = kanObserverLookup", claim)
+
+    def test_kan_representative_checks_the_packaged_maps_and_both_endpoints(self):
+        source = guards.KAN_REPRESENTATIVE_PUBLIC_SOURCE
+        cases = guards.KAN_REPRESENTATIVE_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 7)
+        self.assertIn("mapDataTransformation representativePresheaf f", baseline.source)
+        self.assertIn("Presentation owner (presheafCompose path f) x", baseline.source)
+        self.assertIn("Presentation owner path (k x)", baseline.source)
+        self.assertIn("h == representativeHom k", baseline.source)
+        self.assertIn("dataTransformationHomNaturality (observedHom k)", baseline.source)
+        self.assertNotIn("import StableDataTransversal.Internal", baseline.source)
+        for endpoint in ("Source", "Target"):
+            self.assertIn(f"presheaf{endpoint} h /= Just representativePresheaf", batch.source)
+
+    def test_stable_transversal_shares_the_action_suite_and_the_observer_client(self):
+        source = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE
+        cases = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS
+        self.assertIn("import StableDataTransversal\n", source)
+        self.assertNotIn(".Internal", source)
+        self.assertIn("kanObserverLookup", source)
+        for label in guards.DATA_TRANSVERSAL_PUBLIC_GUARDS:
+            self.assertIn("stable " + label, cases)
+        self.assertIn("composeStableAtlasTransversals g f", cases["stable data transversal maps composition contravariantly"])
+        middle = cases["stable data transversal requires the same middle action"]
+        self.assertNotIn("stableDataTransversalTarget f == stableDataTransversalSource g", middle)
+        self.assertIn("composeStableDataTransversalHoms", middle)
+        self.assertTrue(all(guards.independent_guard(case) for case in cases.values()))
+
+    def test_stable_extension_checks_both_lookups_and_functor_fields_together(self):
+        source = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE
+        cases = guards.STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS
+        _, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 78))
+        self.assertEqual(len(batch.spans), len(cases))
+        self.assertEqual(len(cases), len(guards.DATA_TRANSVERSAL_PUBLIC_GUARDS)
+                         + len(guards.KAN_OBSERVER_PUBLIC_GUARDS) + 8)
+        self.assertIn("/= leftKanExtensionValue w (presheafCompose u f) x", batch.source)
+        self.assertIn("/= leftKanExtensionValue w u (mapStableDataTransversalHom h x)", batch.source)
+        self.assertIn("not (transformationIdentity out)", batch.source)
+        self.assertIn("not (presheafCompatible out)", batch.source)
+        for field in ("Object", "Hom"):
+            self.assertIn("stableDataTransversalExtension" + field + " extension", batch.source)
+        for case in ("requires the actual stable endpoints", "rejects mismatched intermediate actions"):
+            self.assertNotIn("stableDataTransversalCompatible h", cases["stable extension " + case])
+
+    def test_confederal_presheaf_shares_the_action_checks_and_tests_each_inverse(self):
+        source = guards.CONFEDERAL_PRESHEAF_SOURCE
+        cases = guards.CONFEDERAL_PRESHEAF_GUARDS
+        # Reduce both inverse applications before checking the negative batch.
+        self.assertIn('LIQUID "--etabeta"', source)
+        _, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 25))
+        self.assertEqual(len(batch.spans), 25)
+        self.assertIn("composeAtlasConfederationHoms g f", source)
+        self.assertIn("stableConfederalDataTarget f == stableConfederalDataSource g", source)
+        self.assertNotIn("AtlasTransversal", source)
+        self.assertNotIn("DataTransversal", source)
+        self.assertIn("/= composeAtlasConfederationHoms (representedPath rep x) f", batch.source)
+        self.assertIn("/= composeAtlasConfederationHoms (emptyPath x) f", batch.source)
+        for name, retained, omitted in (("path", "pack (unpack y)", "unpack (pack x)"),
+                                         ("report", "unpack (pack x)", "pack (unpack y)")):
+            case = cases["confederal representation recovers every " + name]
+            self.assertIn(retained, case)
+            self.assertNotIn(omitted, case)
+
+    def test_singleton_guard_reuses_only_verified_local_interfaces(self):
+        source = guards.SINGLETON_PUBLIC_SOURCE
+        modules = liquid.source_modules()
+        self.assertIn("import Data.Maybe (fromJust)", source)
+        with patch.object(liquid, "checked_interfaces", return_value=None) as interfaces:
+            self.assertIsNone(guards.guard_context(source, None, [], {}, modules))
+            interfaces.assert_called_once()
+            self.assertIn("StableConfederalData", interfaces.call_args.args[-1])
+            interfaces.return_value = "verified"
+            self.assertIsNotNone(guards.guard_context(source, None, [], {}, modules))
+            self.assertIsNone(guards.guard_context(source + "import Untracked\n", None, [], {}, modules))
+
+    def test_singleton_restriction_observes_lookups_before_kan_elimination(self):
+        source = guards.SINGLETON_PUBLIC_SOURCE
+        cases = guards.SINGLETON_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual(len(batch.spans), 25)
+        self.assertIn("import StableConfederalData\n", source)
+        self.assertNotIn("StableConfederalData.Internal", source)
+        self.assertIn("readSingleton o (singletonStep", baseline.source)
+        self.assertIn("observedBuild = restrictStableConfederalDataToStableAtlases", baseline.source)
+        self.assertIn("observedMap = forgottenMapReport", baseline.source)
+        self.assertNotIn("StableComponentOwners s t f", cases["singleton checks lifted owners"])
+        self.assertNotIn("h (singletonStep a s f p)", cases["singleton requires the lookup equation"])
+        self.assertNotIn("kanObserverAction k", cases["singleton checks the Kan action"])
+        for change, original in (("symbolic", "presheafCompose"), ("presheaf", "composeAtlasHoms")):
+            case = cases[f"singleton respects {change} composition"]
+            self.assertIn(original + " (stableAtlasTransversalHom f) u) p) o k ==", case)
+            self.assertEqual(case.count("p) o k /="), 1)
+
+    def test_horizontal_sum_requires_both_actions_and_balanced_observers(self):
+        source = guards.DAY_PUBLIC_SOURCE
+        cases = guards.DAY_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 14)
+        self.assertIn("import HorizontalSum\n", source)
+        self.assertNotIn("HorizontalSum.Internal", source)
+        self.assertIn("mergeAtlasConfederationHoms ls rs lt rt f g", baseline.source)
+        self.assertIn("mapStableConfederalData l f x", baseline.source)
+        self.assertIn("mapStableConfederalData r g y", baseline.source)
+        self.assertNotIn("FamilyBetween s t f", cases["Day checks office owners"])
+        self.assertIn("h (lookupInSurvey m) == h (lookupInReports l r m)", baseline.source)
+        self.assertIn("withHorizontalSumValue (presentHorizontalSum p)", baseline.source)
+        self.assertIn("horizontalSumObserver l r (\\p -> p) (\\_ -> ())", batch.source)
+        for side, omitted, retained in (("left", "a c f", "b d g"), ("right", "b d g", "a c f")):
+            case = cases[f"Day requires the {side} endpoints"]
+            self.assertNotIn("BetweenConfederalActions " + omitted, case)
+            self.assertIn("BetweenConfederalActions " + retained, case)
+
+    def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
+        source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
+        cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 21))
+        self.assertEqual(len(batch.spans), 21)
+        self.assertIn("import DataTransversal\n", source)
+        self.assertNotIn("import DataTransversal.", source)
+        self.assertIn("composeAtlasTransversals g f", baseline.source)
+        for requirement, omitted, retained in (
+            ("identity law", "identityAtlasTransversal", "composeAtlasTransversals"),
+            ("composition law", "composeAtlasTransversals", "identityAtlasTransversal"),
+        ):
+            guard = cases["data transversal requires the " + requirement]
+            self.assertNotIn(omitted, guard)
+            self.assertIn(retained, guard)
+            self.assertIn("dataTransversal act unit compose", guard)
+        middle = cases["data transversal requires the same middle action"]
+        self.assertNotIn("dataTransversalTarget f == dataTransversalSource g", middle)
+        self.assertIn("dataTransversalCompatible f", middle)
+        self.assertIn("proofGuard = composeDataTransversalHoms", middle)
+
+    def test_effect_clients_reuse_the_same_baseline(self):
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
+        cases = (guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | guards.STABLE_MONAD_PUBLIC_GUARDS
+                 | guards.STABLE_KLEISLI_PUBLIC_GUARDS)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 48))
+        self.assertEqual(len(batch.spans), 40)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        self.assertIn("import StableConfederalDataKleisli\n", baseline.source)
+
+    def test_endofunctor_checks_report_laws_and_order_on_the_same_family(self):
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
+        cases = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 9))
+        self.assertEqual(len(batch.spans), 9)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        self.assertNotIn("import StableConfederalDataMonoidal.", source)
+        for omitted, retained in (("identity", "composition"), ("composition", "identity")):
+            case = cases["stable endofunctor requires " + omitted]
+            self.assertNotIn("PreservesConfederal" + omitted.title(), case)
+            self.assertIn("PreservesConfederal" + retained.title(), case)
+            self.assertIn("stableConfederalDataEndofunctor obj arr unit compose", case)
+        order = cases["stable endofunctor preserves order"]
+        self.assertIn("composeStableConfederalDataHoms f g", order)
+        self.assertIn("stableConfederalEndofunctorComposition k d d d g f p", order)
+        self.assertIn("k e e identityStableConfederalDataHom", cases["stable endofunctor uses the supplied action"])
+
+    def test_monad_checks_both_maps_five_laws_and_the_bind_actions(self):
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
+        cases = guards.STABLE_MONAD_PUBLIC_GUARDS
+        both = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | cases
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(both.items()), 32))
+        self.assertEqual(len(batch.spans), 25)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        for label, omitted in (("natural unit", "UnitNatural"), ("natural join", "JoinNatural"),
+                               ("left unit", "LeftUnit"), ("right unit", "RightUnit"),
+                               ("associative join", "Associativity")):
+            case = cases["stable monad requires " + label]
+            self.assertNotIn("Confederal" + omitted, case)
+            self.assertIn("stableConfederalDataMonad k unit join eta mu left right assoc", case)
+        self.assertIn("mapMonadObject m other", cases["stable monad compares the transformed inputs"])
+        self.assertIn("horizontalSum other r", cases["stable monad transforms the actual sum"])
+        self.assertIn("ConfederalInto (mapMonadObject k m) f", cases["stable monad retains the original source"])
+        self.assertIn("stableConfederalJoin k u", cases["stable monad evaluates bind at the supplied report"])
+
+    def test_kleisli_checks_the_middle_join_order_and_both_associations(self):
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
+        cases = guards.STABLE_KLEISLI_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 15)
+        self.assertIn("import StableConfederalDataKleisli\n", baseline.source)
+        self.assertNotIn("StableConfederalDataKleisli.Internal", source)
+        apply = cases["stable Kleisli applies the retained arrow"]
+        self.assertIn("mapStableConfederalKleisliHom h p /= mapStableConfederalDataHom", apply)
+        self.assertIn("proofGuard = observedKleisliApply", apply)
+        self.assertIn("stableConfederalFmap k other", cases["stable Kleisli maps at the actual middle"])
+        join = cases["stable Kleisli uses the selected join"]
+        self.assertIn("mapStableConfederalDataHom extra", join)
+        self.assertNotIn("stableConfederalJoin k u", join)
+        self.assertIn("stableConfederalKleisliEvaluateCompose k m u g f p", join)
+        order = cases["stable Kleisli distinguishes the two orders"]
+        self.assertIn("composeStableConfederalKleisliHoms k d d f g", order)
+        self.assertIn("stableConfederalKleisliBind k d d f g", order)
+        self.assertIn("KleisliInto k u g", cases["stable Kleisli requires the continuation source"])
+        self.assertIn("KleisliInto k m f", cases["stable Kleisli retains the original source"])
+
+    def test_fubini_guards_require_seven_laws_and_lift_the_same_observers(self):
+        source = guards.STABLE_FUBINI_PUBLIC_SOURCE
+        cases = guards.STABLE_FUBINI_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual(len(batch.spans), 26)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        self.assertNotIn(".Internal", source)
+        self.assertIn("c:ConfederalFubini t other", cases["stable Fubini requires both comparison endpoints"])
+        for private in ("monadAction", "monadTarget", "monadUnitAt", "monadJoinAt"):
+            self.assertNotIn(private, source)
+        self.assertIn("ConfederalFubiniJoin t other c", cases["stable Fubini uses the selected monad"])
+        self.assertIn("ConfederalFubiniBraid t base extra", cases["stable Fubini uses the selected comparison"])
+        for name, label in (("Natural", "naturality"), ("Pure", "return"), ("Join", "join"),
+                            ("LeftUnit", "left unit"), ("RightUnit", "right unit"),
+                            ("Assoc", "associativity"), ("Braid", "symmetry")):
+            erased = cases["stable Fubini requires " + label]
+            self.assertIn("ConfederalFubini" + name + " ", erased)
+            self.assertIn("commutativeStableConfederalDataMonad base c", erased)
+            self.assertEqual(erased.count("(\\_ "), 1)
+            self.assertIn("-> ())", erased)
+            conclusion = cases["stable Fubini checks " + label]
+            self.assertEqual(conclusion.count(" /="), 1)
+            if label in ("left unit", "right unit", "associativity", "symmetry"):
+                self.assertEqual(conclusion.count(" =="), 1)
+                dropped = cases["stable Fubini requires agreement for " + label]
+                self.assertEqual(dropped.count(" =="), 1)
+                self.assertIn("mapStableConfederalData (mapMonadObject k d)", dropped)
+        self.assertIn("stableConfederalBind k l u first f", cases["stable Fubini checks both orders of bind"])
+
+    def test_program_client_checks_selected_effect_middle_target_and_order(self):
+        source = guards.STABLE_PROGRAM_PUBLIC_SOURCE
+        cases = guards.STABLE_PROGRAM_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 11)
+        self.assertIn("import qualified StableConfederalDataKleisli.Syntax as K", baseline.source)
+        self.assertNotIn(".Internal", source)
+        package = cases["stable program checks the chosen package"]
+        self.assertIn("KleisliInto j u f", package)
+        self.assertIn("K.run k (K.step u f)", package)
+        middle = cases["stable program matches the middle action"]
+        self.assertIn("KleisliBetween k other u g", middle)
+        self.assertIn("K.do", middle)
+        self.assertIn("K.step m f", middle)
+        target = cases["stable program keeps the final target"]
+        self.assertIn("d == m", target)
+        self.assertIn("K.target (K.step m f K.>> K.step u g)", target)
+        for order, program in [("forward", "K.step d f K.>=> K.step d g"),
+                               ("reverse", "K.step d g K.<=< K.step d f")]:
+            case = cases["stable program preserves " + order + " order"]
+            self.assertIn(program, case)
+            self.assertIn("stableConfederalKleisliBind k d d g f", case)
+
+    def test_map_federation_checks_both_navigation_endpoints_and_the_selected_map(self):
+        source = guards.ATLAS_MAP_FEDERATION_PUBLIC_SOURCE
+        cases = guards.ATLAS_MAP_FEDERATION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 9))
+        self.assertEqual(len(batch.spans), 9)
+        self.assertIn("import AtlasMapFederation\n", baseline.source)
+        self.assertNotIn("import AtlasMapFederation.", source)
+        self.assertIn("m == choose n", baseline.source)
+        self.assertIn("forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p)", source)
+        for check, removed, retained in (
+            ("identity endpoint", "presheafEndpoint", "presheafTarget"),
+            ("concrete target", "presheafTarget", "presheafEndpoint"),
+        ):
+            case = cases["atlas map federation checks the " + check]
+            self.assertIn("proofGuard = atlasMapFederationAtlasMap", case)
+            self.assertNotIn(removed, case)
+            self.assertIn(retained, case)
+        owner = cases["atlas map federation requires an owned callback"]
+        self.assertNotIn("ExpeditionOwner", owner)
+        self.assertIn("NavigationInto (forgetAtlasFederationToDataTransformation f) n", owner)
+        self.assertIn("proofGuard = atlasMapFederation", owner)
+
+    def test_restricted_presheaf_checks_both_targets_and_the_returned_owner(self):
+        source = guards.DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE
+        cases = guards.DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 19))
+        self.assertEqual(len(batch.spans), 19)
+        self.assertIn("m == choose n", baseline.source)
+        self.assertIn("import DataTransformationMap\n", source)
+        self.assertNotIn("import DataTransformationMap.", source)
+        for description, omitted, retained in (
+            ("the concrete target", "presheafTarget", "presheafEndpoint"),
+            ("the target on an identity", "presheafEndpoint", "presheafTarget"),
+        ):
+            guard = cases["data transformation map requires " + description]
+            self.assertNotIn(omitted, guard)
+            self.assertIn(retained, guard)
+            self.assertIn("proofGuard = dataTransformationMapAtlasMap", guard)
+        owner = cases["data transformation map requires the representing owner"]
+        self.assertNotIn("ExpeditionOwner", owner)
+        self.assertIn("NavigationInto d n", owner)
+        self.assertIn("proofGuard = dataTransformationMap", owner)
+        for requirement in ("a compatible path", "the source action", "the target action"):
+            case = cases["data transformation map requires " + requirement]
+            self.assertIn("dataTransformationMapHomNaturality", case)
+
+    def test_expedition_requires_the_owner_even_with_one_shared_nominal_index(self):
+        source = guards.EXPEDITION_PUBLIC_SOURCE
+        cases = guards.EXPEDITION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 16)
+        self.assertIn("atlasWitnessOwnersEqual w (atlasMapAtlas (expeditionAtlasMap e))", baseline.source)
+        self.assertNotIn("import Expedition.", baseline.source)
+        owner = cases["expedition requires the actual representing owner"]
+        self.assertIn("AtlasMap a -> Navigation a v -> Expedition a v", owner)
+        self.assertIn("proofGuard = expeditionFromNavigation", owner)
+        self.assertNotIn("atlasWitnessOwner", owner)
+        for law in ("a Yoneda path", "the component inverse"):
+            self.assertIn("proofGuard = expedition\n", cases["expedition requires " + law])
+        decoder = cases["expedition preserves unrestricted lookup"]
+        self.assertIn("out /= navigationPreimage (expeditionNavigation e) y", decoder)
+
+    def test_navigation_checks_the_source_and_decoder_independently(self):
+        source = guards.NAVIGATION_PUBLIC_SOURCE
+        cases = guards.NAVIGATION_PUBLIC_GUARDS
+        self.assertIn("import Navigation\n", source)
+        self.assertNotIn("import Navigation.", source)
+        self.assertEqual(len(cases), 12)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 12))
+        self.assertFalse(baseline.spans)
+        self.assertEqual(len(batch.spans), 12)
+        for removed, retained, description in [
+            ("presheafCompatible h", "presheafSource h", "agreement of intermediate actions"),
+            ("presheafSource h", "presheafCompatible h", "a representable source"),
+            ("== Just u", "presheafSource h", "recovery at every component"),
+        ]:
+            case = cases["navigation requires " + description]
+            self.assertIn("proofGuard = navigation", case)
+            self.assertNotIn(removed, case)
+            self.assertIn(retained, case)
+        decoder = cases["navigation uses the supplied decoder on every value"]
+        self.assertIn("out /= back y", decoder)
+        self.assertIn("navigationPreimage (navigation w h back law)", decoder)
+        self.assertIn("navigationLeftInverse n u", cases["navigation needs equal images to cancel"])
+
     def test_presheaf_client_requires_both_concrete_middle_actions(self):
         source = guards.PRESHEAF_HOM_PUBLIC_SOURCE
         cases = guards.PRESHEAF_HOM_GUARDS
@@ -470,19 +901,24 @@ class BatchedGuardTests(unittest.TestCase):
     def test_confederation_arrows_share_a_baseline_and_keep_individual_rejections(self):
         source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_COMPONENT_GUARDS | guards.CONFEDERATION_HOM_GUARDS
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 35))
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 38))
         self.assertEqual(baseline.source, source)
         self.assertEqual([label for label, _, _ in batch.spans], list(cases))
-        self.assertEqual(len(batch.spans), 35)
+        self.assertEqual(len(batch.spans), 38)
         self.assertEqual(source.count('module '), 1)
 
     def test_confederation_hom_checks_the_two_selections_independently(self):
         cases = guards.CONFEDERATION_HOM_GUARDS
         source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
-        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 18))
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 20))
         self.assertIn("observedFamily = atlasConfederationHom", baseline.source)
         self.assertIn("observedPath = mapAtlasConfederationComponent", baseline.source)
-        self.assertEqual(len(batch.spans), 17)
+        self.assertEqual(len(batch.spans), 20)
+        for law, symbol in (("left identity", "LeftIdentity"), ("right identity", "RightIdentity"),
+                            ("associativity", "Associativity")):
+            case = cases[f"confederation hom checks {law}"]
+            self.assertIn("proofGuard = atlasConfederationHom" + symbol, case)
+            self.assertIn("/=", case)
         for name, weakened, retained in (("callback source", "s tag", "t (tags tag)"),
                                           ("mapped callback target", "t (tags tag)", "s tag")):
             body = cases["confederation hom checks " + name]
@@ -654,6 +1090,20 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(premise.format(other.title()), guard)
         self.assertIn("result /= preimage (composeInsertions", cases["composite component retains the chosen inverse"])
 
+    def test_complete_selection_distinguishes_maps_from_actions(self):
+        alternative = guards.COMPLETE_ACTION_PUBLIC_GUARDS[
+            "complete actions can differ despite matching owners and object maps"]
+        self.assertIn("mapAtlasMorphismObject other == mapAtlasMorphismObject actual", alternative)
+        self.assertIn("completeAtlasMorphismAction other", alternative)
+        self.assertIn("withAtlasMorphismAction actual", alternative)
+        for part in ("packet", "first", "second", "composed"):
+            guard = guards.COMPLETE_IMAGE_PUBLIC_GUARDS[
+                f"complete image selection retains the {part} primitive"]
+            self.assertIn("selected /= completeMorphismPrimitive", guard)
+            self.assertIn("withComplete", guard)
+            if part == "composed":
+                self.assertIn("composeAtlasMorphismActions secondAction firstAction", guard)
+
     def test_morphism_client_checks_the_owned_mapping_in_both_directions(self):
         source = guards.PRIMITIVE_MORPHISM_PUBLIC_SOURCE
         cases = guards.PRIMITIVE_MORPHISM_PUBLIC_GUARDS
@@ -668,13 +1118,35 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("proofGuard = atlasMorphismActionNaturality",
                       cases["primitive morphism naturality requires accepted source data"])
 
+    def test_morphism_requires_matching_owned_payloads(self):
+        cases = guards.PRIMITIVE_MORPHISM_PUBLIC_GUARDS
+        weaker = cases["primitive native requires the mapped payload"]
+        for field in ("pageElementPage", "pageElementPosition", "pageElementTrace"):
+            self.assertIn(field + " (ownedPageElement y) ==", weaker)
+        self.assertNotIn("ownedPageElement y == mapAtlasMorphismActionObject", weaker)
+        for side in ("source", "target"):
+            claim = cases[f"primitive native requires the {side} domain"]
+            self.assertEqual(claim.count("ownedPageElementLookup"), 2)
+            self.assertIn("not (NativeAt", cases[f"primitive native retains the {side} lookup"])
+        self.assertIn("ownedInsertionMapping packet /=", cases["primitive native retains Mapping"])
+        self.assertIn("/= identityAtlasObjectMap", cases["complete identity action retains its map witness"])
+        self.assertIn("/= atlasObjectMap",
+                      guards.COMPOSITE_ACTION_PUBLIC_GUARDS["complete composite action retains its map witness"])
+
     def test_page_public_client_checks_cells_and_final_index_requirements(self):
         source = guards.PAGE_PUBLIC_SOURCE
         cases = guards.PAGE_PUBLIC_GUARDS
         baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
         self.assertIn("import PageElements\n", baseline.source)
         self.assertNotIn(".Internal", baseline.source)
-        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 7])
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 9])
+        for label, changed, kept in (
+            ("singleton last cell retains the origin value", "originChain", "lastChain"),
+            ("last cell retains the final chain and value", "lastChain", "originChain"),
+        ):
+            guard = cases["page public " + label]
+            self.assertIn("result /= Trace.PageElementCell (" + changed, guard)
+            self.assertIn("result == Trace.PageElementCell (" + kept, guard)
         self.assertIn("result /= see (Trace.pageElementCell x)", cases["page public arbitrary value observer"])
         self.assertIn("normalizePageElement category x) /=", cases["page public idempotence"])
         no_page = cases["final region indexing requires a final-page occurrence"]
@@ -845,11 +1317,47 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("lookupRank owner index", reject)
         self.assertIn("proofGuard = memberDominion", cases["existential Dominion packaging cannot discard membership"])
 
+    def test_dominion_component_clients_require_the_actual_origin_and_decode_raw_data(self):
+        for prefix, source, cases in (
+            ("ranked", guards.RANKED_COALITION_PUBLIC_SOURCE, guards.RANKED_COALITION_PUBLIC_GUARDS),
+            ("chained", guards.CHAINED_COALITION_PUBLIC_SOURCE, guards.CHAINED_COALITION_PUBLIC_GUARDS),
+        ):
+            baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+            self.assertEqual(len(batch.spans), len(cases))
+            self.assertEqual(sum(label.startswith(prefix + " component ") for label in cases), 3)
+            self.assertIn("preimage insertion (cellValue datum)", baseline.source)
+            self.assertIn("SomePageElement target == originPageElement", baseline.source)
+            wrong_origin = cases[f"{prefix} component inverse requires the owning origin"]
+            self.assertIn("cellTraceValid", wrong_origin)
+            self.assertNotIn("originPageElement", wrong_origin)
+            self.assertIn(f"proofGuard = {prefix}ComponentLeftInverse", wrong_origin)
+            self.assertIn("result /= preimage", batch.source)
+            self.assertIn("/= Just value", batch.source)
+
+    def test_dominion_traversals_observe_both_public_arrows_in_one_batch(self):
+        source = guards.DOMINION_TRAVERSAL_PUBLIC_SOURCE
+        cases = guards.DOMINION_TRAVERSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 10)
+        self.assertNotIn("import DomanialInclusion.Internal", baseline.source)
+        self.assertNotIn("import DomanialInclusion.Traversal", baseline.source)
+        for prefix, args in (("ranked", "source target insertion"), ("chained", "target insertion source")):
+            call = f"{prefix}DominionInsertionTraversal {args}"
+            self.assertIn(f"stableCoalitionRawPreimage ({call}) raw", baseline.source)
+            self.assertIn(f"{prefix}CoalitionInsertion target insertion", baseline.source)
+            self.assertIn(f"{prefix}ComponentLeftInverse target insertion", baseline.source)
+            self.assertEqual(sum(label.startswith(prefix + " traversal ") for label in cases), 5)
+            decoder = cases[f"{prefix} traversal retains the component decoder"]
+            self.assertIn(f"{prefix}ComponentBackward other", decoder)
+            self.assertIn(f"{prefix}CoalitionInsertion target insertion", decoder)
+            self.assertIn(f"{prefix}CoalitionInsertion target other", batch.source)
+            self.assertIn(f"result /= coalitionInsertionPreimage source ({prefix}CoalitionInsertion", batch.source)
+
     def test_chained_insertion_has_a_restricted_image_and_unrestricted_lookup(self):
         source = guards.CHAINED_COALITION_PUBLIC_SOURCE
         cases = guards.CHAINED_COALITION_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
-        self.assertEqual(len(batch.spans), 13)
+        self.assertEqual(len(batch.spans), 16)
         self.assertIn("import ChainedDominionAtlas.Coalition", baseline.source)
         forward = cases["chained coalition insertion retains its mapped value"]
         self.assertIn("coalitionElementValid (chainedDominionAtlas owner) element", forward)
@@ -940,6 +1448,54 @@ class BatchedGuardTests(unittest.TestCase):
         lookup = cases["transposal projection ordered lookup retains the chosen inverse"]
         self.assertIn("result /= atlasTransposalPreimage (orderedAtlasTransposalTransposal arrow) y", lookup)
         self.assertIn("proofGuard = orderedAtlasTransposalPreimage", lookup)
+
+    def test_federation_uses_both_owners_lookups_and_the_distinct_rank_callback(self):
+        source, cases = guards.ATLAS_FEDERATION_CLIENT
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual(len(batch.spans), 32)
+        self.assertIn("import AtlasFederation\n", baseline.source)
+        self.assertNotIn("import AtlasFederation.", baseline.source)
+        for side, owner, cell in (("left", "l", "u"), ("right", "r", "v")):
+            weak = cases[f"Atlas federation requires the {side} owner"]
+            self.assertIn("proofGuard = atlasFederation", weak)
+            self.assertNotIn(f"atlasConfederationComponent family {owner})", weak)
+            weak = cases[f"Atlas federation covers every accepted {side} datum"]
+            self.assertIn("proofGuard = separatedCorrespondingPageElements", weak)
+            self.assertNotIn(f"atlasAcceptsDatum {owner} (ownedPageElement {cell})", weak)
+            self.assertIn(f"not (FederationHit {owner} {cell})",
+                          cases[f"Atlas federation recovers {side} lookup"])
+        for name in ("Evidence", "Separation"):
+            for branch, result in (("distinct", "Just"), ("equal", "Nothing")):
+                wrong = cases[f"Atlas federation {name} preserves the {branch} rank result"]
+                self.assertIn(f"v /= {result}", wrong)
+                self.assertIn(f"atlasFederation{name} (atlasFederation family check) l r", wrong)
+
+    def test_horizontal_sum_client_observes_each_tag_path_and_inverse_pair(self):
+        source, cases = guards.ATLAS_HORIZONTAL_SUM_CLIENT
+        baseline, first, second = guards.guard_checks(source, guard_batches(source, list(cases.items()), 24))
+        self.assertEqual([len(first.spans), len(second.spans)], [24, 24])
+        self.assertIn("import AtlasHorizontalSum\n", baseline.source)
+        self.assertNotIn("import AtlasHorizontalSum.", baseline.source)
+        for side in ("left", "right"):
+            weak = cases[f"Atlas horizontal sum pair requires {side} actual target"]
+            self.assertIn("proofGuard = atlasHorizontalSumHom", weak)
+            self.assertNotIn(f"Witness {side[0]}s) {side} ==", weak)
+        for name in ("Braider", "Associator", "LeftUnitor", "RightUnitor"):
+            for projection in ("fst", "snd"):
+                guard = cases[f"Atlas horizontal sum {name} retains {projection}"]
+                self.assertIn(f"{projection} p /=", guard)
+                self.assertIn(f"case atlas{name} ", guard)
+        for label, body in cases.items():
+            if " preserves " in label:
+                self.assertEqual(body.count("| True}"), 1)
+                self.assertIn("path == identityAtlasConfederationComponentHom" if label.endswith("tag")
+                              else "next == ", body)
+        self.assertIn("atlasConfederationComponent (atlasHorizontalSum (atlasHorizontalSum l m) r) (Left (Right tag))",
+                      baseline.source)
+        self.assertIn("atlasConfederationComponent (atlasHorizontalSum l (atlasHorizontalSum m r)) (Right (Left tag))",
+                      baseline.source)
+        self.assertIn("AssociateAt l m r h (Left (Right tag)) next path", baseline.source)
+        self.assertIn("UnassociateAt l m r h (Right (Left tag)) next path", baseline.source)
 
     def test_canonical_confederation_guard_preserves_each_selected_path_and_tag(self):
         source = guards.CONFEDERATION_CANONICAL_PUBLIC_SOURCE
@@ -1422,29 +1978,32 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertEqual(len(mutated), 1)
             self.assertIn("/= mapMaterializedTransversalImage", mutated[0])
         cases = list(guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.items())
-        self.assertEqual(len(cases), 40)
-        batches = guard_batches(source, cases, 20)
-        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 20), (True, 20)])
+        self.assertEqual(len(cases), 42)
+        batches = guard_batches(source, cases, 21)
+        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 21), (True, 21)])
 
     def test_adjunction_client_applies_the_public_maps_with_their_original_evidence(self):
         source = guards.CHARTER_ADJUNCTION_PUBLIC_SOURCE
         self.assertNotIn("import Charter.", source)
-        for worker, method, operation, result, premise in (
+        for worker, method, operation, result, premises in (
             (guards.CHARTER_MAP_WITNESS_PUBLIC_SOURCE, "observedFunctor", "charterFunctorHom",
-             "chartMap", "CharterWitnessOwned"),
+             "chartMap", ("CharterWitnessOwned", "CharterWitnessBackward", "CharterWitnessLeftInverse")),
             (guards.CHARTER_LIFT_WITNESS_PUBLIC_SOURCE, "observedHomMap", "chartHomEquivTo",
-             "chartLift", "CharterWitnessOwned"),
+             "chartLift", ("CharterWitnessOwned",)),
             (guards.CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom", "chartHomEquivFrom",
-             "composeAtlasTransversals", "CounitLeftInverse"),
+             "composeAtlasTransversals", ("CounitLeftInverse",)),
         ):
             original = guards.public_observation(worker, method).strip()
             self.assertIn(original, source)
             self.assertIn(f"{method} = {operation}", original)
             cases = [case for case in guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.values()
                      if f"proofGuard = {operation}" in case]
-            self.assertEqual(len(cases), 2)
-            self.assertTrue(any(f"result /= {result}" in case and premise in case for case in cases))
-            self.assertTrue(any(f"result == {result}" in case and premise not in case for case in cases))
+            self.assertEqual(len(cases), len(premises) + 1)
+            self.assertTrue(any(f"result /= {result}" in case and all(p in case for p in premises)
+                                for case in cases))
+            dropped = [tuple(p for p in premises if p not in case) for case in cases
+                       if f"result == {result}" in case]
+            self.assertCountEqual(dropped, [(p,) for p in premises])
 
     def test_result_delegation_preserves_the_mutated_signature(self):
         source = """
@@ -1578,10 +2137,39 @@ class FocusedGuardCacheTests(unittest.TestCase):
             guards.run(pattern="^test ", interface_dir=self.cache, **options)
         return output.getvalue()
 
+    def test_public_typecheck_collects_one_baseline_and_all_cases_before_compiling(self):
+        for batch_size, expected in ((2, [0, 2]), (1, [0, 1, 1])):
+            with self.subTest(batch_size=batch_size), patch.object(liquid, "check") as compiler:
+                self.check(typecheck=True, clients=["ExamplePublicGuard"], batch_size=batch_size)
+                compiler.assert_called_once()
+                sources = compiler.call_args.kwargs["typecheck_clients"]
+                self.assertEqual([s.count("{-@ proofGuard") for s in sources], expected)
+                self.assertTrue(all("module ExamplePublicGuard where" in s for s in sources))
+                self.assertFalse(self.calls)
+                self.assertFalse((self.cache / ".proof-guards").exists())
+
+    def test_public_typecheck_skips_ghc_rejections_and_never_uses_checked_interfaces(self):
+        with patch.object(liquid, "check") as compiler, patch.object(liquid, "library_plan") as plan, \
+                contextlib.redirect_stdout(io.StringIO()):
+            guards.run(typecheck=True, clients=["OwnedPageElementPublicGuard"], dry_run=True,
+                       interface_dir=self.root / "absent", build_dir="isolated")
+        compiler.assert_called_once()
+        options = compiler.call_args.kwargs
+        self.assertTrue(options["dry_run"])
+        self.assertEqual(options["build_dir"], "isolated")
+        client = guards.OWNED_PAGE_ELEMENT_PUBLIC_SOURCE
+        cases = list(guards.OWNED_PAGE_ELEMENT_PUBLIC_GUARDS.items())
+        expected = list(guards.guard_checks(client, guard_batches(client, cases, guards.DEFAULT_BATCH_SIZE)))
+        self.assertEqual(len(options["typecheck_clients"]), len(expected))
+        for source in options["typecheck_clients"]:
+            self.assertNotIn("proofGuard owned source = owned {", source)
+            self.assertNotIn("proofGuard domain source = OwnedPageElement", source)
+        plan.assert_not_called()
+
     def test_exact_clients_intersect_descriptions_and_keep_type_checks(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             guards.run(dry_run=True, clients=["MaterializationPublicGuard", "PrimitiveMorphismPublicGuard"])
-        self.assertIn("Planned 126 proof guards in 10 compiler calls", out.getvalue())
+        self.assertIn("Planned 137 proof guards in 11 compiler calls", out.getvalue())
         self.assertNotIn("Atlas.Presheaf", out.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as out:
             guards.run(dry_run=True, clients=["MaterializationPublicGuard"], pattern="^symbolic composition ")

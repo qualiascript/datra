@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | Presheaves on Atlas confederations and their natural transformations.
 module StableConfederalData
   ( StableConfederalDataValue
@@ -10,17 +15,24 @@ module StableConfederalData
   , stableConfederalDataHom
   , mapStableConfederalDataHom
   , stableConfederalDataHomNaturality
-  , EmptyMapValues
-  , emptyMap
+  , identityStableConfederalDataHom, composeStableConfederalDataHoms
+  , stableConfederalDataHomLeftIdentity, stableConfederalDataHomRightIdentity
+  , stableConfederalDataHomComposition
+  , EmptyMapValues, emptyMap, emptyPath, emptyMapLookup
   , EmbeddedAtlasMap
-  , embedAtlasMap
+  , embedAtlasMap, embeddedAtlasMapPath, embeddedAtlasMapLookup
   , RestrictedStableConfederalData
   , RestrictedStableConfederalDataValue
   , restrictedStableConfederalDataValue
   , withRestrictedStableConfederalDataValue
+  , singletonWitness, singletonLift, singletonStep, singletonNaturality
+  , SingletonObservation, singletonAction, observedStableAction, readSingleton
+  , singletonLookup, singletonIdentity, singletonComposition
   , restrictStableConfederalDataToStableAtlases
   , restrictStableConfederalDataHomToStableAtlases
   , ForgottenStableConfederalData
+  , forgottenStableConfederalDataValue, withForgottenStableConfederalDataValue
+  , forgottenLookup, forgottenReindex, forgottenMapReport
   , forgetStableConfederalDataToDataTransformation
   , forgetStableConfederalDataHomToDataTransformation
   , StableConfederalDataForgetfulFunctor (..)
@@ -29,42 +41,10 @@ module StableConfederalData
   , EmbeddedAtlasFederationValue
   , embeddedAtlasFederationValue
   , withEmbeddedAtlasFederationValue
-  , embedAtlasFederation
+  , embedAtlasFederation, embeddedAtlasFederationPath, embeddedAtlasFederationLookup
   , ForgottenAtlasFederation
   , forgetAtlasFederationToDataTransformation
   ) where
 
 import StableConfederalData.Internal
-  ( EmptyMapValues
-  , EmbeddedAtlasFederation
-  , EmbeddedAtlasFederationValue
-  , EmbeddedAtlasMap
-  , ForgottenAtlasFederation
-  , StableConfederalData
-  , StableConfederalDataHom
-  , StableConfederalDataForgetfulFunctor (..)
-  , StableConfederalDataValue
-  , emptyMap
-  , ForgottenStableConfederalData
-  , forgetStableConfederalDataToDataTransformation
-  , forgetStableConfederalDataHomToDataTransformation
-  , forgetAtlasFederationToDataTransformation
-  , embeddedAtlasFederationValue
-  , embedAtlasFederation
-  , embedAtlasMap
-  , mapStableConfederalData
-  , mapStableConfederalDataHom
-  , RestrictedStableConfederalData
-  , RestrictedStableConfederalDataValue
-  , restrictedStableConfederalDataValue
-  , restrictStableConfederalDataToStableAtlases
-  , restrictStableConfederalDataHomToStableAtlases
-  , stableConfederalData
-  , stableConfederalDataComposition
-  , stableConfederalDataHom
-  , stableConfederalDataHomNaturality
-  , stableConfederalDataIdentity
-  , stableConfederalDataForgetfulFunctor
-  , withRestrictedStableConfederalDataValue
-  , withEmbeddedAtlasFederationValue
-  )
+import StableConfederalData.Presheaf

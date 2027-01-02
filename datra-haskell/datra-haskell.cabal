@@ -411,6 +411,7 @@ library
         Coalition.Action
         Coalition.Action.Image
         DomanialInclusion.Internal
+        DomanialInclusion.Traversal
         DomanialInclusion.Hom
         DomanialInclusion.LiquidInternal
         DomanialInclusion.Coalition
@@ -424,6 +425,8 @@ library
         DataTransformation.LiquidInternal
         DataTransversal.Internal
         StableDataTransversal.Internal
+        StableDataTransversal.Representative
+        StableConfederalData.Presheaf
         StableConfederalData.Internal
         HorizontalSum.Internal
         StableConfederalDataMonoidal.Internal

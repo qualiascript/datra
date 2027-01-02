@@ -32,6 +32,20 @@ class RemainingTests(unittest.TestCase):
         self.assertEqual(remaining_for_module(modules, unfinished, "Adapter"), ([], {"Client"}))
         self.assertIsNone(remaining_for_module(modules, unfinished, "Unknown"))
 
+    def test_completed_audit_reports_zero_rows_and_preserves_area_totals(self):
+        entries = [{"module": "Example", "haskell_file": "datra-haskell/src/DatraCore/Area/Example.hs",
+                    "coverage": "aligned"}]
+        with patch("pathlib.Path.read_text", return_value=self.header), redirect_stdout(StringIO()) as output:
+            self.assertEqual(report_remaining(entries, []), 0)
+            self.assertEqual(report_remaining(entries, [], markdown=True), 0)
+        report = output.getvalue()
+        self.assertIn("Plan rows: 0\n", report)
+        self.assertIn("1 of 1 modules aligned.", report)
+        self.assertIn("| Area | 1/1 | 0 | 0 |", report)
+        self.assertNotIn("Next by effort", report)
+        self.assertNotIn("Open modules", report)
+        self.assertNotIn("Partial modules", report)
+
     def test_source_areas_count_each_worker_once_including_completed_areas(self):
         def entry(path, status):
             return {"haskell_file": "datra-haskell/src/DatraCore/" + path, "coverage": status}

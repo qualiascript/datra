@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | Navigations represented by Atlas maps.
 --
 -- This module implements Lean's @Expedition D extends Navigation D@ by

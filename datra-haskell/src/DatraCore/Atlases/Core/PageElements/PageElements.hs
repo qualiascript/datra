@@ -192,12 +192,14 @@ pageElementSamePagePosition category arrow =
 
 -- | Select a final-page cell and retain its owning-trace certificate.
 -- ALIGN: PE-PUBLIC-LAST.
+-- ALIGN: PE-PUBLIC-LAST-PAYLOAD.
 {-@ lastPageElement :: category:PageElements scope origin final
       -> index:{ChainIndex final | chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
            == chainIndexPosition index}
       -> {result:SomePageElement scope | somePageElementTraceValid category result
            && Trace.somePageElementPage result == folioLength (pageElementsFolio category) - 1
-           && Trace.somePageElementPosition result == chainIndexPosition index} @-}
+           && Trace.somePageElementPosition result == chainIndexPosition index
+           && FinalValueCell (pageElementsFolio category) (chainObjectAt index) (Trace.somePageElementCell result)} @-}
 lastPageElement :: PageElements scope origin final -> ChainIndex final -> SomePageElement scope
 lastPageElement = Internal.lastPageElement
 

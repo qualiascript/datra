@@ -64,6 +64,7 @@ module PageElements.Structure
   , traceStartsWith
   , tracePosition
   , positionAtPage
+  , pageElementLT
   , pageElementArrowPosition
   ) where
 
@@ -72,7 +73,7 @@ import Chain
   , chainPosition
   )
 import Data.Kind (Type)
-import DatraOrdinal (Ordinal)
+import DatraOrdinal (Ordinal, ordinalLT)
 import Numeric.Natural (Natural)
 
 {-@ embed Natural as int @-}
@@ -162,6 +163,22 @@ positionAtPage page occurrence =
   let sourcePage = pageElementPage occurrence
       offset = if page <= sourcePage then sourcePage - page else 0
   in tracePosition offset (pageElementTrace occurrence)
+
+-- | Compare positions after transporting both occurrences to the earliest
+-- of their pages. Missing positions do not establish a strict order.
+-- ALIGN: PE-COMMON-PAGE-ORDER.
+{-@ reflect pageElementLT @-}
+pageElementLT :: PageElement scope left -> PageElement scope right -> Bool
+pageElementLT left right =
+  let commonPage = if pageElementPage left <= pageElementPage right
+        then pageElementPage left else pageElementPage right
+  in case
+      ( positionAtPage commonPage left
+      , positionAtPage commonPage right
+      ) of
+        (Just leftPosition, Just rightPosition) ->
+          ordinalLT leftPosition rightPosition
+        _ -> False
 
 -- | The scalar premises required to read suffix arrows as page transport.
 {-@ predicate PageElementTraceShape X =

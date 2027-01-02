@@ -51,8 +51,7 @@ For instance, `display(arg2 := 10; 4; 7)` gives `"(4; 7; 10)"`.
 variable-length assignments over any parameter object.
 [The matching proofs](datra-lean/DatraTopology/ArgsMatching.lean) check
 the examples on typed inputs. The current interpreter still has
-[open standard-library hooks](datra-haskell/temp-docs/TEST_TRIAGE_REPORT.md#deferred-failures--tracked-follow-ups)
-affecting these examples.
+open standard-library hooks affecting these examples.
 
 See the [Haskell implementation README](datra-haskell/README.md) for Docker
 installation and invocation.

@@ -1,3 +1,8 @@
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
 -- | The full subcategory of DaTra sets whose navigations are expeditions.
 --
 -- 'DataTransformationMap' implements Lean's @IsDaTraMap@ object property,
@@ -11,6 +16,7 @@ module DataTransformationMap
   , dataTransformationMapExpedition
   , DataTransformationMapHom
   , dataTransformationMapHom
+  , dataTransformationMapHomUnderlying
   , identityDataTransformationMapHom
   , composeDataTransformationMapHoms
   , mapDataTransformationMapHom
@@ -31,6 +37,7 @@ import DataTransformationMap.Internal
   , dataTransformationMapDataTransformation
   , dataTransformationMapExpedition
   , dataTransformationMapHom
+  , dataTransformationMapHomUnderlying
   , dataTransformationMapHomNaturality
   , dataTransformationMapInclusionFunctor
   , dataTransformationMapInclusionHom

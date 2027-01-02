@@ -75,9 +75,14 @@ import PageElements.Structure
   )
 import PageElements.TraceChain (pageTraceContains, traceHead, traceHeadMatches)
 import qualified PageElements as Elements
+#ifdef DATRA_LIQUID
+import PageElements (pageElementIndex)
+import PageElements.Ownership (pageElementLookupResult)
+#endif
 import qualified PageElements.Structure as Trace
 
 {-@ opaque-reflect rank @-}
+{-@ opaque-reflect pageElementIndex @-}
 
 -- | A dependent Atlas dominion whose page-element identity is hidden. This
 -- is the Haskell presentation of Lean values such as @extent A@ and
@@ -259,7 +264,8 @@ cellLookupTrace (Just source) = Just (Trace.somePageElementTrace source)
                 == Just (Trace.somePageElementTrace source)
            && len (Trace.somePageElementTrace source) == page + 1
            && Trace.traceStartsWith position (Trace.somePageElementTrace source)}) |
-             cellLookupTrace resolved
+             resolved == pageElementLookupResult (pageElementIndex (atlasPageElements owner) page position)
+             && cellLookupTrace resolved
                == Elements.folioTraceLookup (Elements.pageElementsFolio (atlasPageElements owner)) page position
              && Elements.traceLookupPresent resolved == Elements.traceLookupPresent
                   (Elements.folioTraceLookup (Elements.pageElementsFolio (atlasPageElements owner)) page position)} @-}
@@ -282,9 +288,14 @@ atlasCellAt owner page position =
 cellEvidenceFromSome :: Atlas a s d o f -> PageElement s object -> ()
 cellEvidenceFromSome _ _ = ()
 
+{-@ predicate AtlasNativeOccurrence A N P X =
+      pageElementLookupResult (pageElementIndex (atlasPageElements A) N P)
+        == Just (SomePageElement X) @-}
+
 -- | Resolve a dynamic page position and retain its checked origin arrow
 -- while the caller consumes the existential cell identity.
 -- ALIGN: ATLAS-CELL-LOOKUP-ORIGIN.
+-- ALIGN: ATLAS-CELL-AT-PAYLOAD.
 {-@ withAtlasCellAt
       :: valueAtlas:Atlas atlasScope scope cellData origin final
       -> page:Natural -> position:Ordinal
@@ -292,6 +303,7 @@ cellEvidenceFromSome _ _ = ()
              && cellTraceValid valueAtlas source
              && pageElementPage source == page
              && pageElementPosition source == position
+             && AtlasNativeOccurrence valueAtlas page position source
              && len (pageElementTrace source) == page + 1
              && Trace.traceStartsWith position (pageElementTrace source)
              && Elements.folioTraceLookup (Elements.pageElementsFolio (atlasPageElements valueAtlas)) page position == Just (pageElementTrace source)}
@@ -316,6 +328,7 @@ withAtlasCellAt valueAtlas page position useCell =
 
 -- | Consume an accepted native trace without losing its exact cell evidence.
 -- ALIGN: ATLAS-CELL-TRACE-RESOLUTION.
+-- ALIGN: ATLAS-CELL-TRACE-PAYLOAD.
 {-@ withAtlasCellTrace
       :: valueAtlas:Atlas atlasScope scope cellData origin final
       -> page:Natural -> positions:{[Ordinal] | pageTraceContains (Elements.pageElementsFolio (atlasPageElements valueAtlas)) page positions}
@@ -323,6 +336,7 @@ withAtlasCellAt valueAtlas page position useCell =
              && cellTraceValid valueAtlas source
              && pageElementPage source == page
              && pageElementPosition source == traceHead positions
+             && AtlasNativeOccurrence valueAtlas page (traceHead positions) source
              && pageElementTrace source == positions}
             -> result)
       -> {resolved:Maybe result | Elements.traceLookupPresent resolved} @-}

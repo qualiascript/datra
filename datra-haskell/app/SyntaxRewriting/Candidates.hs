@@ -44,8 +44,8 @@ import Evaluation.Scope
   ( scopeMatcherLayers
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
+  , withBranchProvider
   )
-import Evaluation.Scope.Internal (withBranchProvider)
 import Evaluation.Scope.Refinement
   ( ScopeRefinementOutcome (..)
   , TruthPolarity (..)

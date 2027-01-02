@@ -165,6 +165,7 @@ module Evaluation.Value
   , noDeclarationEvidence
   , makeDeclarationEvidencePolicy
   , applyDeclarationEvidencePolicy
+  , withDeclarationEvidencePolicy
   , Scope (..)
   , ContextualTarget (..)
   , ContextualChain
@@ -337,6 +338,9 @@ import OrdinalSequence
   , singletonOrdinalSequence
   )
 import SuperEllipsisInsertion (SomeSuperEllipsisInsertion)
+
+withDeclarationEvidencePolicy :: DeclarationEvidencePolicy -> Scope -> Scope
+withDeclarationEvidencePolicy policy scope = scope { scopeEvidencePolicy = policy }
 
 initialScopeActivation :: ScopeActivation
 initialScopeActivation = ScopeActivation (DynamicScopeLabel rootEvaluationIdentity) Nothing

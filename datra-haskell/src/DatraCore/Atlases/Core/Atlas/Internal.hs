@@ -56,7 +56,6 @@ module Atlas.Internal
   , atlasAcceptsDatumNormalized
   , mapAtlasData
   , atlasDataCoherence
-  , atlasDataCoherenceAgrees
   , normalizeAtlasDatum
   , atlasIdentityWitness
   , atlasCompositionWitness
@@ -95,7 +94,6 @@ import Atlas.LiquidInternal
 import qualified Atlas.LiquidInternal as Action
 import Chain (Chain)
 import Data.Kind (Type)
-import DatraOrdinal (Ordinal, ordinalLT)
 import DomanialInsertion.Core
   ( DomanialInsertion (..)
   , identityInsertion
@@ -106,6 +104,12 @@ import Folio (Folio, withPageAt)
 import Numeric.Natural (Natural)
 import PageElements (PageElementIndex, PageElements)
 import qualified PageElements as Elements
+#ifdef DATRA_LIQUID
+import Chain (chainOrderType)
+import Folio (folioPageOrderType)
+import PageElements (pageElement, pageElementIndex)
+import PageElements.Ownership (pageElementLookupResult)
+#endif
 import PageElements.Structure
   ( PageElementCell (..)
   , PageElement (..)
@@ -127,7 +131,7 @@ import PageElements.Structure
   , pageElementArrow
   , normalizePageElementArrowIdempotentAt
   , traceStartsWith
-  , positionAtPage
+  , pageElementLT
   )
 import Pagination
   ( Pagination
@@ -233,7 +237,7 @@ type AtlasDataAction = AtlasAction
            && Elements.pageElementTraceValid category (arrowTarget arrow)}
            -> DomanialInsertion (cellData source) (cellData target))
       -> {action:AtlasDataAction scope cellData |
-           Action.atlasActionDomain action == Elements.pageElementDomain category} @-}
+           PacksAtlasAction action (Elements.pageElementDomain category) Action.AllAtlasData dataAt mapData} @-}
 atlasDataAction
   :: PageElements scope origin final
   -> (forall object.
@@ -256,9 +260,8 @@ atlasDataAction category = atlasAction (Elements.pageElementDomain category)
            -> DomanialInsertion
                 ({datum:cellData source | atlasMembershipAccepts membership (arrowSource arrow) datum})
                 ({datum:cellData target | atlasMembershipAccepts membership (arrowTarget arrow) datum}))
-      -> {action:AtlasDataAction scope cellData | Action.atlasActionMembership action == membership
-           && Action.atlasActionDomain action == Elements.pageElementDomain category
-           && atlasActionDataAt action == dataAt && atlasActionMap action == mapData} @-}
+      -> {action:AtlasDataAction scope cellData |
+           PacksAtlasAction action (Elements.pageElementDomain category) membership dataAt mapData} @-}
 atlasRestrictedDataAction
   :: PageElements scope origin final
   -> AtlasMembership scope cellData
@@ -285,9 +288,7 @@ atlasRestrictedDataAction category = Action.atlasRestrictedAction (Elements.page
                 ({datum:cellData source | accepts (arrowSource arrow) datum})
                 ({datum:cellData target | accepts (arrowTarget arrow) datum}))
       -> {action:AtlasDataAction scope cellData |
-           atlasActionDomain action == Elements.pageElementDomain category
-           && atlasActionMembership action == atlasMembership accepts
-           && atlasActionDataAt action == dataAt && atlasActionMap action == mapData} @-}
+           PacksAtlasAction action (Elements.pageElementDomain category) (atlasMembership accepts) dataAt mapData} @-}
 atlasPredicateDataAction
   :: PageElements scope origin final
   -> (forall object. PageElement scope object -> cellData object -> Bool)
@@ -321,6 +322,7 @@ atlasPredicateDataAction category accepts =
 -- a fresh @atlasScope@, so that identity cannot escape or be confused with the
 -- identity of another Atlas.  Unit arguments on three of the witnesses carry
 -- refinement preconditions and have no runtime content.
+-- ALIGN: ATLAS-ALLOCATED-ACTION.
 {-@
 atlas
   :: paginationValue:Pagination scope origin final
@@ -418,7 +420,9 @@ atlas
                      (atlasTraceLimit paginationValue) rightToOrigin))
                  rightDatum })
   -> useAtlas:(forall atlasScope.
-       Atlas atlasScope scope cellData origin final -> result)
+       {value:Atlas atlasScope scope cellData origin final |
+            atlasPagination value == paginationValue
+            && atlasPresentationAction (atlasDescription value) == action} -> result)
   -> result
 @-}
 atlas
@@ -991,8 +995,8 @@ mapAtlasDataNormalized owner arrow =
 -- The checked tall-coherence law makes this extensionally the identity
 -- insertion.  It is the data component of the Atlas's normalization
 -- idempotent. Constructing the identity directly retains the same membership
--- predicate on both ends; 'atlasDataCoherenceAgrees' checks its forward action
--- against the stored normalization arrow.
+-- predicate on both ends. 'atlasCoherenceWitness' proves that the stored
+-- normalization arrow agrees in both directions on accepted data.
 {-@ atlasDataCoherence :: value:Atlas atlasScope scope cellData origin final
       -> occurrence:PageElement scope object
       -> DomanialInsertion
@@ -1006,35 +1010,22 @@ atlasDataCoherence
 -- ALIGN: ATLAS-DATA-COHERENCE-INSERTION.
 atlasDataCoherence _ _ = identityInsertion
 
--- ALIGN: ATLAS-DATA-COHERENCE-AGREEMENT.
-{-@ atlasDataCoherenceAgrees :: value:Atlas atlasScope scope cellData origin final
-      -> occurrence:{PageElement scope object | AtlasValidCell value occurrence}
-      -> arrow:{PageElementArrow scope object object | AtlasValidArrow value arrow && arrowSource arrow == occurrence && arrowTarget arrow == normalizeAtlasElement value occurrence}
-      -> datum:{cellData object | atlasAcceptsDatum value occurrence datum}
-      -> {applyInsertion (atlasDataCoherence value occurrence) datum
-           == applyInsertion (mapAtlasData value arrow) datum} @-}
-atlasDataCoherenceAgrees
-  :: Atlas atlasScope scope cellData origin final
-  -> PageElement scope object -> PageElementArrow scope object object
-  -> cellData object -> ()
-atlasDataCoherenceAgrees value occurrence arrow datum =
-  identityInsertionApply datum `seq` atlasCoherenceWitness value occurrence arrow datum
-
 -- | Normalize a datum by applying the data component of Atlas coherence.
 --
 -- The checked tall-coherence law makes this operation pointwise equal to the
 -- identity.
+-- ALIGN: ATLAS-NORMALIZE-DATUM.
 {-@ normalizeAtlasDatum :: value:Atlas atlasScope scope cellData origin final
       -> occurrence:PageElement scope object
-      -> {datum:cellData object | atlasAcceptsDatum value occurrence datum}
-      -> {datum:cellData object | atlasAcceptsDatum value occurrence datum} @-}
+      -> datum:{cellData object | atlasAcceptsDatum value occurrence datum}
+      -> {result:cellData object | result == datum && atlasAcceptsDatum value occurrence result} @-}
 normalizeAtlasDatum
   :: Atlas atlasScope scope cellData origin final
   -> PageElement scope object
   -> cellData object
   -> cellData object
-normalizeAtlasDatum value occurrence =
-  applyInsertion (atlasDataCoherence value occurrence)
+normalizeAtlasDatum value occurrence datum =
+  applyInsertion (atlasDataCoherence value occurrence) datum `const` identityInsertionApply datum
 
 -- | Reuse the checked laws retained by an Atlas. These eliminators keep
 -- derived constructions proof-bearing instead of asking them to resupply
@@ -1071,13 +1062,18 @@ atlasCompositionWitness value second first datum =
   atlasDataCompositionLaw (storedAtlasData value) second first datum
 
 -- ALIGN: ATLAS-COHERENCE-WITNESS.
+-- ALIGN: ATLAS-DATA-COHERENCE-AGREEMENT.
+-- ALIGN: ATLAS-COHERENCE-PREIMAGE.
 {-@ atlasCoherenceWitness
       :: value:Atlas atlasScope scope cellData origin final
       -> occurrence:{PageElement scope object | AtlasValidCell value occurrence}
       -> coherenceArrow:{PageElementArrow scope object object | AtlasValidArrow value coherenceArrow && arrowSource coherenceArrow == occurrence
            && arrowTarget coherenceArrow == normalizeAtlasElement value occurrence}
       -> datum:{cellData object | atlasAcceptsDatum value occurrence datum}
-      -> {applyInsertion (mapAtlasData value coherenceArrow) datum == datum} @-}
+      -> {applyInsertion (mapAtlasData value coherenceArrow) datum == datum
+           && applyInsertion (atlasDataCoherence value occurrence) datum == datum
+           && preimage (mapAtlasData value coherenceArrow) datum == Just datum
+           && preimage (atlasDataCoherence value occurrence) datum == Just datum} @-}
 atlasCoherenceWitness
   :: Atlas atlasScope scope cellData origin final
   -> PageElement scope object
@@ -1086,6 +1082,9 @@ atlasCoherenceWitness
   -> ()
 atlasCoherenceWitness value occurrence coherenceArrow datum =
   atlasDataCoherenceLaw (storedAtlasData value) occurrence coherenceArrow datum
+    `const` identityInsertionApply datum
+    `const` atlasAcceptsDatumNormalized value occurrence datum
+    `const` insertionLeftInverse (mapAtlasData value coherenceArrow) datum
 
 -- ALIGN: ATLAS-DISJOINT-WITNESS.
 {-@ atlasDisjointWitness
@@ -1132,6 +1131,11 @@ atlasDisjointWitness value left right leftToOrigin rightToOrigin leftDatum right
 
 -- | Eliminate the carrier of the @n@th page chain. Pages at or above the
 -- Atlas cardinality are the padded copies of the final genuine chain.
+-- ALIGN: ATLAS-PAGE-CHAIN.
+{-@ withAtlasPageChain :: owner:Atlas a s d o f -> page:Natural
+      -> (forall object. {chain:Chain object |
+            chainOrderType chain == folioPageOrderType (atlasFolio owner) page} -> result)
+      -> result @-}
 withAtlasPageChain
   :: Atlas atlasScope scope cellData origin final
   -> Natural
@@ -1139,18 +1143,30 @@ withAtlasPageChain
   -> result
 withAtlasPageChain valueAtlas = withPageAt (atlasFolio valueAtlas)
 
--- | Construct a page cell from an index already certified against this
--- pagination's page-element spine.
+{-@ opaque-reflect pageElementIndex @-}
+{-@ opaque-reflect pageElement @-}
+
+-- | Project the exact dependent cell selected by the owner's native
+-- lookup. A scalar trace alone leaves the original payload undetermined.
+-- ALIGN: ATLAS-PAGE-CELL-LOOKUP.
+-- ALIGN: ATLAS-PAGE-CELL-PAYLOAD.
+-- ALIGN: ATLAS-PAGE-CELL-OWNED.
 {-@ atlasPageCell
       :: valueAtlas:Atlas atlasScope scope cellData origin final
       -> index:{PageElementIndex scope |
-           Elements.pageElementIndexOrigin index
+           pageElementIndex (atlasPageElements valueAtlas)
+               (Elements.pageElementIndexPage index) (Elements.pageElementIndexPosition index) == Just index
+           && Elements.pageElementIndexOrigin index
              == Elements.originPageElement (atlasPageElements valueAtlas)
            && Elements.folioTraceLookup (Elements.pageElementsFolio (atlasPageElements valueAtlas))
                 (Elements.pageElementIndexPage index) (Elements.pageElementIndexPosition index)
                 == Just (Elements.pageElementIndexTrace index)}
       -> {element:SomePageElement scope |
-           somePageElementPrecedes element
+           element == pageElement index
+           && pageElementLookupResult (pageElementIndex (atlasPageElements valueAtlas)
+                (Elements.pageElementIndexPage index) (Elements.pageElementIndexPosition index)) == Just element
+           && somePageElementTrace element == Elements.pageElementIndexTrace index
+           && somePageElementPrecedes element
              (Elements.originPageElement (atlasPageElements valueAtlas))
            && somePageElementTransported element
              (Elements.originPageElement (atlasPageElements valueAtlas))
@@ -1163,9 +1179,10 @@ atlasPageCell
   :: Atlas atlasScope scope cellData origin final
   -> PageElementIndex scope
   -> SomePageElement scope
-atlasPageCell _ = Elements.pageElement
+atlasPageCell _ index = Elements.pageElement index
 
 -- | The unique origin cell of an Atlas.
+-- ALIGN: ATLAS-ORIGIN-CELL-PAYLOAD.
 {-@ atlasOriginCell
       :: valueAtlas:Atlas atlasScope scope cellData origin final
       -> {element:SomePageElement scope |
@@ -1177,24 +1194,16 @@ atlasOriginCell valueAtlas = Elements.originPageElement (atlasPageElements value
 
 -- | Compare two cells after transporting them to their common earliest page.
 -- Inputs on the padded tail are normalized before comparison.
+-- ALIGN: ATLAS-ORDER-NORMALIZATION.
+{-@ atlasElementLT :: owner:Atlas a s d o f -> x:PageElement s l -> y:PageElement s r
+      -> {lt:Bool | lt == pageElementLT (normalizeAtlasElement owner x) (normalizeAtlasElement owner y)} @-}
 atlasElementLT
   :: Atlas atlasScope scope cellData origin final
   -> PageElement scope leftObject
   -> PageElement scope rightObject
   -> Bool
 atlasElementLT valueAtlas left right =
-  let normalizedLeft = normalizeAtlasElement valueAtlas left
-      normalizedRight = normalizeAtlasElement valueAtlas right
-      commonPage = min
-        (pageElementPage normalizedLeft)
-        (pageElementPage normalizedRight)
-  in case
-      ( positionAtPage commonPage normalizedLeft
-      , positionAtPage commonPage normalizedRight
-      ) of
-        (Just leftPosition, Just rightPosition) ->
-          ordinalLT leftPosition rightPosition
-        _ -> False
+  pageElementLT (normalizeAtlasElement valueAtlas left) (normalizeAtlasElement valueAtlas right)
 
 -- | Pointwise idempotence of the Atlas coherence map.
 -- ALIGN: ATLAS-COHERENCE-IDEMPOTENT.

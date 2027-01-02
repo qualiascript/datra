@@ -9,11 +9,15 @@ module Main (main) where
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
 import qualified Atlas.Ownership as AtlasOwnership
+import Atlas.Materialization (atlasHomSize)
 import Atlas.Morphism (composeAtlasMorphismActions, identityAtlasMorphismAction)
+import Atlas.Presheaf (presheafCompose)
+import qualified Atlas.Morphism.Complete as MorphismComplete
 import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
 import AtlasConfederation
 import AtlasFederation
+import AtlasMapFederation
 import qualified EllipsisNatural
 import NaturalEncoding (encodeNaturalList, pairNatural)
 import NaturalRange (upwards)
@@ -162,6 +166,7 @@ testTree =
         , testCase "restricted data transformations" testRestrictedDataTransformations
         , testCase "horizontal sum survey lookups" testSurveyLookups
         , testCase "forget stable confederal data" testForgetStableConfederalData
+        , testCase "stable confederal Fubini" testStableConfederalFubini
         , testCase "stable confederal Kleisli syntax" testStableConfederalKleisliSyntax
         , testCase "charter" testCharter
         , testCase "charter canonicalizes duplicate decoder codes" testCharterCanonicalCodes
@@ -320,6 +325,67 @@ testIdentityInsertion = do
       && isNothing (unrank bools 3)
     )
 
+-- With the two natural ranks below, a raw record can have the input
+-- datum and the other rank. The public stable map and its hom projection
+-- must agree on which field is used, including a failed lookup.
+checkDominionTraversal
+  :: Atlas a s d o f
+  -> AtlasMap (AtlasObject a s d)
+  -> (forall src. DominionAtlas src () -> DomanialInsertion () Natural
+        -> StableAtlasTransversal (DominionAtlasObject src ()) (AtlasObject a s d))
+  -> (CoalitionElement.CoalitionData a s d -> Natural)
+  -> Natural -> Natural -> IO ()
+checkDominionTraversal target targetMap assemble select input other =
+  withDominionAtlas unitDominion $ \source ->
+  OwnedPageElement.withOriginPageElement (atlasPageElements target) $ \owned -> do
+    let origin = OwnedPageElement.ownedPageElement owned
+        values = atlasDataAt target origin
+        sourceAtlas = dominionAtlas source
+        witness = atlasWitness target
+        exact n = if n == input then Just () else Nothing
+    case (unrank values input, unrank values other) of
+      (Just datum, Just offDatum) -> do
+        let offWitness = atlasMapCoversDatum targetMap origin offDatum
+            off = CoalitionElement.coalitionElement target owned offDatum offWitness
+            mismatched = CoalitionElement.coalitionElement target owned datum offWitness
+            datumRank element = withCoalitionElement element $ \cell value ->
+              rank (atlasDataAt target cell) value
+        assert "the raw traversal target has different stored and cached ranks"
+          (datumRank mismatched == input && coalitionElementRank mismatched == other
+            && not (CoalitionElement.coalitionElementValid target mismatched)
+            && CoalitionElement.coalitionElementValid target off)
+        forM_ [exact, const (Just ())] $ \decode -> do
+          let arrow = assemble source (domanialInsertion (const input) decode (const ()))
+              viaHom = domIncToCoa source witness arrow
+              image = applyInsertion viaHom ()
+              recover element = do
+                let expected = decode (select element)
+                    raw = stableCoalitionRawPreimage arrow element
+                assert "the stable inverse and hom inverse preserve the original lookup"
+                  (preimage viaHom element == expected
+                    && fmap (CoalitionElement.coalitionElementValid sourceAtlas) raw ==
+                         fmap (const True) expected)
+          assert "the assembled traversal retains the input datum at the target origin"
+            (CoalitionElement.coalitionElementValid target image
+              && datumRank image == input && coalitionElementRank image == input
+              && withCoalitionElement image (\cell _ -> sameOccurrenceObservations cell origin))
+          mapM_ recover [image, off, mismatched]
+          withPageElement (atlasOriginCell sourceAtlas) $ \sourceCell ->
+            withDomanialComponentInverse
+              (dominionComponentInverse source witness arrow (RawPageElement.SomePageElement sourceCell)) $
+              \from to accepts backward _ -> do
+                assert "the component keeps both owning origins"
+                  (sameOccurrenceObservations sourceCell from && sameOccurrenceObservations origin to)
+                forM_ [input, other] $ \n ->
+                  case unrank (atlasDataAt target to) n of
+                    Just value -> assert "the component preserves the supplied datum inverse"
+                      (accepts value && fmap dominionCellDataValue (backward value) == decode n)
+                    Nothing -> fail "missing traversal component datum"
+      _ -> fail "missing traversal origin datum"
+
+unitDominion :: Dominion ()
+unitDominion = dominion (const 0) (\n -> if n == 0 then Just () else Nothing) (const ())
+
 testRankedDominionAtlas :: IO ()
 testRankedDominionAtlas =
   withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
@@ -353,6 +419,8 @@ testRankedDominionAtlas =
             assert "ranked region membership rejects data at another rank"
               (not (atlasAcceptsDatum valueAtlas other (coerce regionDatum)))
         _ -> fail "Ranked Dominion lost a populated cell"
+  checkDominionTraversal valueAtlas (rankedDominionAtlasMap ranked)
+    (\source -> rankedDominionInsertionTraversal source ranked) coalitionElementRank 0 1
   assert "ranked dominion coalition elements retain target ranks"
     (coalitionElementRank
       (rankedDominionCoalitionElement ranked 37) == 37)
@@ -528,6 +596,9 @@ testChainedDominionAtlas = do
             (atlasPageElements valueAtlas) 1 (finiteOrdinal position) of
               Just _ -> True
               Nothing -> False
+    checkDominionTraversal valueAtlas (chainedDominionAtlasMap owner)
+      (\source i -> chainedDominionInsertionTraversal owner i source)
+      ChainedCoalition.chainedCoalitionValue 3 4
     assert "a chained dominion Atlas uses the supplied finite order type"
       ( atlasCardinality valueAtlas == 2
         && finalContains 0
@@ -945,6 +1016,9 @@ testPageElements =
                     ( pageElementPage five == 2
                       && pageElementPosition five == finiteOrdinal 5
                     )
+                  assert "the final ChainIndex and native lookup select the same occurrence"
+                    (withPageElement (lastPageElement elements (chainIndexOf (lastChain threePageFolio) 5))
+                      (sameOccurrenceObservations five))
                   assert "cell occurrence eliminates its hidden carrier safely"
                     (withPageElementValue trueCell
                       chainPosition
@@ -1024,6 +1098,11 @@ testStoredFolioConvention = do
             in (pageElementPage source, pageElementPosition source,
                 cellObservation source)
       cellAt page = Just (page, finiteOrdinal 0, (finiteOrdinal 1, finiteOrdinal 0))
+  pageElements onePage $ \elements ->
+    withPageElement (originPageElement elements) $ \origin ->
+      assert "the final singleton value is the original cell"
+        (withPageElement (lastPageElement elements (chainIndexOf unitChain ()))
+          (sameOccurrenceObservations origin))
   assert "a singleton folio stores one page"
     (folioLength onePage == 1)
   assert "an identity transition adds a stored page"
@@ -1085,6 +1164,15 @@ testOwnedPageElements = do
     mapM_ (\page -> assert "one-page native ownership retains the complete origin through padding"
       (at page == Just (origin, origin))) [0, 1, 100]
 
+atlasLookupRecovers :: Atlas a s d o f -> OwnedPageElement.OwnedPageElement s object -> Bool
+atlasLookupRecovers owner owned =
+  let elements = atlasPageElements owner
+      raw = AtlasOwnership.atlasOwnedElement owner owned
+  in OwnedPageElement.ownedPageElementLookup elements owned `seq`
+    case pageElementIndex elements (pageElementPage raw) (pageElementPosition raw) of
+      Nothing -> False
+      Just index -> withPageElement (atlasPageCell owner index) (sameOccurrenceObservations raw)
+
 testAtlasOwnedElements :: IO ()
 testAtlasOwnedElements =
   pagination threePageFolio $ \pages ->
@@ -1117,10 +1205,23 @@ testAtlasOwnedElements =
             (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0)))
 
         let elements = atlasPageElements owner
+        assert "Atlas lookup recovers the complete padded and normalized cells"
+          (OwnedPageElement.withIndexedPageElement elements 100 (finiteOrdinal 5)
+            (\_ owned -> atlasLookupRecovers owner owned
+              && atlasLookupRecovers owner (AtlasOwnership.normalizeAtlasOwnedElement owner owned)) == Just True)
+        assert "Atlas origin lookup and construction select the same complete cell"
+          (OwnedPageElement.withOriginPageElement elements $ \owned ->
+            atlasLookupRecovers owner owned && withPageElement (atlasOriginCell owner)
+              (sameOccurrenceObservations (AtlasOwnership.atlasOwnedElement owner owned)))
+        assert "Atlas page selection keeps the intermediate chain before padding"
+          (map (\n -> withAtlasPageChain owner n chainOrderType) [0, 1, 2, 100]
+            == [chainOrderType unitChain, chainOrderType boolChain, chainOrderType spine, chainOrderType spine])
         case (pageElementIndex elements 100 (finiteOrdinal 5),
+              pageElementIndex elements 2 (finiteOrdinal 4),
               pageElementIndex elements 1 (finiteOrdinal 1)) of
-          (Just high, Just low) ->
+          (Just high, Just lower, Just low) ->
             withPageElement (pageElement high) $ \padded ->
+            withPageElement (pageElement lower) $ \earlier ->
             withPageElement (pageElement low) $ \intermediate -> do
               let witness = atlasWitness owner
                   morphism = identityAtlasMorphism owner
@@ -1129,6 +1230,24 @@ testAtlasOwnedElements =
                   agrees packed = withPageElementArrow packed $ \mapped ->
                     sameOccurrenceObservations (arrowSource mapped) normalized
                       && sameOccurrenceObservations (arrowTarget mapped) intermediate
+              let absent = padded { RawPageElement.pageElementTrace = [] }
+              assert "Atlas order uses the common page and requires both trace positions"
+                ( atlasElementLT owner earlier padded
+                  && not (atlasElementLT owner padded earlier)
+                  && not (atlasElementLT owner intermediate padded)
+                  && not (atlasElementLT owner padded intermediate)
+                  && not (atlasElementLT owner earlier absent)
+                  && not (atlasElementLT owner absent earlier)
+                )
+              let replacement = padded { RawPageElement.pageElementCell = RawPageElement.pageElementCell intermediate }
+              assert "an unchanged padded trace cannot certify a different payload"
+                (pageElementTraceValid elements replacement
+                  && withPageElement (atlasPageCell owner high) (\selected ->
+                       sameOccurrenceObservations selected padded
+                         && not (sameOccurrenceObservations selected replacement))
+                  && withAtlasCellTrace owner 100 (RawPageElement.pageElementTrace replacement)
+                       (\selected -> sameOccurrenceObservations selected padded
+                         && not (sameOccurrenceObservations selected replacement)) == Just True)
               assert "Atlas identity evaluates a padded arrow on the full spine"
                 ( agrees (mapAtlasMorphismArrow morphism edge)
                   && agrees (mapPaginationArrow (atlasMorphismPagination morphism) edge)
@@ -1435,14 +1554,15 @@ testDataTransversal =
     (const ())
     (\_ _ _ -> ())
 
-incrementDataTransversal
-  :: DataTransversalHom TestRestrictedDataValues TestRestrictedDataValues
-incrementDataTransversal =
+testTransversalEndomorphism
+  :: (Natural -> Natural)
+  -> DataTransversalHom TestRestrictedDataValues TestRestrictedDataValues
+testTransversalEndomorphism change =
   dataTransversalHom
     testDataTransversal
     testDataTransversal
     (\(TestRestrictedDataValue value) ->
-      TestRestrictedDataValue (value + 1))
+      TestRestrictedDataValue (change value))
     (\_ _ -> ())
 
 testStableDataTransversal
@@ -1474,27 +1594,30 @@ testStableConfederalData =
     (const ())
     (\_ _ _ -> ())
 
-incrementStableConfederalData
-  :: StableConfederalDataHom
-       TestRestrictedDataValues TestRestrictedDataValues
-incrementStableConfederalData =
+testConfederalEndomorphism
+  :: (Natural -> Natural)
+  -> StableConfederalDataHom TestRestrictedDataValues TestRestrictedDataValues
+testConfederalEndomorphism change =
   stableConfederalDataHom
     testStableConfederalData
     testStableConfederalData
-    (\(TestRestrictedDataValue value) ->
-      TestRestrictedDataValue (value + 1))
+    (\(TestRestrictedDataValue value) -> TestRestrictedDataValue (change value))
     (\_ _ -> ())
+
+incrementStableConfederalData, doubleStableConfederalData
+  :: StableConfederalDataHom TestRestrictedDataValues TestRestrictedDataValues
+incrementStableConfederalData = testConfederalEndomorphism (+ 1)
+doubleStableConfederalData = testConfederalEndomorphism (* 2)
 
 horizontalSumComponents
   :: HorizontalSumValue
        TestRestrictedDataValues TestRestrictedDataValues object
   -> (Natural, Natural)
-horizontalSumComponents
-  (HorizontalSumValue
-    _ _ _
-    (TestRestrictedDataValue left)
-    (TestRestrictedDataValue right)) =
-      (left, right)
+horizontalSumComponents value =
+  withHorizontalSumValue value $
+    horizontalSumObserver testStableConfederalData testStableConfederalData
+      (\(HorizontalSumGenerator (Survey _ _ _ (TestRestrictedDataValue x) (TestRestrictedDataValue y))) -> (x, y))
+      (const ())
 
 data IdentityStableConfederalValues values
 
@@ -1547,8 +1670,9 @@ identityStableConfederalEndofunctor =
   stableConfederalDataEndofunctor
     identityStableConfederalObject
     identityStableConfederalArrow
-    (const ())
-    (\_ _ _ _ _ -> ())
+    (\_ (IdentityStableConfederalValue _) -> ())
+    (\_ _ _ second first (IdentityStableConfederalValue value) ->
+      stableConfederalDataHomComposition second first value)
 
 identityStableConfederalUnit
   :: StableConfederalData values
@@ -1587,39 +1711,42 @@ identityStableConfederalFubini
        (IdentityStableConfederalValues
          (HorizontalSumValues left right))
 identityStableConfederalFubini left right =
-  stableConfederalDataHom
-    ( identityStableConfederalObject left
-      |+| identityStableConfederalObject right
-    )
-    (identityStableConfederalObject (left |+| right))
-    (\(HorizontalSumValue
-        leftConfederation
-        rightConfederation
-        represented
-        (IdentityStableConfederalValue leftValue)
-        (IdentityStableConfederalValue rightValue)) ->
-          IdentityStableConfederalValue
-            (HorizontalSumValue
-              leftConfederation
-              rightConfederation
-              represented
-              leftValue
-              rightValue))
-    (\_ _ -> ())
+  composeStableConfederalDataHoms
+    (identityStableConfederalUnit (left |+| right))
+    (horizontalSumHom
+      (identityStableConfederalObject left) (identityStableConfederalObject right)
+      left right (unwrap left) (unwrap right))
+  where
+    unwrap :: StableConfederalData v -> StableConfederalDataHom (IdentityStableConfederalValues v) v
+    unwrap action =
+      stableConfederalDataHom (identityStableConfederalObject action) action
+        (\(IdentityStableConfederalValue value) -> value) (\_ _ -> ())
 
 identityStableConfederalMonad
   :: CommutativeStableConfederalDataMonad
        IdentityStableConfederalValues
 identityStableConfederalMonad =
   commutativeStableConfederalDataMonad
-    identityStableConfederalEndofunctor
-    identityStableConfederalUnit
-    identityStableConfederalMultiplication
+    (stableConfederalDataMonad
+      identityStableConfederalEndofunctor
+      identityStableConfederalUnit
+      identityStableConfederalMultiplication
+      (\_ _ _ _ -> ())
+      (\_ _ _ (IdentityStableConfederalValue (IdentityStableConfederalValue _)) -> ())
+      (\_ (IdentityStableConfederalValue _) -> ())
+      (\_ (IdentityStableConfederalValue _) -> ())
+      (\_ (IdentityStableConfederalValue (IdentityStableConfederalValue (IdentityStableConfederalValue _))) -> ()))
     identityStableConfederalFubini
-    (const ())
-    (const ())
-    (const ())
-    (\_ _ -> ())
+    (\_ _ _ _ _ _ _ (IdentityStableConfederalValue _) _ (IdentityStableConfederalValue _) -> ())
+    (\_ _ _ _ _ _ -> ())
+    (\_ _ _ (IdentityStableConfederalValue (IdentityStableConfederalValue _))
+           _ (IdentityStableConfederalValue (IdentityStableConfederalValue _)) -> ())
+    (\_ _ _ _ agree i (IdentityStableConfederalValue x) -> agree i x)
+    (\_ _ _ _ agree i (IdentityStableConfederalValue x) -> agree i x)
+    (\_ _ _ _ _ _ agree i (IdentityStableConfederalValue x) j (IdentityStableConfederalValue y)
+                      k (IdentityStableConfederalValue z) -> agree i x j y k z)
+    (\_ _ _ _ _ agree i (IdentityStableConfederalValue x) j (IdentityStableConfederalValue y) ->
+      agree i x j y)
 
 incrementIdentityStableConfederalKleisli
   :: StableConfederalDataKleisliHom
@@ -1652,6 +1779,106 @@ identityHorizontalSumComponents
 identityHorizontalSumComponents
   (IdentityStableConfederalValue value) = horizontalSumComponents value
 
+-- Read two constant reports through the public, lookup-invariant eliminator.
+observeTestPair
+  :: StableConfederalData a -> StableConfederalData b
+  -> (forall x y. StableConfederalDataValue a x -> StableConfederalDataValue b y -> Natural)
+  -> StableConfederalDataHom (HorizontalSumValues a b) TestRestrictedDataValues
+observeTestPair l r readPair =
+  stableConfederalDataHom (horizontalSum l r) testStableConfederalData
+    (\p -> withHorizontalSumValue p $
+      horizontalSumObserver l r
+        (\(HorizontalSumGenerator (Survey _ _ _ x y)) -> TestRestrictedDataValue (readPair x y))
+        (const ()))
+    (\_ _ -> ())
+
+testStableConfederalFubini :: IO ()
+testStableConfederalFubini = do
+  let k = identityStableConfederalMonad
+      a = testStableConfederalData
+      office = emptyAtlasConfederation
+      two = atlasHorizontalSum office office
+      ab = horizontalSum a a
+      ta = mapMonadObject k a
+      x = TestRestrictedDataValue 11
+      y = TestRestrictedDataValue 17
+      unit = stableConfederalReturn k a
+      p = mapStableConfederalDataHom unit x
+      q = mapStableConfederalDataHom unit y
+      z = mapStableConfederalDataHom unit (TestRestrictedDataValue 23)
+      pair = horizontalSumValueAt office office p q
+      comparison = stableConfederalFubini k a a
+      xy = mapStableConfederalDataHom comparison pair
+      yx = mapStableConfederalDataHom comparison (horizontalSumValueAt office office q p)
+      yz = mapStableConfederalDataHom comparison (horizontalSumValueAt office office q z)
+      pp = mapStableConfederalDataHom (stableConfederalReturn k ta) p
+      qq = mapStableConfederalDataHom (stableConfederalReturn k ta) q
+      leftUnit = observeTestPair emptyMap a (\_ (TestRestrictedDataValue n) -> n)
+      rightUnit = observeTestPair a emptyMap (\(TestRestrictedDataValue n) _ -> n)
+      packLeft = observeTestPair ab a (\v (TestRestrictedDataValue c) ->
+        let (i, j) = horizontalSumComponents v in 10000 * i + 100 * j + c)
+      packRight = observeTestPair a ab (\(TestRestrictedDataValue i) v ->
+        let (j, c) = horizontalSumComponents v in 10000 * i + 100 * j + c)
+      forward = observeTestPair a a (\(TestRestrictedDataValue i) (TestRestrictedDataValue j) -> 100 * i + j)
+      backward = observeTestPair a a (\(TestRestrictedDataValue j) (TestRestrictedDataValue i) -> 100 * i + j)
+      empty = mapStableConfederalDataHom (stableConfederalReturn k emptyMap) emptyMapPoint
+      leftValue = mapStableConfederalDataHom (stableConfederalFubini k emptyMap a)
+        (horizontalSumValueAt office office empty p)
+      rightValue = mapStableConfederalDataHom (stableConfederalFubini k a emptyMap)
+        (horizontalSumValueAt office office p empty)
+      xyzLeft = mapStableConfederalDataHom (stableConfederalFubini k ab a)
+        (horizontalSumValueAt two office xy z)
+      xyzRight = mapStableConfederalDataHom (stableConfederalFubini k a ab)
+        (horizontalSumValueAt office two p yz)
+      observe source arrow = mapStableConfederalDataHom (stableConfederalFmap k source a arrow)
+      thenLeft = composeStableConfederalDataHoms unit incrementStableConfederalData
+      thenRight = composeStableConfederalDataHoms unit doubleStableConfederalData
+      together = composeStableConfederalDataHoms comparison (horizontalSumHom a a ta ta thenLeft thenRight)
+      result = mapStableConfederalDataHom (stableConfederalBind k ab ab comparison together) pair
+      separate = mapStableConfederalDataHom comparison
+        (horizontalSumValueAt office office
+          (mapStableConfederalDataHom (stableConfederalBind k a a unit thenLeft) x)
+          (mapStableConfederalDataHom (stableConfederalBind k a a unit thenRight) y))
+  stableConfederalFubiniNatural k a a a a incrementStableConfederalData doubleStableConfederalData
+    office p office q `seq` stableConfederalFubiniPure k a a office x office y `seq`
+    stableConfederalFubiniJoin k a a office pp office qq `seq` pure ()
+  stableConfederalFubiniLeftUnit k a a leftUnit identityStableConfederalDataHom
+    (\_ _ -> ()) office p `seq`
+    stableConfederalFubiniRightUnit k a a rightUnit identityStableConfederalDataHom
+      (\_ _ -> ()) office p `seq` pure ()
+  stableConfederalFubiniAssoc k a a a a packLeft packRight (\_ _ _ _ _ _ -> ())
+    office p office q office z `seq`
+    stableConfederalMonadCommutativity k a a a forward backward (\_ _ _ _ -> ())
+      office p office q `seq` pure ()
+  stableConfederalInterchange k a a a a unit unit thenLeft thenRight office x office y `seq` pure ()
+  assert "return and join preserve both reports"
+    (identityHorizontalSumComponents xy == (11, 17)
+      && identityHorizontalSumComponents
+        (mapStableConfederalDataHom (stableConfederalReturn k ab) (horizontalSumValueAt office office x y))
+          == (11, 17)
+      && identityHorizontalSumComponents
+        (mapStableConfederalDataHom (stableConfederalJoin k ab)
+          (mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum ta ta) (mapMonadObject k ab) comparison)
+            (mapStableConfederalDataHom (stableConfederalFubini k ta ta)
+              (horizontalSumValueAt office office pp qq)))) == (11, 17))
+  assert "the empty report is a unit on either side"
+    (identityStableConfederalNatural (observe (horizontalSum emptyMap a) leftUnit leftValue) == 11
+      && identityStableConfederalNatural (observe (horizontalSum a emptyMap) rightUnit rightValue) == 11
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasLeftUnitorHom office) p) == 11
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasRightUnitorHom office) p) == 11)
+  assert "association retains all three reports in order"
+    (identityStableConfederalNatural (observe (horizontalSum ab a) packLeft xyzLeft) == 111723
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasAssociatorHom office office office)
+        (observe (horizontalSum a ab) packRight xyzRight)) == 111723)
+  assert "exchange reverses the slots before the reverse observation"
+    (identityStableConfederalNatural (observe ab forward xy) == 1117
+      && identityStableConfederalNatural (observe ab forward yx) == 1711
+      && identityStableConfederalNatural (mapStableConfederalData ta (atlasBraiderHom office office)
+        (observe ab backward yx)) == 1117)
+  assert "joint bind and the two independent binds agree"
+    (identityHorizontalSumComponents result == (12, 34)
+      && identityHorizontalSumComponents separate == (12, 34))
+
 testStableConfederalKleisliSyntax :: IO ()
 testStableConfederalKleisliSyntax = do
   let object = testStableConfederalData
@@ -1659,11 +1886,17 @@ testStableConfederalKleisliSyntax = do
       stepProgram =
         Kleisli.step object incrementIdentityStableConfederalKleisli
       liftedProgram =
-        Kleisli.lift object incrementStableConfederalData
+        Kleisli.lift object doubleStableConfederalData
       qualifiedDoProgram = Kleisli.do
         identityProgram
         stepProgram
         liftedProgram
+      wrapped = identityStableConfederalObject object
+      throughWrapper = Kleisli.do
+        stepProgram
+        Kleisli.lift wrapped (identityStableConfederalUnit object)
+        Kleisli.lift wrapped (identityStableConfederalArrow object object doubleStableConfederalData)
+        Kleisli.step object (stableConfederalKleisliHom Category.id)
       forwardComposition =
         identityProgram Kleisli.>=> stepProgram Kleisli.>=> liftedProgram
       reverseComposition =
@@ -1685,14 +1918,51 @@ testStableConfederalKleisliSyntax = do
           (mapStableConfederalKleisliHom
             (Kleisli.run identityStableConfederalMonad program)
             (TestRestrictedDataValue 29 :: TestRestrictedDataValue ()))
+  let effect = identityStableConfederalMonad
+      sample = TestRestrictedDataValue 29 :: TestRestrictedDataValue ()
+      incrementK = incrementIdentityStableConfederalKleisli
+      doubleK = stableConfederalKleisliHom
+        (composeStableConfederalDataHoms (stableConfederalReturn effect object) doubleStableConfederalData)
+      wrapK = stableConfederalKleisliHom
+        (composeStableConfederalDataHoms (stableConfederalReturn effect wrapped) (identityStableConfederalUnit object))
+      finishK = stableConfederalKleisliHom (identityStableConfederalArrow object object doubleStableConfederalData)
+      runArrow h = identityStableConfederalNatural (mapStableConfederalKleisliHom h sample)
+      leftPath = composeStableConfederalKleisliHoms effect wrapped object finishK
+        (composeStableConfederalKleisliHoms effect object wrapped wrapK incrementK)
+      rightPath = composeStableConfederalKleisliHoms effect object object
+        (composeStableConfederalKleisliHoms effect wrapped object finishK wrapK) incrementK
+  stableConfederalKleisliEvaluateReturn effect object sample `seq`
+    stableConfederalKleisliEvaluateCompose effect object object doubleK incrementK sample `seq`
+    stableConfederalKleisliBetween effect object object wrapped wrapK incrementK `seq` pure ()
+  stableConfederalKleisliLeftIdentity effect object incrementK sample `seq`
+    stableConfederalKleisliRightIdentity effect object object incrementK sample `seq`
+    stableConfederalKleisliAssociativity effect object wrapped object finishK wrapK incrementK sample `seq` pure ()
+  assert "Kleisli composition preserves its intermediate action and evaluation order"
+    (runArrow leftPath == 60 && runArrow rightPath == 60
+      && runArrow (stableConfederalKleisliBind effect object object doubleK incrementK) == 59
+      && runArrow (stableConfederalKleisliHom (stableConfederalKleisliArrow incrementK)) == 30)
+  Kleisli.runStep effect object incrementK `seq`
+    Kleisli.runReturn effect object `seq`
+    Kleisli.runLift effect object doubleStableConfederalData `seq`
+    Kleisli.runSequence effect stepProgram liftedProgram `seq`
+    Kleisli.returnFirst effect object stepProgram sample `seq`
+    Kleisli.returnLast effect stepProgram sample `seq`
+    Kleisli.liftCompose effect object object doubleStableConfederalData doubleStableConfederalData sample `seq`
+    Kleisli.sequenceAssoc effect stepProgram (Kleisli.step wrapped wrapK) (Kleisli.step object finishK) sample `seq`
+    assert "Kleisli syntax lifts a composite at the stored target"
+      (evaluate (liftedProgram Kleisli.>=> liftedProgram) == 116
+        && evaluate (Kleisli.lift object (composeStableConfederalDataHoms doubleStableConfederalData doubleStableConfederalData)) == 116)
   assert "Kleisli syntax return is the identity"
     (evaluate identityProgram == 29)
   assert "Kleisli syntax introduces an existing Kleisli arrow"
     (evaluate stepProgram == 30)
   assert "Kleisli syntax lifts a base-category arrow"
-    (evaluate liftedProgram == 30)
+    (evaluate liftedProgram == 58)
   assert "qualified do sequences Kleisli arrows from left to right"
-    (evaluate qualifiedDoProgram == 31)
+    (evaluate qualifiedDoProgram == 60
+      && evaluate (liftedProgram Kleisli.>=> stepProgram) == 59)
+  assert "Kleisli sequencing retains a distinct intermediate carrier"
+    (evaluate throughWrapper == 60)
   assert "forward Kleisli composition agrees with qualified do"
     (evaluate forwardComposition == evaluate qualifiedDoProgram)
   assert "reverse Kleisli composition agrees with qualified do"
@@ -1703,7 +1973,7 @@ testStableConfederalKleisliSyntax = do
 testAtlasMembership :: IO ()
 testAtlasMembership =
   pagination (singletonFolio unitChain) $ \valuePagination ->
-    let membership = atlasMembership (\_ (TestCellData value) -> even value)
+    let accepts _ (TestCellData value) = even value
         dataAt _ = dominion
           (\(TestCellData value) -> value)
           (\value -> if even value then Just (TestCellData value) else Nothing)
@@ -1712,8 +1982,19 @@ testAtlasMembership =
           (\(TestCellData value) -> TestCellData value)
           (\(TestCellData value) -> Just (TestCellData value))
           (const ())
-    in atlas valuePagination (atlasRestrictedDataAction (paginationPageElements valuePagination) membership dataAt mapData)
-      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \valueAtlas -> do
+        cells = paginationPageElements valuePagination
+        action = atlasPredicateDataAction cells accepts dataAt mapData
+        presentation = atlasPresentationForPredicate valuePagination accepts action
+          testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw
+    in do
+      atlas valuePagination (atlasRestrictedDataAction cells (atlasMembership accepts) dataAt mapData)
+        testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw check
+      atlasForPredicate valuePagination accepts action
+        testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw check
+      withAtlasPresentation presentation check
+  where
+    check :: Atlas a s TestCellData o f -> IO ()
+    check valueAtlas = do
         mapM_ (\page ->
           case pageElementIndex (atlasPageElements valueAtlas) page (finiteOrdinal 0) of
             Nothing -> fail "missing restricted Atlas cell"
@@ -1727,7 +2008,16 @@ testAtlasMembership =
                   && isNothing (unrank (atlasDataAt valueAtlas cell) 3))
               assert "coherence preserves accepted data"
                 (normalizeAtlasDatum valueAtlas cell (TestCellData 2) == TestCellData 2)
-              let packed = atlasCellDominion valueAtlas cell
+              let normalization = atlasNormalizationArrow valueAtlas cell
+                  normalized = normalizePageElement (atlasPageElements valueAtlas) cell
+                  packed = atlasCellDominion valueAtlas cell
+              assert "the normalization arrow keeps the input and targets the normalized cell"
+                (sameOccurrenceObservations (arrowSource normalization) cell
+                  && sameOccurrenceObservations (arrowTarget normalization) normalized)
+              assert "normalization retains transport and its chosen inverse"
+                (applyInsertion (mapAtlasData valueAtlas normalization) (TestCellData 2) == TestCellData 2
+                  && preimage (mapAtlasData valueAtlas (normalizeAtlasArrow valueAtlas normalization))
+                       (TestCellData 2) == Just (TestCellData 2))
               atlasCellDominionObservation valueAtlas cell
                 (\selected carrier -> sameOccurrenceObservations selected cell
                   && dominionMembership carrier (TestCellData 2)) `seq` pure ()
@@ -1834,13 +2124,18 @@ doubleTestCellData
   :: DomanialInsertion
        (TestCellData source)
        (TestCellData target)
-doubleTestCellData =
+doubleTestCellData = doubleWithOddPreimage Nothing
+
+doubleWithOddPreimage
+  :: Maybe Natural
+  -> DomanialInsertion (TestCellData source) (TestCellData target)
+doubleWithOddPreimage oddPreimage =
   domanialInsertion
     (\(TestCellData value) -> TestCellData (value * 2))
     (\(TestCellData value) ->
       if even value
         then Just (TestCellData (value `div` 2))
-        else Nothing)
+        else TestCellData <$> oddPreimage)
     (const ())
 
 testAtlasIdentityLaw
@@ -1958,16 +2253,32 @@ testAtlas =
                         applyInsertion
                           (mapAtlasData valueAtlas paddedToOrigin)
                           (TestCellData 11)
+                  let suppliedData = atlasActionDataAt dataAction padded
+                      suppliedMap = atlasActionMap dataAction paddedToOrigin
+                  assert "unrestricted Atlas callbacks retain the padded occurrence and both misses"
+                    ( atlasMembershipAccepts (atlasActionMembership dataAction) padded (TestCellData 3)
+                      && rank suppliedData (TestCellData 3) == 103
+                      && applyInsertion suppliedMap (TestCellData 3) == TestCellData 103
+                      && unrank suppliedData 103 == Just (TestCellData 3)
+                      && preimage suppliedMap (TestCellData 103) == Just (TestCellData 3)
+                      && isNothing (unrank suppliedData 99)
+                      && isNothing (preimage suppliedMap (TestCellData 99))
+                    )
                   assert "atlas arrow action uses canonical endpoints"
                     ( pageElementPage (arrowSource normalizedArrow) == 0
                       && pageElementPage (arrowTarget normalizedArrow) == 0
                       && mappedDatum == TestCellData 11
                     )
-                  assert "atlas data coherence is operationally identity"
-                    ( normalizeAtlasDatum
-                        valueAtlas padded (TestCellData 13)
-                        == TestCellData 13
-                    )
+                  let coherence = atlasNormalizationArrow valueAtlas padded
+                      coherenceMap = mapAtlasData valueAtlas coherence
+                      datum = TestCellData 13
+                  atlasCoherenceWitness valueAtlas padded coherence datum `seq`
+                    assert "the stored normalization arrow and coherence agree in both directions"
+                      ( normalizeAtlasDatum valueAtlas padded datum == datum
+                        && applyInsertion coherenceMap datum == datum
+                        && preimage coherenceMap datum == Just datum
+                        && preimage (atlasDataCoherence valueAtlas padded) datum == Just datum
+                      )
                   withAtlasPageChain valueAtlas 100 $ \pageChain ->
                     assert "atlas pages expose the padded final chain"
                       (chainOrderType pageChain == chainOrderType unitChain)
@@ -2140,11 +2451,7 @@ testAtlas =
                               )
                       let doubling = atlasMorphism
                             (atlasMorphismAction identityAtlasObjectMap valueAtlas targetAtlas id
-                              (const (domanialInsertion
-                                (\(TestCellData input) -> TestCellData (2 * input))
-                                (\(TestCellData output) ->
-                                  if even output then Just (TestCellData (output `div` 2)) else Nothing)
-                                (const ())))
+                              (const doubleTestCellData)
                               (\_ _ -> ()) (\_ _ -> ()))
                           shifting = atlasMorphism
                             (atlasMorphismAction identityAtlasObjectMap targetAtlas targetAtlas id
@@ -2180,6 +2487,27 @@ testAtlas =
                       MorphismData.withCompositeAtlasMorphismDataActions shifting doubling $ \second first _ _ _ ->
                         checkCompleteImage
                           (MorphismData.mapAtlasMorphismActionData (composeAtlasMorphismActions second first) padded)
+                      -- Both stages double. Only their chosen inverses distinguish
+                      -- the actions. The outer decoder sends 53 to 19, then the
+                      -- inner decoder sends 19 to 7. Reversing them gives 19.
+                      let aliasDouble oddResult = atlasMorphism
+                            (atlasMorphismAction identityAtlasObjectMap valueAtlas valueAtlas id
+                              (const (doubleWithOddPreimage (Just oddResult)))
+                              (\_ _ -> ()) (\_ _ -> ()))
+                          aliasComposite = composeAtlasMorphisms (aliasDouble 19) (aliasDouble 7)
+                          packet = MorphismComplete.completeAtlasMorphismAction aliasComposite
+                      forM_ [ ("normalized composition", aliasComposite)
+                            , ("complete primitive", MorphismComplete.completeMorphismPrimitive packet)
+                            , ("selected action", withAtlasMorphismAction aliasComposite (\action _ -> atlasMorphism action))
+                            ] $ \(route, morphism) ->
+                        withAtlasMorphismImage (mapAtlasMorphismData morphism padded) $ \stored ->
+                          let component = ownedInsertionMapping stored in
+                          assert (route ++ " retains successful off-image preimages in reverse order")
+                            ( pageElementPage (ownedInsertionTarget stored) == 0
+                              && applyInsertion component (TestCellData 13) == TestCellData 52
+                              && preimage component (TestCellData 52) == Just (TestCellData 13)
+                              && preimage component (TestCellData 53) == Just (TestCellData 7)
+                            )
                       let inputImage = TransversalPayload.TransversalImage padded (TestCellData 17)
                           firstImage = MaterializedImage.mapMaterializedTransversalImage
                             valueAtlas targetAtlas doubling inputImage
@@ -3259,6 +3587,20 @@ testAtlasConfederation =
                       leftWitness composedHom ()) `seq` pure ()
                   assert "Atlas-confederation component maps compose"
                     (componentCount == 2)
+                  let compose = composeAtlasConfederationHoms
+                      pathSize path = componentPrimitiveCount (mapAtlasConfederationComponent leftWitness path ())
+                      checkTriple h g f = do
+                        atlasConfederationHomAssociativity h g f `seq` pure ()
+                        assert "family composition reassociates without changing the selected path"
+                          (map pathSize [compose h (compose g f), compose (compose h g) f]
+                            == replicate 2 (sum (map pathSize [h, g, f])))
+                  atlasConfederationHomLeftIdentity composedHom `seq`
+                    atlasConfederationHomRightIdentity composedHom `seq`
+                    atlasConfederationHomRightIdentity identityHom `seq` pure ()
+                  checkTriple primitiveHom primitiveHom composedHom
+                  checkTriple identityHom primitiveHom composedHom
+                  checkTriple primitiveHom identityHom composedHom
+                  checkTriple primitiveHom composedHom identityHom
                   let step = mapAtlasConfederationComponent leftWitness primitiveHom ()
                       same = mapAtlasConfederationComponent leftWitness identityHom ()
                   assert "either identity preserves a wrapped primitive"
@@ -3432,12 +3774,66 @@ testAtlasConfederationRealization =
           && map (folioPageOrderType (atlasFolio result)) [0, 1, 2, 3, 4, 5, 8]
              == map finiteOrdinal [1, 2, 3, 5, 6, 7, 7])
 
+-- The Kan move can change the component path, but cannot change its tag.
+data TestReportTags (index :: Type)
+newtype TestReportTag index atlas = TestReportTag index
+type instance StableDataTransversalValue (TestReportTags index) atlas = TestReportTag index atlas
+
+testTagAction :: StableDataTransversal (TestReportTags index)
+testTagAction = stableDataTransversal (\_ (TestReportTag i) -> TestReportTag i)
+  (\_ -> ()) (\_ _ _ -> ())
+
+forgottenTag :: forall scope index atlas. AtlasFederation scope index -> ForgottenAtlasFederation scope index atlas -> index
+forgottenTag federation value =
+  let report = restrictStableConfederalDataToStableAtlases (embedAtlasFederation federation) (testTagAction @index)
+        (\restricted -> withRestrictedStableConfederalDataValue restricted $ \witness entry ->
+          withAtlasWitness witness $ \AtlasObjectEquality owner ->
+            withEmbeddedAtlasFederationValue entry $ \arrow ->
+              TestReportTag (mapAtlasConfederationIndex
+                (atlasConfederationWitness (singletonAtlasConfederation owner)) arrow ()))
+        (\_ _ _ -> ())
+  in withForgottenStableConfederalDataValue value report $
+       kanObserver (observedStableAction report) (\_ _ (TestReportTag i) -> i) (\_ _ _ _ _ -> ())
+
+checkForgottenTag :: AtlasFederation scope Bool -> Bool -> IO ()
+checkForgottenTag federation tag =
+  withAtlasConfederationComponent (atlasFederationComponent federation tag) $ \witness ->
+    withAtlasWitness witness $ \AtlasObjectEquality owner -> do
+      let source = singletonAtlasConfederation owner
+          route = atlasConfederationHom source (atlasFederationConfederation federation)
+            (const tag) (\() -> identityAtlasConfederationComponentHom
+              (atlasConfederationComponent source ()))
+          report = restrictedStableConfederalDataValue witness (embeddedAtlasFederationValue route)
+          original = forgottenStableConfederalDataValue Category.id report
+          moved = forgottenStableConfederalDataValue Category.id
+            (singletonStep (embedAtlasFederation federation) witness identityStableAtlasTransversal report)
+          action = forgetAtlasFederationToDataTransformation federation
+          pulled = mapDataTransformation action Category.id original
+          primitive = atlasHomFor AtlasObjectEquality AtlasObjectEquality (identityAtlasMorphism owner)
+          path = composeAtlasHoms primitive primitive
+          reindexed = presheafCompose identityAtlasHom path
+          symbolicValue = forgottenStableConfederalDataValue path report
+          reindexedValue = mapDataTransformation action path original
+      assert "the forgotten report keeps its actual tag through singleton and Atlas lookup"
+        (all ((== tag) . forgottenTag federation) [original, moved, pulled])
+      assert "a leading symbolic identity changes the path but preserves the observed tag"
+        (atlasHomSize path == 3 && atlasHomSize reindexed == 5
+          && all ((== tag) . forgottenTag federation) [symbolicValue, reindexedValue])
+
 testAtlasFederation :: IO ()
 testAtlasFederation = do
   let emptyFederation =
         atlasFederation
           emptyAtlasConfederation
           (\impossible _ -> absurd impossible)
+      -- A navigation would send the represented identity to a report
+      -- carrying a tag of the empty family.
+      emptyMapFamily = atlasMapFederation emptyFederation $ \n ->
+        absurd (forgottenTag emptyFederation (mapNavigation n (Yoneda Category.id)))
+      retained = atlasMapFederationAtlasFederation emptyMapFamily
+      action = dataTransformationMapDataTransformation (atlasMapFederationForgottenMap emptyMapFamily)
+  action `seq` assert "the forgotten map of the empty family retains its federation"
+    (isNothing (unrank (atlasFederationIndexDominion retained) 0))
   assert "the empty Atlas federation has no tags"
     (isNothing (unrank (atlasFederationIndexDominion emptyFederation) 0))
   forgetAtlasFederationTags emptyFederation $ \result ->
@@ -3468,36 +3864,105 @@ testAtlasFederation = do
             let component = componentPageCount . atlasConfederationComponent family
             assert "the selected component follows the supplied tag bijection"
               (component False == 2 && component True == 1)
+            let different = atlasFederation family $ \left _ ->
+                  if left then differentPageOrderTypes valueAtlas merged 1
+                          else differentPageOrderTypes merged valueAtlas 1
+                orderAt tag page =
+                  withAtlasConfederationComponent (atlasFederationComponent different tag) $ \owner ->
+                    withAtlasWitness owner $ \_ value -> folioPageOrderType (atlasFolio value) page
+                checkOrders i j = case atlasFederationEvidence different i j of
+                  Nothing -> False
+                  Just proof -> withAtlasSeparation proof
+                    (\l r n -> n == 1 && folioPageOrderType (atlasFolio l) n == orderAt i n
+                                      && folioPageOrderType (atlasFolio r) n == orderAt j n)
+                    (\_ _ _ _ _ -> False)
+            mapM_ (checkForgottenTag different) [False, True]
+            assert "the federation separates the actual owners on the first unequal page"
+              ( orderAt False 0 == orderAt True 0
+                && orderAt False 1 == finiteOrdinal 2 && orderAt True 1 == finiteOrdinal 1
+                && checkOrders False True && checkOrders True False
+                && atlasFederationSeparation different False True == Just (DifferentPageOrderTypes 1)
+                && atlasFederationSeparation different True False == Just (DifferentPageOrderTypes 1)
+                && withAtlasFederationResultingAtlas different atlasCardinality == 3
+              )
             let singleton = singletonAtlasConfederation valueAtlas
                 include = leftAtlasConfederationInclusion family singleton
                 swap = atlasBraiderHom family singleton
-                witness = atlasConfederationWitness family
-                route = swap Category.. include
-                endpoints tag =
-                  let path = mapAtlasConfederationComponent witness route tag
-                  in (mapAtlasConfederationIndex witness route tag,
-                      componentPageCount (atlasConfederationComponentSource path),
-                      componentPageCount (atlasConfederationComponentTarget path),
-                      componentPrimitiveCount path)
+                endpoints = observeFamilyRoute family (swap Category.. include)
             assert "braiding after inclusion retains the selected leaf at both ends"
               (endpoints False == (Right False, 2, 2, 0)
                 && endpoints True == (Right True, 1, 1, 0))
+            let primitive = singletonAtlasConfederationHom
+                  valueAtlas valueAtlas identityStableAtlasTransversal
+                pair = atlasHorizontalSum family singleton
+                twins = atlasHorizontalSum singleton singleton
+                source = atlasHorizontalSum pair singleton
+                summed = atlasHorizontalSumHom family singleton family singleton Category.id primitive
+                onTwins = atlasHorizontalSumHom singleton singleton singleton singleton primitive Category.id
+                before = atlasHorizontalSumHom pair singleton pair singleton summed Category.id
+                after = atlasHorizontalSumHom family twins family twins Category.id onTwins
+                (forward, backward) = atlasAssociator family singleton singleton
+                tags = [Left (Left False), Left (Left True), Left (Right ()), Right ()]
+                observe route = map (observeFamilyRoute source route) tags
+                expected = [(Left False, 2, 2, 0), (Left True, 1, 1, 0),
+                            (Right (Left ()), 1, 1, 1), (Right (Right ()), 1, 1, 0)]
+            assert "reassociation preserves both endpoints and the primitive on just one repeated leaf"
+              (observe (forward Category.. before) == expected
+                && observe (after Category.. forward) == expected)
+            assert "inverse reassociation restores every tag and the original paths"
+              (all (\tag -> observeFamilyRoute source (backward Category.. after Category.. forward) tag
+                             == observeFamilyRoute source before tag) tags)
             assert "retagging preserves the exact presentation and its depth"
               (atlasMergePresentationSize (atlasConfederationPresentation family) == 2
                 && forgetAtlasConfederationTags family atlasCardinality == 3)
         atlasConfederation twoTagDominion (twoTags atom) $ \confederation -> do
-          let federation =
-                atlasFederation confederation $ \_ _ ->
-                  SeparatedCorrespondingPageElements
-                    0 correspondingPosition
+          let separateAt page =
+                OwnedPageElement.withIndexedPageElement (atlasPageElements valueAtlas) page
+                  correspondingPosition $ \_ cell ->
+                    separatedCorrespondingPageElements valueAtlas valueAtlas cell cell
+                      (\datum _ -> absurdEmptyDatum datum)
+              sameTag = atlasFederation (singletonAtlasConfederation valueAtlas) undefined
+              checkPair federation i j page = do
+                proof <- atlasFederationEvidence federation i j
+                hint <- atlasFederationSeparation federation i j
+                let selected :: Atlas a s d o f -> OwnedPageElement.OwnedPageElement s x -> Bool
+                    selected owner cell =
+                      let raw = OwnedPageElement.ownedPageElement cell
+                          category = atlasPageElements owner
+                      in pageElementPage raw == page && pageElementPosition raw == correspondingPosition
+                         && atlasLookupRecovers owner cell
+                         && isNothing (pageElementIndex category page (finiteOrdinal 1))
+                pure (hint == SeparatedCorrespondingPageElements page correspondingPosition
+                   && separationHint proof == hint
+                   && withAtlasSeparation proof (\_ _ _ -> False)
+                        (\l r u v _ -> selected l u && selected r v))
+              both = do
+                forward <- separateAt 0
+                backward <- separateAt 7
+                let federation = atlasFederation confederation $ \left _ ->
+                      if left then backward else forward
+                first <- checkPair federation False True 0
+                second <- checkPair federation True False 7
+                pure (first && second && all (\tag -> isNothing (atlasFederationSeparation federation tag tag))
+                                      [False, True])
           assert "a federation does not separate a tag from itself"
-            (isNothing (atlasFederationSeparation federation False False))
-          assert "a federation retains separation evidence for distinct tags"
-            ( atlasFederationSeparation federation False True
-                == Just
-                  (SeparatedCorrespondingPageElements
-                    0 correspondingPosition)
-            )
+            (isNothing (atlasFederationSeparation sameTag () ())
+              && isNothing (atlasFederationEvidence sameTag () ()))
+          assert "repeated empty leaves retain the chosen genuine or padded page in each direction"
+            (both == Just True)
+
+observeFamilyRoute
+  :: AtlasConfederation s i
+  -> AtlasConfederationHom (AtlasConfederationObject s i) (AtlasConfederationObject t j)
+  -> i -> (j, Natural, Natural, Natural)
+observeFamilyRoute family route tag =
+  let witness = atlasConfederationWitness family
+      path = mapAtlasConfederationComponent witness route tag
+  in ( mapAtlasConfederationIndex witness route tag
+     , componentPageCount (atlasConfederationComponentSource path)
+     , componentPageCount (atlasConfederationComponentTarget path)
+     , componentPrimitiveCount path
+     )
 
 componentPageCount :: AtlasConfederationComponent -> Natural
 componentPageCount component = withAtlasConfederationComponent component $ \witness ->
@@ -3600,9 +4065,9 @@ testAtlasMap =
                   ()
             identityMapHom = identityAtlasMapHom
         in withAtlasMapExtent valueMap $ \_ extent extentDominion covers -> do
-          let represented = restrictStableConfederalDataToStableAtlases (embedAtlasMap valueMap)
+          let represented = embedAtlasMap valueMap
               original = representedIdentity valueMap
-              step = mapStableDataTransversal represented identityStableAtlasTransversal
+              step = singletonStep represented (atlasWitness valueAtlas) identityStableAtlasTransversal
               singleton = atlasConfederationWitness (singletonAtlasConfederation valueAtlas)
               count value = withRestrictedStableConfederalDataValue value $ \_ arrow ->
                 componentPrimitiveCount (mapAtlasConfederationComponent singleton arrow ())
@@ -3672,6 +4137,23 @@ testAtlasMap =
                   "Atlas Transversal Map inclusion preserves composition"
                   (pageElementPage mapped == 0)
 
+-- Two copies of the same representable presheaf have the same action.
+-- Only the first copy lies in the image of the navigation.
+data TaggedYoneda a x = TaggedYoneda Bool (Yoneda a x)
+
+taggedNavigation :: AtlasWitness a -> Bool -> Navigation a (TaggedYoneda a)
+taggedNavigation witness acceptOther =
+  navigation witness intoFirst decode (const ())
+  where
+    target = dataTransformation
+      (\f (TaggedYoneda tag x) -> TaggedYoneda tag (mapDataTransformation yoneda f x))
+      (const ()) (\_ _ _ -> ())
+    intoFirst = dataTransformationHom yoneda target (TaggedYoneda True) (\_ _ -> ())
+    decode :: TaggedYoneda owner x -> Maybe (Yoneda owner x)
+    decode (TaggedYoneda tag x)
+      | tag || acceptOther = Just x
+      | otherwise = Nothing
+
 testNavigationAndExpedition :: IO ()
 testNavigationAndExpedition =
   pagination (singletonFolio unitChain) $ \valuePagination ->
@@ -3713,6 +4195,26 @@ testNavigationAndExpedition =
                       (mapAtlasHomElement witness recovered origin) $ \mapped ->
                         assert "navigations are componentwise monomorphisms"
                           (pageElementPage mapped == 0)
+          let strict = taggedNavigation witness False
+              permissive = taggedNavigation witness True
+              other = TaggedYoneda False source
+          case ( mapNavigation strict source
+               , mapNavigationHom (navigationHom permissive) source
+               , navigationPreimage strict other
+               , navigationPreimage permissive other ) of
+            (first@(TaggedYoneda True _), second@(TaggedYoneda True _), Nothing, Just (Yoneda path)) -> do
+              assert "both navigations recover the first copy"
+                (isJust (navigationPreimage strict first)
+                  && isJust (navigationPreimage permissive second))
+              withPageElement (atlasOriginCell valueAtlas) $ \origin ->
+                withPageElement (mapAtlasHomElement (navigationAtlas permissive) path origin) $ \mapped ->
+                  assert "the off-image decoder retains the supplied path" (pageElementPage mapped == 0)
+            _ -> fail "navigation replaced the supplied off-image decoder"
+          let strictExpedition = expeditionFromNavigation valueMap strict
+              permissiveExpedition = expeditionFromNavigation valueMap permissive
+          assert "refining a navigation preserves its off-image decoder"
+            (isNothing (expeditionPreimage strictExpedition other)
+              && isJust (expeditionPreimage permissiveExpedition other))
           case expeditionPreimage refinedExpedition
             (mapExpedition refinedExpedition source) of
               Nothing -> fail "expedition left inverse rejected its image"
@@ -3739,12 +4241,14 @@ testDataTransformationMap = do
           :: DataTransformationMapHom
                TestDataTransformationValue
                TestDataTransformationValue
-      composedHom = composeDataTransformationMapHoms valueHom valueHom
-      categoryComposed = valueHom Category.. valueHom
+      doubleHom = dataTransformationMapHom double
+      composedHom = composeDataTransformationMapHoms doubleHom valueHom
+      categoryComposed = doubleHom Category.. valueHom
+      reversedHom = valueHom Category.. doubleHom
       includedHom =
         dataTransformationMapInclusionHom
           dataTransformationMapInclusionFunctor
-          (Category.id Category.. valueHom Category.. Category.id)
+          (Category.id Category.. categoryComposed Category.. Category.id)
       input = TestDataTransformationValue 29
   dataTransformationHomNaturality afterIncrement Category.id input `seq`
     dataTransformationHomComposition double incrementDataTransformation input `seq`
@@ -3758,7 +4262,7 @@ testDataTransformationMap = do
       && mapDataTransformationHom (Category.id Category.. afterIncrement Category.. Category.id) input
            == TestDataTransformationValue 60
     )
-  dataTransformationMapHomNaturality valueHom Category.id input `seq`
+  dataTransformationMapHomNaturality composedHom Category.id input `seq`
     dataTransformationMapInclusionObject
       dataTransformationMapInclusionFunctor
       emptyDataTransformationMap `seq`
@@ -3766,14 +4270,14 @@ testDataTransformationMap = do
   assert "Data Transformation Map identity acts pointwise"
     (mapDataTransformationMapHom identityHom input == input)
   assert "Data Transformation Map composition follows categorical order"
-    ( mapDataTransformationMapHom composedHom input
-        == TestDataTransformationValue 31
-      && mapDataTransformationMapHom categoryComposed input
-        == TestDataTransformationValue 31
+    ( mapDataTransformationMapHom composedHom input == TestDataTransformationValue 60
+      && mapDataTransformationMapHom categoryComposed input == TestDataTransformationValue 60
+      && mapDataTransformationMapHom reversedHom input == TestDataTransformationValue 59
     )
   assert "the full-subcategory inclusion preserves morphism components"
-    ( mapDataTransformationHom includedHom input
-        == TestDataTransformationValue 30
+    ( mapDataTransformationHom includedHom input == mapDataTransformationHom afterIncrement input
+      && mapDataTransformationHom (dataTransformationMapHomUnderlying reversedHom) input
+        == mapDataTransformationHom afterDouble input
     )
 
 -- Representable reports make the choice of lookup observable, even when
@@ -3794,17 +4298,22 @@ surveyReports _ =
     (const ())
     (\_ _ _ -> ())
 
--- Read a joint report by following the survey and then both office maps.
+-- Read only the destination tags. Moving a lookup can change the
+-- decomposition of the path even when it preserves every destination.
 surveyDestinations
   :: AtlasConfederation scope index
-  -> HorizontalSumValue
+  -> AtlasConfederationWitness source
+  -> [AtlasConfederationObjectIndex source]
+  -> HorizontalSumObserver
        (SurveyReports (AtlasConfederationObject scope index))
        (SurveyReports (AtlasConfederationObject scope index))
-       source
-  -> AtlasConfederationHom source
-       (AtlasConfederationObject (MergedAtlasConfederationScope scope scope) (Either index index))
-surveyDestinations offices (HorizontalSumValue l r survey (SurveyReport x) (SurveyReport y)) =
-  composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices offices x y) survey
+       source [Either index index]
+surveyDestinations offices source tags =
+  horizontalSumObserver (surveyReports offices) (surveyReports offices)
+    (\(HorizontalSumGenerator (Survey l r survey (SurveyReport x) (SurveyReport y))) ->
+      let path = composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices offices x y) survey
+      in map (mapAtlasConfederationIndex source path) tags)
+    (const ())
 
 testSurveyLookups :: IO ()
 testSurveyLookups =
@@ -3818,9 +4327,10 @@ testSurveyLookups =
         first = leftAtlasConfederationInclusion local local
         second = rightAtlasConfederationInclusion local local
         lookupAt arrow = mapStableConfederalData reports arrow here
-        destinations value =
-          map (mapAtlasConfederationIndex source (surveyDestinations offices value))
-            [Left (), Right ()]
+        observer = surveyDestinations offices source [Left (), Right ()]
+        destinations value = withHorizontalSumValue value observer
+        move = HorizontalSumLookup (SurveyLookups identityAtlasConfederationHom
+          (OfficeLookup local offices second here) (OfficeLookup local offices first here))
         expected = [Left (Right ()), Right (Left ())]
         bothLate = mapStableConfederalData joint
           (atlasHorizontalSumHom local local offices offices second first)
@@ -3834,12 +4344,122 @@ testSurveyLookups =
         early l r = horizontalSumValue local local (lookupAt l) (lookupAt r)
     assert "either office can perform its own lookup"
       (all ((== expected) . destinations) [bothLate, leftEarly, rightEarly, early second first])
+    assert "the observer reads the same destinations on both sides of a paired lookup"
+      (horizontalSumObserverLookup observer move `seq`
+        destinations (presentHorizontalSum (lookupInSurvey move)) == expected
+        && destinations (presentHorizontalSum (lookupInReports reports reports move)) == expected)
     assert "switching one inclusion changes the selected tag"
       (destinations (early first first) == [Left (Left ()), Right (Left ())])
+    let unit = emptyAtlasConfederation
+        unitReport = identityAtlasConfederationHom
+        lookupUnit = OfficeLookup unit unit identityAtlasConfederationHom unitReport
+        lookupOffice = OfficeLookup local offices second here
+        leftMove = HorizontalSumLookup (SurveyLookups (atlasLeftUnitorInv local) lookupUnit lookupOffice)
+        rightMove = HorizontalSumLookup (SurveyLookups (atlasRightUnitorInv local) lookupOffice lookupUnit)
+        selected path = mapAtlasConfederationIndex (atlasConfederationWitness local) path ()
+        readLeft = horizontalSumObserver emptyMap reports
+          (\(HorizontalSumGenerator (Survey l r survey x (SurveyReport y))) ->
+            selected (composeAtlasConfederationHoms (atlasLeftUnitorHom offices)
+              (composeAtlasConfederationHoms (atlasHorizontalSumHom l r unit offices (emptyPath x) y) survey)))
+          (const ())
+        readRight = horizontalSumObserver reports emptyMap
+          (\(HorizontalSumGenerator (Survey l r survey (SurveyReport x) y)) ->
+            selected (composeAtlasConfederationHoms (atlasRightUnitorHom offices)
+              (composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices unit x (emptyPath y)) survey)))
+          (const ())
+        leftValue = mapStableConfederalData (horizontalSum emptyMap reports) (atlasLeftUnitorInv local)
+          (horizontalSumValue unit local unitReport (lookupAt second))
+        rightValue = mapStableConfederalData (horizontalSum reports emptyMap) (atlasRightUnitorInv local)
+          (horizontalSumValue local unit (lookupAt second) unitReport)
+    assert "the left Day unit preserves the selected office before and after lookup"
+      (checkUnitLookup readLeft leftMove leftValue (selected second))
+    assert "the right Day unit preserves the selected office before and after lookup"
+      (checkUnitLookup readRight rightMove rightValue (selected second))
+
+checkUnitLookup :: Eq tag => HorizontalSumObserver l r x tag -> HorizontalSumLookup l r x
+  -> HorizontalSumValue l r x -> tag -> Bool
+checkUnitLookup observer move value expected =
+  horizontalSumObserverLookup observer move `seq`
+    all (\v -> withHorizontalSumValue v observer == expected)
+      [ value
+      , presentHorizontalSum (lookupInSurvey move)
+      , presentHorizontalSum (lookupInReports (horizontalSumLeft observer) (horizontalSumRight observer) move)
+      ]
+
+-- A representable stable presheaf. Moving the lookup changes the stored
+-- report, so an observer that drops either arrow fails the test.
+data LookupReports target
+
+type instance StableDataTransversalValue (LookupReports target) source =
+  StableAtlasTransversal source target
+
+lookupReports :: AtlasWitness target -> StableDataTransversal (LookupReports target)
+lookupReports _ =
+  stableDataTransversal
+    (\arrow report -> composeStableAtlasTransversals report arrow)
+    (const ())
+    (\_ _ _ -> ())
+
+postLookup
+  :: AtlasWitness target
+  -> StableAtlasTransversal target target
+  -> StableDataTransversalHom (LookupReports target) (LookupReports target)
+postLookup witness arrow =
+  stableDataTransversalHom reports reports (composeStableAtlasTransversals arrow) (\_ _ -> ())
+  where
+    reports = lookupReports witness
+
+checkKanLookups
+  :: AtlasWitness a
+  -> StableAtlasTransversal a a
+  -> StableAtlasTransversal a a
+  -> (AtlasHom a a -> Natural)
+  -> IO ()
+checkKanLookups witness doubleArrow incrementArrow runPath = do
+  let reports = lookupReports witness
+      extension = stableDataTransversalExtensionObject stableDataTransversalExtensionFunctor reports
+      extendArrow = stableDataTransversalExtensionHom stableDataTransversalExtensionFunctor
+      start = leftKanExtensionValue witness Category.id identityStableAtlasTransversal
+      along arrow = mapDataTransformation extension (stableAtlasTransversalHom arrow)
+      late = along doubleArrow (along incrementArrow start)
+      early = leftKanExtensionValue witness (stableAtlasTransversalHom doubleArrow)
+        (mapStableDataTransversal reports incrementArrow identityStableAtlasTransversal)
+      staged = incrementArrow Category.. doubleArrow
+      second = postLookup witness incrementArrow
+      first = postLookup witness doubleArrow
+      follow = second Category.. first
+      liftReport arrow = mapDataTransformationHom (extendArrow arrow)
+      observer = kanObserver reports
+        (\_ represented report -> runPath (composeAtlasHoms (stableAtlasTransversalHom report) represented))
+        (\_ _ _ _ _ -> ())
+      observe value = withLeftKanExtensionValue value observer
+  kanReindex reports (stableAtlasTransversalHom doubleArrow) witness
+    (stableAtlasTransversalHom incrementArrow) identityStableAtlasTransversal `seq`
+    kanMapReport follow witness (stableAtlasTransversalHom doubleArrow) incrementArrow `seq`
+    stableDataTransversalHomComposition second first incrementArrow `seq`
+    stableDataTransversalHomLeftIdentity follow `seq`
+    stableDataTransversalHomRightIdentity follow `seq` pure ()
+  kanObserverLookup observer witness witness (stableAtlasTransversalHom doubleArrow)
+    incrementArrow identityStableAtlasTransversal `seq` pure ()
+  assert "moving the stable lookup across a Kan representative preserves 2*4+1"
+    (map observe [late, early, along staged start] == [9, 9, 9]
+      && observe (along incrementArrow (along doubleArrow start)) == 10)
+  assert "Kan extension maps identity and composite reports in order"
+    (observe (liftReport identityStableDataTransversalHom early) == 9
+      && all ((== 19) . observe . liftReport follow) [late, early]
+      && observe (liftReport (composeStableDataTransversalHoms second first) early) == 19
+      && observe (liftReport second (liftReport first late)) == 19
+      && observe (liftReport (composeStableDataTransversalHoms first second) early) == 20)
 
 testRestrictedDataTransformations :: IO ()
 testRestrictedDataTransformations = do
   let input = TestRestrictedDataValue 29 :: TestRestrictedDataValue ()
+      increment = testTransversalEndomorphism (+ 1)
+      double = testTransversalEndomorphism (* 2)
+      afterIncrement = composeDataTransversalHoms double increment
+      afterDouble = increment Category.. double
+      confederalForward = composeStableConfederalDataHoms doubleStableConfederalData incrementStableConfederalData
+      confederalReverse = incrementStableConfederalData Category.. doubleStableConfederalData
       emptyConfederationIdentity =
         identityAtlasConfederationHom
           :: AtlasConfederationHom
@@ -3871,7 +4491,7 @@ testRestrictedDataTransformations = do
           testStableConfederalData
           testStableConfederalData
           incrementStableConfederalData
-          incrementStableConfederalData
+          doubleStableConfederalData
       identityKleisliReturn =
         stableConfederalKleisliReturn
           identityStableConfederalMonad
@@ -3898,17 +4518,21 @@ testRestrictedDataTransformations = do
             testStableConfederalData
             incrementStableConfederalData)
           (IdentityStableConfederalValue input)
-      identityFubiniValue =
-        mapStableConfederalDataHom
-          (stableConfederalFubini
-            identityStableConfederalMonad
-            testStableConfederalData
-            testStableConfederalData)
-          (horizontalSumValue
-            emptyAtlasConfederation
-            emptyAtlasConfederation
-            (IdentityStableConfederalValue (TestRestrictedDataValue 11))
-            (IdentityStableConfederalValue (TestRestrictedDataValue 17)))
+      fubini = stableConfederalFubini
+        identityStableConfederalMonad testStableConfederalData testStableConfederalData
+      pair = horizontalSumValue emptyAtlasConfederation emptyAtlasConfederation
+        (IdentityStableConfederalValue (TestRestrictedDataValue 11))
+        (IdentityStableConfederalValue (TestRestrictedDataValue 17))
+      identityFubiniValue = mapStableConfederalDataHom fubini pair
+      wrapped = identityStableConfederalObject testStableConfederalData
+      wrapArrow = stableConfederalFmap
+        identityStableConfederalMonad testStableConfederalData testStableConfederalData
+      mappedPair = mapStableConfederalDataHom
+        (horizontalSumHom wrapped wrapped wrapped wrapped
+          (wrapArrow incrementStableConfederalData) (wrapArrow doubleStableConfederalData))
+        pair
+      applyBoth = stableConfederalFmap
+        identityStableConfederalMonad summedTransformation summedTransformation summedHom
   dataTransversalIdentity testDataTransversal input `seq`
     dataTransversalComposition
       testDataTransversal
@@ -3916,8 +4540,9 @@ testRestrictedDataTransformations = do
       identityAtlasTransversal
       input `seq`
         dataTransversalHomNaturality
-          incrementDataTransversal identityAtlasTransversal input `seq`
-            pure ()
+          afterIncrement identityAtlasTransversal input `seq`
+            dataTransversalHomComposition double increment input `seq`
+              pure ()
   stableDataTransversalIdentity testStableDataTransversal input `seq`
     stableDataTransversalComposition
       testStableDataTransversal
@@ -3941,6 +4566,10 @@ testRestrictedDataTransformations = do
           identityAtlasConfederationHom
           input `seq`
             pure ()
+  stableConfederalDataHomComposition doubleStableConfederalData incrementStableConfederalData input `seq`
+    stableConfederalDataHomLeftIdentity confederalForward `seq`
+    stableConfederalDataHomRightIdentity confederalForward `seq`
+    emptyMapLookup emptyConfederationIdentity emptyConfederationIdentity `seq` pure ()
   stableConfederalDataIdentity
       emptyMap emptyConfederationIdentity `seq`
     stableConfederalDataComposition
@@ -3950,7 +4579,7 @@ testRestrictedDataTransformations = do
       emptyConfederationIdentity `seq`
         targetAtlasConfederationWitness
           (atlasConfederationWitness emptyAtlasConfederation)
-          reindexedEmptyMapIdentity `seq`
+          (emptyPath reindexedEmptyMapIdentity) `seq`
             pure ()
   stableConfederalDataIdentity
       summedTransformation summedValue `seq`
@@ -3962,30 +4591,29 @@ testRestrictedDataTransformations = do
         stableConfederalDataHomNaturality
           summedHom identityAtlasConfederationHom summedValue `seq`
             pure ()
-  stableConfederalEndofunctorIdentity
-      identityStableConfederalEndofunctor
-      testStableConfederalData `seq`
-    stableConfederalEndofunctorComposition
-      identityStableConfederalEndofunctor
-      testStableConfederalData
-      testStableConfederalData
-      testStableConfederalData
-      incrementStableConfederalData
-      incrementStableConfederalData `seq`
-        stableConfederalMonadLeftIdentity
-          identityStableConfederalMonad
-          testStableConfederalData `seq`
-            stableConfederalMonadRightIdentity
-              identityStableConfederalMonad
-              testStableConfederalData `seq`
-                stableConfederalMonadAssociativity
-                  identityStableConfederalMonad
-                  testStableConfederalData `seq`
-                    stableConfederalMonadCommutativity
-                      identityStableConfederalMonad
-                      testStableConfederalData
-                      testStableConfederalData `seq`
-                        pure ()
+  let action = testStableConfederalData
+      effect = identityStableConfederalMonad
+      report = IdentityStableConfederalValue input
+      nested = IdentityStableConfederalValue report
+      first = stableConfederalKleisliArrow incrementIdentityStableConfederalKleisli
+      next = composeStableConfederalDataHoms (stableConfederalReturn effect action) doubleStableConfederalData
+  stableConfederalEndofunctorIdentity identityStableConfederalEndofunctor action report `seq`
+    stableConfederalEndofunctorComposition identityStableConfederalEndofunctor
+      action action action doubleStableConfederalData incrementStableConfederalData report `seq` pure ()
+  stableConfederalFmapIdentity effect action report `seq`
+    stableConfederalFmapComposition effect action action action
+      doubleStableConfederalData incrementStableConfederalData report `seq` pure ()
+  stableConfederalReturnNatural effect action action incrementStableConfederalData input `seq`
+    stableConfederalJoinNatural effect action action incrementStableConfederalData nested `seq` pure ()
+  stableConfederalMonadLeftIdentity effect action report `seq`
+    stableConfederalMonadRightIdentity effect action report `seq`
+    stableConfederalMonadAssociativity effect action (IdentityStableConfederalValue nested) `seq`
+    pure ()
+  stableConfederalBindBetween effect action action action first next `seq`
+    stableConfederalBindEvaluate effect action action first next input `seq` pure ()
+  assert "bind applies the continuation under the effect and then joins at its target"
+    (identityStableConfederalNatural
+       (mapStableConfederalDataHom (stableConfederalBind effect action action first next) input) == 60)
   assert "restricted data presheaves act contravariantly"
     ( mapDataTransversal
         testDataTransversal identityAtlasTransversal input == input
@@ -4001,21 +4629,46 @@ testRestrictedDataTransformations = do
       && identityHorizontalSumComponents identityFubiniValue == (11, 17)
     )
 
+  let observeMapped arrow = identityStableConfederalNatural
+        (mapStableConfederalDataHom (wrapArrow arrow) report)
+      observeTwice before after = identityStableConfederalNatural
+        (mapStableConfederalDataHom (wrapArrow after)
+          (mapStableConfederalDataHom (wrapArrow before) report))
+  assert "the identity effect preserves both composition orders and symbolic units"
+    (observeMapped identityStableConfederalDataHom == 29
+      && observeMapped confederalForward == 60
+      && observeMapped confederalReverse == 59
+      && observeMapped confederalForward == observeTwice incrementStableConfederalData doubleStableConfederalData
+      && observeMapped confederalReverse == observeTwice doubleStableConfederalData incrementStableConfederalData
+      && observeTwice identityStableConfederalDataHom incrementStableConfederalData == 30
+      && observeTwice incrementStableConfederalData identityStableConfederalDataHom == 30)
+
+  assert "Fubini commutes with distinct actions on the left and right reports"
+    (identityHorizontalSumComponents (mapStableConfederalDataHom fubini mappedPair) == (12, 34)
+      && identityHorizontalSumComponents (mapStableConfederalDataHom applyBoth identityFubiniValue)
+        == (12, 34))
+
   assert "restricted natural transformations compose pointwise"
-    ( mapDataTransversalHom
-        (incrementDataTransversal Category.. incrementDataTransversal)
-        input == TestRestrictedDataValue 31
+    ( mapDataTransversalHom identityDataTransversalHom input == input
+      && mapDataTransversalHom afterIncrement input == TestRestrictedDataValue 60
+      && mapDataTransversalHom afterDouble input == TestRestrictedDataValue 59
+      && mapDataTransversalHom (identityDataTransversalHom Category.. increment)
+        input == TestRestrictedDataValue 30
+      && mapDataTransversalHom (increment Category.. identityDataTransversalHom)
+        input == TestRestrictedDataValue 30
       && mapStableDataTransversalHom
         (incrementStableDataTransversal
           Category.. incrementStableDataTransversal)
         input == TestRestrictedDataValue 31
+      && mapStableConfederalDataHom identityStableConfederalDataHom input == input
+      && mapStableConfederalDataHom confederalForward input == TestRestrictedDataValue 60
+      && mapStableConfederalDataHom confederalReverse input == TestRestrictedDataValue 59
       && mapStableConfederalDataHom
-        (incrementStableConfederalData
-          Category.. incrementStableConfederalData)
+        (incrementStableConfederalData Category.. incrementStableConfederalData)
         input == TestRestrictedDataValue 31
       && horizontalSumComponents
         (mapStableConfederalDataHom summedHom summedValue)
-          == (12, 18)
+          == (12, 34)
       && identityStableConfederalNatural
         (mapStableConfederalKleisliHom identityKleisliReturn input) == 29
       && identityStableConfederalNatural
@@ -4027,22 +4680,21 @@ testForgetStableConfederalData =
   emptyAtlas $ \valueAtlas -> do
     let witness = atlasWitness valueAtlas
         restricted =
-          restrictStableConfederalDataToStableAtlases
-            testStableConfederalData
+          restrictStableConfederalDataToStableAtlases testStableConfederalData testStableDataTransversal
+            (\p -> withRestrictedStableConfederalDataValue p $ \_ (TestRestrictedDataValue x) ->
+              TestRestrictedDataValue x)
+            (\_ _ _ -> ())
         restrictedValue =
           restrictedStableConfederalDataValue
             witness
             (TestRestrictedDataValue 41)
         reindexedRestricted =
-          mapStableDataTransversal
-            restricted
-            identityStableAtlasTransversal
-            restrictedValue
+          singletonStep (singletonAction restricted) witness identityStableAtlasTransversal restrictedValue
         forgotten =
           forgetStableConfederalDataToDataTransformation
             testStableConfederalData
         extendedValue =
-          leftKanExtensionValue witness Category.id restrictedValue
+          forgottenStableConfederalDataValue Category.id restrictedValue
         reindexedExtended =
           mapDataTransformation forgotten Category.id extendedValue
         forgottenIncrement =
@@ -4054,7 +4706,7 @@ testForgetStableConfederalData =
         singletonConfederation = singletonAtlasConfederation valueAtlas
         singletonFederation =
           atlasFederation singletonConfederation $ \_ _ ->
-            DifferentPageOrderTypes 0
+            differentPageOrderTypes valueAtlas valueAtlas 0
         embeddedFederationValue =
           embeddedAtlasFederationValue
             identityAtlasConfederationHom
@@ -4064,8 +4716,7 @@ testForgetStableConfederalData =
         forgottenFederation =
           forgetAtlasFederationToDataTransformation singletonFederation
         extendedFederationValue =
-          leftKanExtensionValue
-            witness Category.id restrictedFederationValue
+          forgottenStableConfederalDataValue Category.id restrictedFederationValue
         reindexedFederationValue =
           mapDataTransformation
             forgottenFederation Category.id extendedFederationValue
@@ -4074,33 +4725,40 @@ testForgetStableConfederalData =
       assert
         "stable confederal restriction acts through singleton confederations"
         (value == 41)
-    withLeftKanExtensionValue reindexedExtended $ \_ _ restrictedResult ->
-      withRestrictedStableConfederalDataValue restrictedResult $ \_
-          (TestRestrictedDataValue value) ->
-        assert
-          "stable confederal forgetting left-Kan-extends to all Atlas arrows"
-          (value == 41)
-    withLeftKanExtensionValue mappedExtended $ \_ _ restrictedResult ->
-      withRestrictedStableConfederalDataValue restrictedResult $ \_
-          (TestRestrictedDataValue value) ->
-        assert
-          "stable confederal forgetting maps natural transformations"
-          (value == 42)
-    withLeftKanExtensionValue reindexedFederationValue $ \_ _ federationRestricted ->
-      withRestrictedStableConfederalDataValue federationRestricted $ \_ embedded ->
-        withEmbeddedAtlasFederationValue embedded $ \federationArrow ->
-          assert
-            "Atlas federation forgetting composes Yoneda, restriction, and Lan"
-            (federationArrow `seq` True)
+    let observer = kanObserver (observedStableAction restricted)
+          (\_ _ (TestRestrictedDataValue x) -> x) (\_ _ _ _ _ -> ())
+        readForgotten p = withForgottenStableConfederalDataValue p restricted observer
+        forgetHom = stableConfederalDataForgetfulHom stableConfederalDataForgetfulFunctor
+        twice = composeStableConfederalDataHoms incrementStableConfederalData incrementStableConfederalData
+    assert "singleton lookup agrees with reading the stable report"
+      (readSingleton restricted reindexedRestricted ==
+        mapStableDataTransversal testStableDataTransversal identityStableAtlasTransversal
+          (readSingleton restricted restrictedValue))
+    assert "stable confederal forgetting left-Kan-extends to all Atlas arrows"
+      (readForgotten reindexedExtended == 41)
+    assert "stable confederal forgetting maps natural transformations"
+      (readForgotten mappedExtended == 42)
+    assert "forgetting preserves symbolic units and composes both report maps"
+      (readForgotten (mapDataTransformationHom (forgetHom identityStableConfederalDataHom) extendedValue) == 41
+        && readForgotten (mapDataTransformationHom (forgetHom twice) extendedValue) == 43)
+    assert "Atlas federation forgetting composes Yoneda, restriction, and Lan"
+      (forgottenTag singletonFederation reindexedFederationValue == ())
+
+onePageChartDatum
+  :: Atlas atlasScope scope TestCellData () ()
+  -> PageElement scope object
+  -> TestCellData object
+  -> ChartedCellData (AtlasObject atlasScope scope TestCellData) object
+onePageChartDatum owner occurrence datum =
+  chartCellData owner occurrence datum
+    (atlasCoverageWitness owner occurrence datum occurrence datum ()) ()
 
 onePageChartInverse
   :: Atlas atlasScope scope TestCellData () ()
   -> PageElement scope object
   -> TestCellData object
   -> Maybe (ChartedCellData (AtlasObject atlasScope scope TestCellData) object)
-onePageChartInverse valueAtlas occurrence datum =
-  Just (chartCellData valueAtlas occurrence datum
-    (atlasCoverageWitness valueAtlas occurrence datum occurrence datum ()) ())
+onePageChartInverse owner occurrence = Just . onePageChartDatum owner occurrence
 
 -- A Dominion may decode unused ranks to values already in its image. Canonical
 -- covered carriers identify these aliases by the least coverage code.
@@ -4147,6 +4805,30 @@ onePageTransversal owner component =
   in atlasTransversal owner owner ordered $ \covered ->
        withTransversalImage owner ordered covered $ \cell datum ->
          atlasCoverageWitness owner cell datum cell datum ()
+
+-- The forward map and its left inverse on even values are fixed. An odd
+-- input distinguishes the two supplied decoders after materialization.
+checkCharterMapPreimages
+  :: Atlas a s TestCellData () () -> PageElement s cell -> IO ()
+checkCharterMapPreimages owner source = do
+  let witness = atlasWitness owner
+      charted = chartAtlasMap owner
+      sourceDatum = onePageChartDatum owner source . TestCellData
+      observe datum = (chartedCellDataValue datum, rank (atlasDataAt (chartAtlas owner) source) datum)
+  forM_ [Nothing, Just 9] $ \oddPreimage -> do
+    let arrow = onePageTransversal owner (doubleWithOddPreimage oddPreimage)
+        mapped = chartMap witness witness arrow (onePageChartInverse owner) (\_ _ -> ())
+        functor = charterFunctorHom witness witness arrow (onePageChartInverse owner) (\_ _ -> ())
+    forM_ [("chartMap", mapped), ("charterFunctorHom", functor)] $ \(name, result) ->
+      withAtlasMorphismImage (mapAtlasTransversalMapData charted result source) $ \packet -> do
+        let component = ownedInsertionMapping packet
+            targetDatum = onePageChartDatum owner (ownedInsertionTarget packet) . TestCellData
+            decode = fmap observe . preimage component . targetDatum
+        assert (name ++ " doubles the source and recovers the canonical charted datum")
+          (chartedCellDataValue (applyInsertion component (sourceDatum 4)) == TestCellData 8
+            && decode 8 == Just (observe (sourceDatum 4)))
+        assert (name ++ " preserves the chosen inverse on an off-image datum")
+          (decode 3 == fmap (observe . sourceDatum) oddPreimage)
 
 checkCartographyLaws
   :: Atlas a s TestCellData () () -> AtlasMap (AtlasObject a s TestCellData)
@@ -4246,18 +4928,14 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              checkCharterMapPreimages valueAtlas extent
               checkCartographyLaws valueAtlas valueMap extent
               assert "charted map owner inspection leaves the arrow and inverse callbacks unevaluated"
                 (isJust (atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal deferredMap))
                   && isJust (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal deferredMap)))
-              let doubled = domanialInsertion
-                    (\(TestCellData input) -> TestCellData (2 * input))
-                    (\(TestCellData output) ->
-                      if even output then Just (TestCellData (output `div` 2)) else Nothing)
-                    (const ())
-                  recover = onePageChartInverse valueAtlas extent
+              let recover = onePageChartInverse valueAtlas extent
                   mapPreimage = CharterMapInsertion.chartMapPreimage
-                    valueAtlas extent valueAtlas extent doubled
+                    valueAtlas extent valueAtlas extent doubleTestCellData
               assert "charted map preimage preserves original decoder failure"
                 (isNothing (mapPreimage recover charted))
               case recover (TestCellData 8) of
@@ -4525,11 +5203,7 @@ coverageWideningComponent
   -> DomanialInsertion (TestCellData object) (TestCellData object)
 coverageWideningComponent occurrence
   | pageElementPage occurrence == 2 && pageElementPosition occurrence == finiteOrdinal 0 =
-      domanialInsertion
-        (\(TestCellData value) -> TestCellData (2 * value))
-        (\(TestCellData value) ->
-          if even value then Just (TestCellData (value `div` 2)) else Nothing)
-        (const ())
+      doubleTestCellData
   | otherwise = identityInsertion
 
 testCharterMapUncoveredInverse :: IO ()
@@ -4793,8 +5467,6 @@ testDomanialInclusionUncoveredInverse =
           , Just element <- [unrank targetCoalition candidate]
           , coalitionElementRank element == 0
           ]
-        unitDominion = dominion (const 0)
-          (\n -> if n == 0 then Just () else Nothing) (const ())
     in withDominionAtlas unitDominion $ \sourceOwner ->
        let sourceAtlas = dominionAtlas sourceOwner
        in case coveredZero of
@@ -5730,6 +6402,9 @@ testDomanialInclusion =
                         == dominionCellDataValue
                           (applyInsertion stagedComponent sourceDatum)
                       )
+                    checkKanLookups includedWitness doubleArrow incrementArrow $ \path ->
+                      withAtlasMorphismImage (mapAtlasHomData includedWitness path origin) $ \image ->
+                        dominionCellDataValue (applyInsertion (ownedInsertionMapping image) sourceDatum)
                     domanialInclusionFunctorIdentity naturals 7 `seq`
                       domanialInclusionFunctorComposition naturals naturals naturals
                         double increment 7 mappedSeven `seq` pure ()

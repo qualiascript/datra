@@ -73,8 +73,10 @@ def prepare():
                 source.extractall(TARGET, filter="data")
             metadata = RECIPE / (name + ".cabal")
             if metadata.exists():
-                assert digest(metadata.read_bytes()) == pin["pkg-cabal-sha256"]
-                (TARGET / package / (name + ".cabal")).write_bytes(metadata.read_bytes())
+                revision = metadata.read_bytes()
+                assert digest(revision) == pin["pkg-cabal-sha256"]
+                # Verify the revision byte-for-byte, then normalize CRLF for patch(1).
+                (TARGET / package / metadata.name).write_bytes(revision.replace(b"\r\n", b"\n"))
             else:
                 assert digest((TARGET / package / (name + ".cabal")).read_bytes()) == pin["pkg-cabal-sha256"]
         boot = TARGET / ("liquidhaskell-boot-" + pins["packages"]["liquidhaskell-boot"]["pkg-version"])

@@ -227,6 +227,7 @@ atlasDataAt :: Atlas a s d o f -> PageElement s object -> Dominion (d object)
 atlasDataAt owner source = Internal.atlasDataAt owner source
 
 -- ALIGN: ATLAS-DESCRIPTION-MAP.
+-- ALIGN: ATLAS-INDEXED-INSERTION.
 {-@ atlasDescriptionMap :: owner:Atlas a s d o f
       -> arrow:{PageElementArrow s source target |
            Elements.pageElementTraceValid (atlasPageElements owner) (arrowSource arrow)
@@ -318,7 +319,9 @@ atlasForPredicate
                    (Elements.normalizePageElementArrow (paginationPageElements paginationValue) rightToOrigin))
                  rightDatum })
   -> useAtlas:(forall atlasScope.
-       Atlas atlasScope scope cellData origin final -> result)
+       {value:Atlas atlasScope scope cellData origin final |
+            atlasPagination value == paginationValue
+            && atlasPresentationAction (atlasDescription value) == action} -> result)
   -> result
 @-}
 atlasForPredicate
@@ -357,6 +360,7 @@ atlasForPredicate paginationValue accepts action identityLaw compositionLaw cohe
     useAtlas
 
 -- | Certify predicate membership and all normalized laws before allocation.
+-- ALIGN: ATLAS-TRACE-LAWS.
 -- ALIGN: ATLAS-PREDICATE-PRESENTATION.
 {-@
 atlasPresentationForPredicate

@@ -162,12 +162,12 @@ def remaining_markdown(entries, requirements):
     count = len(open_modules)
     yield "# Lean and LiquidHaskell alignment by module"
     yield ""
-    yield (f"**{len(entries) - count} of {len(entries)} modules aligned.** "
-           f"**{count} open.** Individual proof obligations vary in size.")
+    yield f"**{len(entries) - count} of {len(entries)} modules aligned.** **{count} open.**"
     yield ""
-    yield ("Partial modules have a model with outstanding proof, contract or representation work. "
-           "Pending modules also need an executable model.")
-    yield ""
+    if open_modules:
+        yield ("Partial modules have a model with outstanding proof, contract or representation work. "
+               "Pending modules also need an executable model.")
+        yield ""
     yield f"[Alignment plan]({PLAN}) · [Module inventory]({MANIFEST})"
     yield ""
     if open_modules:
@@ -273,7 +273,8 @@ def report_remaining(entries, roots, markdown=False):
     coverage = Counter(entry["coverage"] for entry in entries)
     print(f"{len(entries)} modules, {len(unfinished)} unfinished, " +
           ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
-    print("Plan rows: " + ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items())))
+    rows = ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items()))
+    print("Plan rows: " + (rows or "0"))
     if not roots:
         if requirements:
             estimates = Counter(row.effort for row in requirements.values())

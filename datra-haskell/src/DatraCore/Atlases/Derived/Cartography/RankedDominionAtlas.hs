@@ -1,4 +1,9 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
 
 -- | The canonical two-page Atlas map that separates a dominion by rank.
 --
@@ -17,11 +22,10 @@ module RankedDominionAtlas
   , rankedDominionInsertionTraversal
   ) where
 
-import Atlas (atlasWitness)
-import DomanialInclusion
-  ( DominionAtlas, DominionAtlasObject, coaToDomInc )
+import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject)
+import DomanialInclusion.Traversal (dominionTraversal)
 import DomanialInsertion (DomanialInsertion)
-import StableAtlasTransversal (StableAtlasTransversal)
+import StableAtlasTransversal.Core (StableAtlasTransversal)
 import RankedDominionAtlas.Data (RankedDominionCellData)
 import RankedDominionAtlas.Coalition
   ( rankedDominionCoalitionElement, rankedCoalitionInsertion
@@ -34,6 +38,17 @@ import RankedDominionAtlas.Owner
 -- the target's ranked Atlas map.  This packages the standard passage through
 -- the target coalition, including recovery of a source from a selected rank.
 -- ALIGN: RANKED-INSERTION-TRAVERSAL.
+{-@ opaque-reflect rankedCoalitionInsertion @-}
+{-@ opaque-reflect rankedComponentLeftInverse @-}
+{-@ opaque-reflect rankedDominionInsertionTraversal @-}
+{-@ rankedDominionInsertionTraversal :: sourceOwner:DominionAtlas sourceScope source
+      -> owner:RankedDominionAtlas ownerScope target
+      -> insertion:DomanialInsertion source target
+      -> {result:StableAtlasTransversal (DominionAtlasObject sourceScope source)
+                  (RankedDominionAtlasObject ownerScope target) |
+           DominionTraversal sourceOwner (rankedDominionAtlas owner)
+             (rankedCoalitionInsertion owner insertion) (rankedComponentBackward insertion)
+             (rankedComponentLeftInverse owner insertion) result} @-}
 rankedDominionInsertionTraversal
   :: DominionAtlas sourceOwner source
   -> RankedDominionAtlas owner target
@@ -42,9 +57,7 @@ rankedDominionInsertionTraversal
        (DominionAtlasObject sourceOwner source)
        (RankedDominionAtlasObject owner target)
 rankedDominionInsertionTraversal sourceOwner owner insertion =
-  coaToDomInc
-    sourceOwner
-    (atlasWitness (rankedDominionAtlas owner))
+  dominionTraversal sourceOwner (rankedDominionAtlas owner)
     (rankedCoalitionInsertion owner insertion)
-    (\_ -> rankedComponentBackward insertion)
+    (rankedComponentBackward insertion)
     (rankedComponentLeftInverse owner insertion)

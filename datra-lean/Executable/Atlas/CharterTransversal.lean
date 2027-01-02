@@ -229,6 +229,35 @@ theorem cachedFunctorHom_owners (sourceWitness targetWitness : AtlasWitness)
     ChartMapOwners (chartWitnessOwner sourceWitness) (chartWitnessOwner targetWitness) lower raw :=
   ⟨rfl, rfl, trivial, trivial, rfl, rfl, Atlas.Morphism.owners_compatible _, Atlas.Morphism.owners _⟩
 
+/-- The public map keeps the actual target and every component lookup.
+The original inverse selects a candidate before the source decoder runs,
+including when the target datum lies outside the forward image. -/
+theorem cachedFunctorHom_preimage (sourceWitness targetWitness : AtlasWitness)
+    (arrow : Atlas.Transversal sourceWitness.owner targetWitness.owner)
+    (native : Atlas.OwnedTransposalSyntax.Syntax sourceWitness.owner targetWitness.owner)
+    (nativeAgrees) (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches)
+    (source : sourceWitness.owner.Element) :
+    let result := cachedFunctorHom sourceWitness targetWitness arrow native nativeAgrees nativeOrder
+      backward leftInverse forward forwardMatches
+    let image := result.transversal.underlying.underlying.hom.materialize.image source
+    let original := arrow.underlying.underlying.hom.materialize.image source
+    (⟨image.1, image.2.preimage⟩ :
+      (target : targetWitness.owner.Element) ×
+        (IndexedCachedCellData targetWitness.owner target.val.cell →
+          Option (IndexedCachedCellData sourceWitness.owner source.val.cell))) =
+      ⟨original.1, fun datum => (original.2.preimage datum.val.value).bind (backward source.normalize)⟩ := by
+  let built := cachedMorphismConstruction arrow backward leftInverse
+  have materialized :
+      (cachedFunctorHom sourceWitness targetWitness arrow native nativeAgrees nativeOrder
+        backward leftInverse forward forwardMatches).transversal.underlying.underlying.hom.materialize =
+      built.value := rfl
+  dsimp only
+  rw [materialized, ← built.image_exact source]
+  have images := built.images source
+  change _ = arrow.underlying.underlying.hom.materialize.image source at images
+  rw [← images]
+  exact congrArg (Sigma.mk _) (funext (built.image_preimage source))
+
 /-- The selected witness certifies the actual semantic image of the retained
 Hom; the ordered part uses the explicit native/owning-action agreement. -/
 theorem cachedMapFor_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)

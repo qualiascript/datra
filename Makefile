@@ -1,4 +1,4 @@
-.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan prepare-liquid-toolchain preprint-full
+.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan typecheck-proof-guards prepare-liquid-dependencies prepare-liquid-toolchain preprint-full
 
 ifneq ($(wildcard .elan/bin/lake),)
 LAKE ?= $(CURDIR)/.elan/bin/lake
@@ -27,14 +27,18 @@ verify-formal:
 verify-fixtures:
 	python3 scripts/check_fixtures.py
 
-# Preparation is explicit for focused checks and never part of a plan target.
-prepare-liquid-toolchain:
+# The checker's custom Setup rejects GHCRTS. Its pinned packages have their
+# own compiler limits. Keep the caller's limits for the Datra library.
+prepare-liquid-dependencies:
 	python3 scripts/prepare_liquid_toolchain.py
-	$(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --only-dependencies
+	env -u GHCRTS $(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --only-dependencies
+
+# Focused checks need a configured library. A full build configures its own.
+prepare-liquid-toolchain: prepare-liquid-dependencies
 	$(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --offline --only-configure
 
-verify-proof-guards verify-proof-guards-plan:
-	CABAL_PROJECT="$(LIQUID_PROJECT)" python3 scripts/check_proof_guards.py $(if $(LIQUID_BUILD_DIR),--build-dir "$(LIQUID_BUILD_DIR)") $(foreach client,$(GUARD_CLIENTS),--client '$(client)') $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)') $(if $(filter 1,$(GUARD_FRESH)),--fresh) $(if $(filter verify-proof-guards-plan,$@),--dry-run)
+verify-proof-guards verify-proof-guards-plan typecheck-proof-guards:
+	CABAL_PROJECT="$(LIQUID_PROJECT)" python3 scripts/check_proof_guards.py $(if $(LIQUID_BUILD_DIR),--build-dir "$(LIQUID_BUILD_DIR)") $(foreach client,$(GUARD_CLIENTS),--client '$(client)') $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)') $(if $(filter 1,$(GUARD_FRESH)),--fresh) $(if $(filter verify-proof-guards-plan,$@),--dry-run) $(if $(filter typecheck-proof-guards,$@),--typecheck)
 
 preprint-full:
 	$(MAKE) -C datra-docs preprint_full

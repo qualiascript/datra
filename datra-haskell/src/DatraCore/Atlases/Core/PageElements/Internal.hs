@@ -720,10 +720,22 @@ folioOriginElement pages =
       []
       (PageElementCell (originChain pages) (originValue pages)))
 
+-- | On a singleton spine the indexed value is the unique origin value.
+-- The other branch stores the final chain and its selected value directly.
+{-@ predicate FinalValueCell F V C =
+      C == (if folioLength F == 1 then PageElementCell (originChain F) (originValue F)
+            else PageElementCell (lastChain F) V) @-}
+{-@ finalValueCell :: pages:Folio origin final -> value:final
+      -> {FinalValueCell pages value (prefixValueCell pages value)} @-}
+finalValueCell :: Folio origin final -> final -> ()
+finalValueCell (OriginFolio _ _ _) _ = ()
+finalValueCell (SnocPage (FolioStep _ _ _)) _ = ()
+
 -- | A certified cell of the final genuine page as a page element.
 -- ALIGN: PE-LAST-INTERPRETATION.
 -- ALIGN: PE-LAST-SINGLETON-ORIGIN.
 -- ALIGN: PE-LAST-POSITION.
+-- ALIGN: PE-LAST-NATIVE-CELL.
 {-@ lastPageElement :: category:PageElements scope origin final
       -> index:{ChainIndex final |
            chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
@@ -731,7 +743,10 @@ folioOriginElement pages =
       -> {result:SomePageElement scope |
            somePageElementTraceValid category result
            && Trace.somePageElementPage result == folioLength (pageElementsFolio category) - 1
-           && Trace.somePageElementPosition result == chainIndexPosition index} @-}
+           && Trace.somePageElementPosition result == chainIndexPosition index
+           && FinalValueCell (pageElementsFolio category) (chainObjectAt index) (somePageElementCell result)
+           && pageElementDomainCellAt (pageElementDomain category)
+                (Trace.somePageElementPage result) (chainIndexPosition index) == Just (somePageElementCell result)} @-}
 lastPageElement
   :: PageElements scope origin final
   -> ChainIndex final
@@ -743,7 +758,7 @@ lastPageElement (PageElements pages) index =
   in folioLength pages `seq` finalPageTraceLookup pages value `seq`
       folioTraceLookupHead pages page position `seq`
         pageElement (PageElementIndex (indexWithTrace page pages 0 value
-          (genuinePageElementTrace pages value)))
+          (genuinePageElementTrace pages value))) `const` finalValueCell pages value
 
 -- | A valid final-page occurrence has a successful index in the owning
 -- final chain, including when the retained occurrence hides another carrier.
@@ -865,7 +880,9 @@ appendedFinalLookup previous pageChain transition value =
 -- ALIGN: FOLIO-FINAL-CELL-LOOKUP.
 {-@ finalPageTraceLookup :: pages:Folio origin current -> value:current
       -> {folioTraceLookup pages (folioLength pages - 1) (chainPosition (lastChain pages) value)
-           == Just (genuinePageElementTrace pages value)} @-}
+           == Just (genuinePageElementTrace pages value)
+           && folioCellLookup pages (folioLength pages - 1) (chainPosition (lastChain pages) value)
+                == Just (prefixValueCell pages value)} @-}
 finalPageTraceLookup :: Folio origin current -> current -> ()
 finalPageTraceLookup pages value =
   folioFinalPrefixLookup pages (chainPosition (lastChain pages) value) `seq`
@@ -873,7 +890,8 @@ finalPageTraceLookup pages value =
     pageElementTraceAt pages 0 value `seq` ()
 
 {-@ folioFinalPrefixLookup :: pages:Folio origin current -> position:Ordinal
-      -> {folioTraceLookup pages (folioLength pages - 1) position == prefixTraceLookup pages 0 position} @-}
+      -> {folioTraceLookup pages (folioLength pages - 1) position == prefixTraceLookup pages 0 position
+          && folioCellLookup pages (folioLength pages - 1) position == prefixCellLookup pages position} @-}
 folioFinalPrefixLookup :: Folio origin current -> Ordinal -> ()
 folioFinalPrefixLookup pages@(OriginFolio _ _ _) _ = folioLength pages `seq` ()
 folioFinalPrefixLookup (SnocPage (FolioStep _ _ _)) _ = ()

@@ -202,6 +202,20 @@ theorem observations :
     (NativeTransposal.preimage_retains (mappedTree arrow tree path backward leftInverse) target).trans
       (congrFun lookup (TransposalElementData.ofElement target))⟩
 
+/-- Materializing the native chart retains the original component lookup,
+including off-image successes, before decorating the recovered value. -/
+theorem map_component_preimage (source : X.Element) :
+    let result := map arrow tree path backward leftInverse
+    let image := result.transversal.underlying.underlying.hom.materialize.image source
+    let original := arrow.underlying.underlying.hom.materialize.image source
+    (⟨image.1, image.2.preimage⟩ :
+      (target : Y.Element) ×
+        (IndexedCachedCellData Y target.val.cell → Option (IndexedCachedCellData X source.val.cell))) =
+      ⟨original.1, fun datum => (original.2.preimage datum.val.value).bind (backward source.normalize)⟩ :=
+  cachedFunctorHom_preimage (atlasWitness X) (atlasWitness Y) arrow (NativeTransposal.actions tree)
+    (native_agrees arrow tree path) path.ordered backward leftInverse
+    _ (forward_matches arrow tree path backward leftInverse) source
+
 theorem mappedTree_ownedPreimage (target : OwnedTransposalElement (cachedAtlas Y)) :
     OwnedTransposalSyntax.preimageOwned
       (NativeTransposal.actions (mappedTree arrow tree path backward leftInverse)) target =

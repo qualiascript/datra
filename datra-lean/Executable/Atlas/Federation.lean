@@ -53,29 +53,42 @@ def Separation.Valid (X Y : Atl) : Separation → Prop
       position.toSemantics = _root_.Ordinal.typein (fun i j : AtlasPageIndex X p => i < j) k ∧
       NoCommonElement (pageElementData X p k) (pageElementData Y p (e k))
 
-variable {I : Type} (f : Family I) (hint : I → I → Separation)
+variable {I : Type} (f : Family I)
 
-/-- Equal tags do not demand a witness. -/
-def separationAt (i j : I) : Option Separation :=
-  if f.indices.rank i = f.indices.rank j then none else some (hint i j)
+/-- The callback can depend on both tags. It is only defined for distinct
+ranks, so an equal-rank observation cannot demand a certificate. -/
+def separationAt {B : I → I → Type*}
+    (supply : ∀ i j, f.indices.rank i ≠ f.indices.rank j → B i j)
+    (i j : I) : Option (B i j) :=
+  if h : f.indices.rank i = f.indices.rank j then none else some (supply i j h)
 
-theorem separationAt_same (i : I) : separationAt f hint i i = none := by
+section
+variable {B : I → I → Type*} (supply : ∀ i j, f.indices.rank i ≠ f.indices.rank j → B i j)
+
+-- ALIGN: ATLAS-FEDERATION-EQUAL-RANK.
+theorem separationAt_same (i : I) : separationAt f supply i i = none := by
   simp [separationAt]
 
+-- ALIGN: ATLAS-FEDERATION-DISTINCT.
 theorem separationAt_distinct (i j : I) (different : i ≠ j) :
-    separationAt f hint i j = some (hint i j) := by
-  exact if_neg (fun h => different (f.indices.rank_injective h))
+    separationAt f supply i j =
+      some (supply i j (fun h => different (f.indices.rank_injective h))) :=
+  dif_neg (fun h => different (f.indices.rank_injective h))
+
+end
+
+variable (hint : ∀ i j, f.indices.rank i ≠ f.indices.rank j → Separation)
 
 /-- The public observer only needs evidence on returned hints. A hint on
 its own does not certify order inequality or the selected pair of data. -/
 def Certifies : Prop :=
-  ∀ i j result, separationAt f hint i j = some result →
+  ∀ i j result, separationAt f (B := fun _ _ => Separation) hint i j = some result →
     result.Valid (f.component i).owner.toSemantics (f.component j).owner.toSemantics
 
 theorem Certifies.interpret (verified : Certifies f hint) : IsAtlasFederation f.interpret := by
   intro i j different
-  have valid := verified i j _ (separationAt_distinct f hint i j different)
-  cases selected : hint i j with
+  have valid := verified i j _ (separationAt_distinct f (B := fun _ _ => Separation) hint i j different)
+  cases selected : hint i j (fun h => different (f.indices.rank_injective h)) with
   | differentPageOrderTypes page =>
     rw [selected] at valid
     exact ⟨page, .inl valid⟩

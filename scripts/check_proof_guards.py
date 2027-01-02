@@ -12,6 +12,8 @@ cases. Every case must still produce its own refinement mismatch.
 Filtered runs with checked interfaces reuse successful public baselines,
 exact rejection batches and isolated GHC type rejections. Use --fresh to recheck them.
 Filtered plans also show which local module roots cover the selected clients.
+Use --typecheck to compile public baselines and refinement cases against the
+current sources in one GHC invocation. This runs no proof or type rejections.
 """
 import argparse
 from contextlib import nullcontext
@@ -56,11 +58,14 @@ def guard_batch(source, cases):
     return text, spans
 
 
+def public_client(source):
+    return (re.search(r"^module\s+\w*Public\w*Guard\s+where", source, re.M) is not None
+            and not re.search(r"\bproofGuard\b", source))
+
+
 def guard_batches(source, cases, batch_size):
     """Batch independent public cases even when a fixture has isolated cases."""
-    public = (batch_size > 1
-              and re.search(r"^module\s+\w*Public\w*Guard\s+where", source, re.M)
-              and not re.search(r"\bproofGuard\b", source))
+    public = batch_size > 1 and public_client(source)
     batches, pending = [], []
 
     def flush():
@@ -146,7 +151,8 @@ def guard_context(source, directory, command, configuration, modules):
     imports = liquid.source_imports(source)
     if (configuration is None
             or set(imports) - modules.keys() - {
-                "Control.Category", "Data.Coerce", "Data.List.NonEmpty", "Data.Proxy", "Data.Void", "Numeric.Natural",
+                "Control.Category", "Data.Coerce", "Data.List.NonEmpty", "Data.Maybe",
+                "Data.Proxy", "Data.Void", "Numeric.Natural",
             }
             or len(imports) != len(re.findall(r"^\s*import\b", source, re.M))
             or re.search(r'^\s*#(?!include "[^"]*LiquidPlugin.h")', source, re.M)):
@@ -1885,6 +1891,2269 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+ATLAS_FACADE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
+module AtlasFacadePublicGuard where
+import Atlas
+import Chain (Chain, chainOrderType)
+import DatraOrdinal (Ordinal, ordinalLT)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Numeric.Natural (Natural)
+import Dominion (Dominion)
+import Folio (folioLength, folioPageOrderType)
+import qualified PageElements as E
+import PageElements.Structure
+  ( PageElement, SomePageElement (..), PageElementArrow, arrowSource, arrowTarget
+  , pageElementLT, positionAtPage, pageElementPage, pageElementPosition, identityPageElementArrow, composePageElementArrows )
+import Pagination (Pagination, paginationPageElements)
+
+{-@ ple observedAll @-}
+{-@ observedAll :: e:E.PageElements s o f
+      -> at:(forall x. v:{PageElement s x | E.pageElementTraceValid e v} -> Dominion (d x))
+      -> along:(forall x y. h:{PageElementArrow s x y | E.pageElementTraceValid e (arrowSource h)
+            && E.pageElementTraceValid e (arrowTarget h)} -> DomanialInsertion (d x) (d y))
+      -> x:PageElement s t -> value:d t
+      -> {a:AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain e
+          && atlasMembershipAccepts (atlasActionMembership a) x value
+          && atlasActionDataAt a == at && atlasActionMap a == along} @-}
+observedAll :: E.PageElements s o f
+  -> (forall x. PageElement s x -> Dominion (d x))
+  -> (forall x y. PageElementArrow s x y -> DomanialInsertion (d x) (d y))
+  -> PageElement s t -> d t -> AtlasDataAction s d
+observedAll e at along _ _ = atlasDataAction e at along
+
+{-@ observedRestricted :: e:E.PageElements s o f -> m:AtlasMembership s d
+      -> at:(forall x. v:{PageElement s x | E.pageElementTraceValid e v}
+            -> Dominion ({u:d x | atlasMembershipAccepts m v u}))
+      -> along:(forall x y. h:{PageElementArrow s x y | E.pageElementTraceValid e (arrowSource h)
+            && E.pageElementTraceValid e (arrowTarget h)}
+            -> DomanialInsertion ({u:d x | atlasMembershipAccepts m (arrowSource h) u})
+                 ({u:d y | atlasMembershipAccepts m (arrowTarget h) u}))
+      -> {a:AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain e
+          && atlasActionMembership a == m && atlasActionDataAt a == at && atlasActionMap a == along} @-}
+observedRestricted :: E.PageElements s o f -> AtlasMembership s d
+  -> (forall x. PageElement s x -> Dominion (d x))
+  -> (forall x y. PageElementArrow s x y -> DomanialInsertion (d x) (d y))
+  -> AtlasDataAction s d
+observedRestricted = atlasRestrictedDataAction
+
+{-@ predicate ClientPage P X = E.pageElementTraceValid (paginationPageElements P) X @-}
+{-@ predicate ClientArrow P F = ClientPage P (arrowSource F) && ClientPage P (arrowTarget F) @-}
+{-@ predicate ClientDatum P C X D = C (E.normalizePageElement (paginationPageElements P) X) D @-}
+{-@ type ClientIdentity s d P C A = forall x.
+      v:{PageElement s x | ClientPage P v}
+      -> u:{d x | ClientDatum P C v u}
+      -> {applyInsertion (atlasActionMap A
+            (E.normalizePageElementArrow (paginationPageElements P) (identityPageElementArrow v))) u == u} @-}
+{-@ type ClientComposition s d P C A = forall x y z.
+      g:{PageElementArrow s y z | ClientArrow P g} -> f:{PageElementArrow s x y | ClientArrow P f}
+      -> aligned:{() | arrowTarget f == arrowSource g}
+      -> u:{d x | ClientDatum P C (arrowSource f) u}
+      -> {applyInsertion (atlasActionMap A
+            (E.normalizePageElementArrow (paginationPageElements P) (composePageElementArrows g f))) u
+            == applyInsertion (atlasActionMap A (E.normalizePageElementArrow (paginationPageElements P) g))
+                (applyInsertion (atlasActionMap A (E.normalizePageElementArrow (paginationPageElements P) f)) u)} @-}
+{-@ type ClientCoherence s d P C A = forall x.
+      v:{PageElement s x | ClientPage P v} -> f:{PageElementArrow s x x | ClientArrow P f}
+      -> aligned:{() | arrowSource f == v && arrowTarget f == E.normalizePageElement (paginationPageElements P) v}
+      -> u:{d x | ClientDatum P C v u}
+      -> {applyInsertion (atlasActionMap A (E.normalizePageElementArrow (paginationPageElements P) f)) u == u} @-}
+{-@ type ClientDisjoint s d P C A = forall x y z.
+      l:{PageElement s x | ClientPage P l} -> r:{PageElement s y | ClientPage P r}
+      -> f:{PageElementArrow s x z | ClientArrow P f} -> g:{PageElementArrow s y z | ClientArrow P g}
+      -> distinct:{() | pageElementPage r == pageElementPage l && pageElementPosition r /= pageElementPosition l
+          && pageElementPage l <= folioLength (E.pageElementsFolio (paginationPageElements P)) - 1
+          && arrowSource f == l && pageElementPage (arrowTarget f) == 0
+          && arrowSource g == r && arrowTarget g == arrowTarget f}
+      -> u:{d x | ClientDatum P C l u} -> v:{d y | ClientDatum P C r v}
+      -> {applyInsertion (atlasActionMap A (E.normalizePageElementArrow (paginationPageElements P) f)) u
+           /= applyInsertion (atlasActionMap A (E.normalizePageElementArrow (paginationPageElements P) g)) v} @-}
+
+{-@ observedPresentation :: p:Pagination s o f -> c:(forall x. PageElement s x -> d x -> Bool)
+      -> a:{AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain (paginationPageElements p)
+            && atlasActionMembership a == atlasMembership c}
+      -> ClientIdentity s d p c a -> ClientComposition s d p c a
+      -> ClientCoherence s d p c a -> ClientDisjoint s d p c a
+      -> {out:AtlasPresentation s d o f | atlasPresentationPagination out == p
+          && atlasPresentationAction out == a} @-}
+observedPresentation :: Pagination s o f -> (forall x. PageElement s x -> d x -> Bool) -> AtlasDataAction s d
+  -> (forall x. PageElement s x -> d x -> ())
+  -> (forall x y z. PageElementArrow s y z -> PageElementArrow s x y -> () -> d x -> ())
+  -> (forall x. PageElement s x -> PageElementArrow s x x -> () -> d x -> ())
+  -> (forall x y z. PageElement s x -> PageElement s y -> PageElementArrow s x z
+        -> PageElementArrow s y z -> () -> d x -> d y -> ())
+  -> AtlasPresentation s d o f
+observedPresentation p c a i m k j =
+  atlasPresentationForPredicate p c a i m k j
+
+{-@ observedBuild :: p:Pagination s o f -> c:(forall x. PageElement s x -> d x -> Bool)
+      -> a:{AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain (paginationPageElements p)
+            && atlasActionMembership a == atlasMembership c}
+      -> ClientIdentity s d p c a -> ClientComposition s d p c a
+      -> ClientCoherence s d p c a -> ClientDisjoint s d p c a
+      -> (forall owner. {v:Atlas owner s d o f | atlasPagination v == p
+          && atlasPresentationAction (atlasDescription v) == a} -> r) -> r @-}
+observedBuild :: Pagination s o f -> (forall x. PageElement s x -> d x -> Bool) -> AtlasDataAction s d
+  -> (forall x. PageElement s x -> d x -> ())
+  -> (forall x y z. PageElementArrow s y z -> PageElementArrow s x y -> () -> d x -> ())
+  -> (forall x. PageElement s x -> PageElementArrow s x x -> () -> d x -> ())
+  -> (forall x y z. PageElement s x -> PageElement s y -> PageElementArrow s x z
+        -> PageElementArrow s y z -> () -> d x -> d y -> ())
+  -> (forall owner. Atlas owner s d o f -> r) -> r
+observedBuild p c a i m k j =
+  atlasForPredicate p c a i m k j
+
+{-@ ple observedDirect @-}
+{-@ observedDirect :: p:Pagination s o f
+      -> a:{AtlasDataAction s d | atlasActionDomain a == E.pageElementDomain (paginationPageElements p)}
+      -> ClientIdentity s d p (atlasMembershipAccepts (atlasActionMembership a)) a -> ClientComposition s d p (atlasMembershipAccepts (atlasActionMembership a)) a
+      -> ClientCoherence s d p (atlasMembershipAccepts (atlasActionMembership a)) a -> ClientDisjoint s d p (atlasMembershipAccepts (atlasActionMembership a)) a
+      -> (forall owner. {v:Atlas owner s d o f | atlasPagination v == p
+          && atlasPresentationAction (atlasDescription v) == a} -> r) -> r @-}
+observedDirect :: Pagination s o f -> AtlasDataAction s d
+  -> (forall x. PageElement s x -> d x -> ())
+  -> (forall x y z. PageElementArrow s y z -> PageElementArrow s x y -> () -> d x -> ())
+  -> (forall x. PageElement s x -> PageElementArrow s x x -> () -> d x -> ())
+  -> (forall x y z. PageElement s x -> PageElement s y -> PageElementArrow s x z
+        -> PageElementArrow s y z -> () -> d x -> d y -> ())
+  -> (forall owner. Atlas owner s d o f -> r) -> r
+observedDirect = atlas
+
+{-@ observedStored :: p:AtlasPresentation s d o f -> {q:AtlasPresentation s d o f | q == p} @-}
+observedStored :: AtlasPresentation s d o f -> AtlasPresentation s d o f
+observedStored p = withAtlasPresentation p atlasDescription
+
+{-@ observedPages :: p:AtlasPresentation s d o f
+      -> {q:Pagination s o f | q == atlasPresentationPagination p} @-}
+observedPages :: AtlasPresentation s d o f -> Pagination s o f
+observedPages p = withAtlasPresentation p atlasPagination
+
+{-@ predicate ClientValid A V = E.pageElementTraceValid (atlasPageElements A) V @-}
+{-@ observedPageChain :: a:Atlas i s d o f -> n:Natural
+      -> (forall x. {c:Chain x | chainOrderType c == folioPageOrderType (atlasFolio a) n} -> r)
+      -> r @-}
+observedPageChain :: Atlas i s d o f -> Natural -> (forall x. Chain x -> r) -> r
+observedPageChain = withAtlasPageChain
+
+{-@ observedOrder :: a:Atlas i s d o f -> l:PageElement s x -> r:PageElement s y
+      -> {b:Bool | b == pageElementLT (normalizeAtlasElement a l) (normalizeAtlasElement a r)} @-}
+observedOrder :: Atlas i s d o f -> PageElement s x -> PageElement s y -> Bool
+observedOrder = atlasElementLT
+
+{-@ predicate AtCommon L R P = P == (if pageElementPage L <= pageElementPage R
+      then pageElementPage L else pageElementPage R) @-}
+{-@ ple observedPosition @-}
+{-@ observedPosition :: l:PageElement s x -> r:PageElement s y -> p:{Natural | AtCommon l r p}
+      -> x:{Ordinal | positionAtPage p l == Just x}
+      -> y:{Ordinal | positionAtPage p r == Just y} -> {b:Bool | b == ordinalLT x y} @-}
+observedPosition :: PageElement s x -> PageElement s y -> Natural -> Ordinal -> Ordinal -> Bool
+observedPosition l r _ _ _ = pageElementLT l r
+
+{-@ ple observedMissing @-}
+{-@ observedMissing :: l:PageElement s x -> r:PageElement s y -> p:{Natural | AtCommon l r p
+      && (positionAtPage p l == Nothing || positionAtPage p r == Nothing)}
+      -> {b:Bool | not b} @-}
+observedMissing :: PageElement s x -> PageElement s y -> Natural -> Bool
+observedMissing l r _ = pageElementLT l r
+
+{-@ observedDatum :: a:Atlas i s d o f -> v:PageElement s x
+      -> u:{d x | atlasAcceptsDatum a v u}
+      -> {w:d x | w == u && atlasAcceptsDatum a v w} @-}
+observedDatum :: Atlas i s d o f -> PageElement s x -> d x -> d x
+observedDatum = normalizeAtlasDatum
+
+{-@ observedCoherence :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> h:{PageElementArrow s x x | ClientValid a (arrowSource h) && ClientValid a (arrowTarget h)
+           && arrowSource h == v && arrowTarget h == normalizeAtlasElement a v}
+      -> u:{d x | atlasAcceptsDatum a v u}
+      -> {applyInsertion (mapAtlasData a h) u == u
+           && applyInsertion (atlasDataCoherence a v) u == u
+           && preimage (mapAtlasData a h) u == Just u
+           && preimage (atlasDataCoherence a v) u == Just u} @-}
+observedCoherence :: Atlas i s d o f -> PageElement s x -> PageElementArrow s x x -> d x -> ()
+observedCoherence = atlasCoherenceWitness
+
+{-@ observedIdentity :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> u:{d x | atlasAcceptsDatum a v u}
+      -> {applyInsertion (mapAtlasData a (identityPageElementArrow v)) u == u} @-}
+observedIdentity :: Atlas i s d o f -> PageElement s x -> d x -> ()
+observedIdentity = atlasIdentityWitness
+
+{-@ predicate ClientEdge A H = ClientValid A (arrowSource H) && ClientValid A (arrowTarget H) @-}
+{-@ observedComposition :: a:Atlas i s d o f -> g:{PageElementArrow s y z | ClientEdge a g}
+      -> h:{PageElementArrow s x y | ClientEdge a h && arrowTarget h == arrowSource g}
+      -> u:{d x | atlasAcceptsDatum a (arrowSource h) u}
+      -> {applyInsertion (mapAtlasData a (composePageElementArrows g h)) u ==
+            applyInsertion (mapAtlasData a g) (applyInsertion (mapAtlasData a h) u)} @-}
+observedComposition :: Atlas i s d o f -> PageElementArrow s y z -> PageElementArrow s x y -> d x -> ()
+observedComposition = atlasCompositionWitness
+
+{-@ observedDisjoint :: a:Atlas i s d o f -> l:{PageElement s x | ClientValid a l}
+      -> r:{PageElement s y | ClientValid a r} -> h:{PageElementArrow s x z | ClientEdge a h}
+      -> g:{PageElementArrow s y z | ClientEdge a g && pageElementPage r == pageElementPage l
+           && pageElementPosition r /= pageElementPosition l && arrowSource h == l
+           && pageElementPage (arrowTarget h) == 0 && arrowSource g == r && arrowTarget g == arrowTarget h}
+      -> u:{d x | atlasAcceptsDatum a l u} -> v:{d y | atlasAcceptsDatum a r v}
+      -> {applyInsertion (mapAtlasData a h) u /= applyInsertion (mapAtlasData a g) v} @-}
+observedDisjoint :: Atlas i s d o f -> PageElement s x -> PageElement s y
+  -> PageElementArrow s x z -> PageElementArrow s y z -> d x -> d y -> ()
+observedDisjoint = atlasDisjointWitness
+
+{-@ observedData :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> {dom:Dominion ({u:d x | atlasAcceptsDatum a v u}) |
+            dom == atlasActionDataAt (atlasPresentationAction (atlasDescription a))
+              (normalizeAtlasElement a v)} @-}
+observedData :: Atlas i s d o f -> PageElement s x -> Dominion (d x)
+observedData = atlasDataAt
+
+{-@ observedMap :: a:Atlas i s d o f -> h:{PageElementArrow s x y |
+          ClientValid a (arrowSource h) && ClientValid a (arrowTarget h)}
+      -> {mapAtlasData a h == atlasActionMap (atlasPresentationAction (atlasDescription a))
+             (normalizeAtlasArrow a h)} @-}
+observedMap :: Atlas i s d o f -> PageElementArrow s x y -> ()
+observedMap = atlasDescriptionMap
+
+{-@ observedTrace :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> {ClientValid a (normalizeAtlasElement a v)} @-}
+observedTrace :: Atlas i s d o f -> PageElement s x -> ()
+observedTrace = normalizeAtlasElementTraceValid
+
+{-@ observedMembership :: a:Atlas i s d o f -> v:PageElement s x -> u:d x
+      -> {atlasAcceptsDatum a (normalizeAtlasElement a v) u == atlasAcceptsDatum a v u} @-}
+observedMembership :: Atlas i s d o f -> PageElement s x -> d x -> ()
+observedMembership = atlasAcceptsDatumNormalized
+
+{-@ observedNormalization :: a:Atlas i s d o f -> v:{PageElement s x | ClientValid a v}
+      -> {h:PageElementArrow s x x | ClientValid a (arrowSource h) && ClientValid a (arrowTarget h)
+           && arrowSource h == v && arrowTarget h == normalizeAtlasElement a v} @-}
+observedNormalization :: Atlas i s d o f -> PageElement s x -> PageElementArrow s x x
+observedNormalization = atlasNormalizationArrow
+
+{-@ observedEndpoints :: a:Atlas i s d o f -> h:{PageElementArrow s x y |
+          ClientValid a (arrowSource h) && ClientValid a (arrowTarget h)}
+      -> {ClientValid a (arrowSource (normalizeAtlasArrow a h))
+           && ClientValid a (arrowTarget (normalizeAtlasArrow a h))} @-}
+observedEndpoints :: Atlas i s d o f -> PageElementArrow s x y -> ()
+observedEndpoints = normalizeAtlasArrowTraceValid
+
+{-@ observedTransport :: a:Atlas i s d o f -> h:{PageElementArrow s x y |
+          ClientValid a (arrowSource h) && ClientValid a (arrowTarget h)}
+      -> {mapAtlasData a (normalizeAtlasArrow a h) == mapAtlasData a h} @-}
+observedTransport :: Atlas i s d o f -> PageElementArrow s x y -> ()
+observedTransport = mapAtlasDataNormalized
+
+{-@ observedElement :: a:Atlas i s d o f -> v:PageElement s x
+      -> {normalizeAtlasElement a v == E.normalizePageElement (atlasPageElements a) v} @-}
+observedElement :: Atlas i s d o f -> PageElement s x -> ()
+observedElement = atlasNormalizationAgrees
+
+{-@ observedArrow :: a:Atlas i s d o f -> h:PageElementArrow s x y
+      -> {normalizeAtlasArrow a h == E.normalizePageElementArrow (atlasPageElements a) h} @-}
+observedArrow :: Atlas i s d o f -> PageElementArrow s x y -> ()
+observedArrow = atlasArrowNormalizationAgrees
+
+{-@ observedHidden :: a:Atlas i s d o f -> v:PageElement s x
+      -> {normalizeSomeAtlasElement a (SomePageElement v) == SomePageElement (normalizeAtlasElement a v)} @-}
+observedHidden :: Atlas i s d o f -> PageElement s x -> ()
+observedHidden = normalizeSomeAtlasElementRetains
+"""
+
+ATLAS_FACADE_PUBLIC_GUARDS = {
+    "Atlas facade " + claim: public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, old, new)
+    for claim, method, old, new in [
+        ("retains the pagination", "Presentation", "out == p", "out /= p"),
+        ("retains the action", "Presentation", "out == a", "out /= a"),
+        ("opens the stored presentation", "Stored", "q == p", "q /= p"),
+        ("opens the stored pagination", "Pages", "q ==", "q /="),
+        ("requires a valid data lookup", "Data", "ClientValid a v", "True"),
+        ("returns the selected dominion", "Data", "dom ==", "dom /="),
+        ("returns the exact stored insertion", "Map", "== atlasActionMap", "/= atlasActionMap"),
+        ("requires a valid trace", "Trace", "ClientValid a v", "True"),
+        ("preserves the trace", "Trace", "ClientValid a (normalizeAtlasElement a v)", "not (ClientValid a (normalizeAtlasElement a v))"),
+        ("preserves membership", "Membership", "== atlasAcceptsDatum", "/= atlasAcceptsDatum"),
+        ("requires a valid normalization source", "Normalization", "ClientValid a v", "True"),
+        ("retains the source", "Normalization", "arrowSource h ==", "arrowSource h /="),
+        ("returns the normalized target", "Normalization", "arrowTarget h ==", "arrowTarget h /="),
+        ("retains the normalized source trace", "Endpoints",
+         "ClientValid a (arrowSource (normalizeAtlasArrow a h))", "not (ClientValid a (arrowSource (normalizeAtlasArrow a h)))"),
+        ("retains the normalized target trace", "Endpoints",
+         "ClientValid a (arrowTarget (normalizeAtlasArrow a h))", "not (ClientValid a (arrowTarget (normalizeAtlasArrow a h)))"),
+        ("preserves transport", "Transport", "== mapAtlasData", "/= mapAtlasData"),
+        ("uses element normalization", "Element", "== E.", "/= E."),
+        ("uses arrow normalization", "Arrow", "== E.", "/= E."),
+        ("retains the hidden element", "Hidden", "== SomePageElement", "/= SomePageElement"),
+    ]
+}
+for method, field, original, changed in (
+    ("PageChain", "selected page order", "chainOrderType c ==", "chainOrderType c /="),
+    ("Order", "normalized comparison", "b == pageElementLT", "b /= pageElementLT"),
+    ("Position", "comparison of the two hits", "b == ordinalLT", "b /= ordinalLT"),
+    ("Missing", "failure on a missing position", "not b", "b"),
+    ("Datum", "accepted datum", "w == u", "w /= u"),
+    ("Identity", "identity action", "u == u", "u /= u"),
+    ("Composition", "sequential action", "h)) u ==", "h)) u /="),
+    ("Disjoint", "distinct images", "u /= applyInsertion", "u == applyInsertion"),
+    ("Direct", "page owner", "atlasPagination v == p", "atlasPagination v /= p"),
+    ("Direct", "action", "atlasPresentationAction (atlasDescription v) == a", "atlasPresentationAction (atlasDescription v) /= a"),
+    ("Build", "page owner", "atlasPagination v == p", "atlasPagination v /= p"),
+    ("Build", "action", "atlasPresentationAction (atlasDescription v) == a", "atlasPresentationAction (atlasDescription v) /= a"),
+    ("Coherence", "stored applyInsertion", "applyInsertion (mapAtlasData a h) u == u", "applyInsertion (mapAtlasData a h) u /= u"),
+    ("Coherence", "stored preimage", "preimage (mapAtlasData a h) u == Just u", "preimage (mapAtlasData a h) u /= Just u"),
+    ("Coherence", "identity applyInsertion", "applyInsertion (atlasDataCoherence a v) u == u", "applyInsertion (atlasDataCoherence a v) u /= u"),
+    ("Coherence", "identity preimage", "preimage (atlasDataCoherence a v) u == Just u", "preimage (atlasDataCoherence a v) u /= Just u"),
+):
+    ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} retains {field}"] = public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, original, changed, delegate_postcondition=True)
+for method, premise, original in (
+    ("Coherence", "source", "arrowSource h == v"),
+    ("Coherence", "target", "arrowTarget h == normalizeAtlasElement a v"),
+    ("Coherence", "accepted datum", "atlasAcceptsDatum a v u"),
+    ("Datum", "membership", "atlasAcceptsDatum a v u"),
+    ("Identity", "valid cell", "ClientValid a v"),
+    ("Identity", "membership", "atlasAcceptsDatum a v u"),
+    ("Composition", "matching endpoints", "arrowTarget h == arrowSource g"),
+    ("Composition", "membership", "atlasAcceptsDatum a (arrowSource h) u"),
+    ("Disjoint", "distinct positions", "pageElementPosition r /= pageElementPosition l"),
+    ("Disjoint", "common root", "arrowTarget g == arrowTarget h"),
+    ("Disjoint", "origin", "pageElementPage (arrowTarget h) == 0"),
+    ("Disjoint", "left membership", "atlasAcceptsDatum a l u"),
+    ("Disjoint", "right membership", "atlasAcceptsDatum a r v"),
+):
+    ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} requires {premise}"] = public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, original, "True")
+for method, membership in (
+    ("All", "atlasMembershipAccepts (atlasActionMembership a) x value"),
+    ("Restricted", "atlasActionMembership a == m"),
+):
+    for field, claim in (
+        ("domain", "atlasActionDomain a == E.pageElementDomain e"),
+        ("membership", membership),
+        ("dominion", "atlasActionDataAt a == at"),
+        ("insertion", "atlasActionMap a == along"),
+    ):
+        ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} retains {field}"] = public_observation_guard(
+            ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, claim, f"not ({claim})",
+            delegate_postcondition=True)
+for endpoint in ("Source", "Target"):
+    ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade Restricted requires {endpoint.lower()} membership"] = public_observation_guard(
+        ATLAS_FACADE_PUBLIC_SOURCE, "observedRestricted",
+        f"atlasMembershipAccepts m (arrow{endpoint} h) u", "True")
+for method in ("Presentation", "Build"):
+    for name, required, omitted in (
+        ("domain", "atlasActionDomain a == E.pageElementDomain (paginationPageElements p)", "True"),
+        ("membership", "atlasActionMembership a == atlasMembership c", "True"),
+        ("identity", "Predicate p c a i m k j", r"Predicate p c a (\_ _ -> ()) m k j"),
+        ("composition", "Predicate p c a i m k j", r"Predicate p c a i (\_ _ _ _ -> ()) k j"),
+        ("coherence", "Predicate p c a i m k j", r"Predicate p c a i m (\_ _ _ _ -> ()) j"),
+        ("disjointness", "Predicate p c a i m k j", r"Predicate p c a i m k (\_ _ _ _ _ _ _ -> ())"),
+    ):
+        ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} requires {name}"] = public_observation_guard(
+            ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, required, omitted)
+for method in ("Map", "Endpoints", "Transport"):
+    for side in ("Source", "Target"):
+        ATLAS_FACADE_PUBLIC_GUARDS[f"Atlas facade {method} requires the {side.lower()} trace"] = public_observation_guard(
+            ATLAS_FACADE_PUBLIC_SOURCE, "observed" + method, f"ClientValid a (arrow{side} h)", "True")
+
+
+KAN_OBSERVER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module StableDataTransversalPublicGuard where
+import Atlas (AtlasHom, composeAtlasHoms)
+import Atlas.Presheaf (presheafCompose)
+import Atlas.Witness (AtlasOwner, AtlasWitness, atlasWitnessOwner)
+import StableAtlasTransversal (StableAtlasTransversal, stableAtlasTransversalHom, identityStableAtlasTransversal, composeStableAtlasTransversals)
+import DataTransformation (DataTransformation, DataTransformationHom, mapDataTransformation, mapDataTransformationHom)
+import StableDataTransversal
+
+{-@ observedBuild :: s:StableDataTransversal v
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+      -> (forall b c. before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+           -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+           -> {h after (composeAtlasHoms (stableAtlasTransversalHom f) path) x == h before path (mapStableDataTransversal s f x)
+               && h after (presheafCompose (stableAtlasTransversalHom f) path) x == h before path (mapStableDataTransversal s f x)})
+      -> {obs:KanObserver v a r | kanObserverAction obs == s} @-}
+observedBuild :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+  -> (forall b c. AtlasWitness b -> AtlasWitness c -> AtlasHom a b
+       -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ())
+  -> KanObserver v a r
+observedBuild = kanObserver
+
+{-@ observedRead :: s:StableDataTransversal v
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+      -> law:(forall b c. before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+           -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+           -> {KanLookup s h before after path f x})
+      -> witness:AtlasWitness t -> represented:AtlasHom a t -> report:StableDataTransversalValue v t
+      -> {out:r | out == h witness represented report} @-}
+observedRead :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> r)
+  -> (forall b c. AtlasWitness b -> AtlasWitness c -> AtlasHom a b
+       -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ())
+  -> AtlasWitness t -> AtlasHom a t -> StableDataTransversalValue v t -> r
+observedRead s h law witness represented report =
+  withLeftKanExtensionValue (leftKanExtensionValue witness represented report) (kanObserver s h law)
+
+{-@ observedMove :: obs:KanObserver v a r
+      -> before:AtlasWitness b -> after:AtlasWitness c -> path:AtlasHom a b
+      -> f:StableAtlasTransversal b c -> x:StableDataTransversalValue v c
+      -> {withLeftKanExtensionValue (leftKanExtensionValue after (composeAtlasHoms (stableAtlasTransversalHom f) path) x) obs
+           == withLeftKanExtensionValue (leftKanExtensionValue before path (mapStableDataTransversal (kanObserverAction obs) f x)) obs
+         && withLeftKanExtensionValue (leftKanExtensionValue after (presheafCompose (stableAtlasTransversalHom f) path) x) obs
+           == withLeftKanExtensionValue (leftKanExtensionValue before path (mapStableDataTransversal (kanObserverAction obs) f x)) obs} @-}
+observedMove :: KanObserver v a r -> AtlasWitness b -> AtlasWitness c
+  -> AtlasHom a b -> StableAtlasTransversal b c -> StableDataTransversalValue v c -> ()
+observedMove = kanObserverLookup
+
+{-@ observedFixed :: s:StableDataTransversal v -> k:AtlasOwner
+      -> h:(forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> {o:AtlasOwner | o == k})
+      -> value:LeftKanExtensionValue v a -> {o:AtlasOwner | o == k} @-}
+observedFixed :: StableDataTransversal v -> AtlasOwner
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> AtlasOwner)
+  -> LeftKanExtensionValue v a -> AtlasOwner
+observedFixed s _ h value =
+  withLeftKanExtensionValue value (kanObserver s h (\before after path f x ->
+      h after (composeAtlasHoms (stableAtlasTransversalHom f) path) x `seq`
+      h after (presheafCompose (stableAtlasTransversalHom f) path) x `seq`
+      h before path (mapStableDataTransversal s f x) `seq` ()))
+
+{-@ observedConstant :: s:StableDataTransversal v -> k:AtlasOwner -> value:LeftKanExtensionValue v a
+      -> {result:AtlasOwner | result == k} @-}
+observedConstant :: StableDataTransversal v -> AtlasOwner -> LeftKanExtensionValue v a -> AtlasOwner
+observedConstant s k value =
+  observedFixed s k (\_ _ _ -> k) value
+
+{-@ observedKanReindex :: s:StableDataTransversal v -> f:AtlasHom a b -> w:AtlasWitness c
+      -> u:AtlasHom b c -> x:StableDataTransversalValue v c
+      -> {mapDataTransformation (extendStableDataTransversalToDataTransformation s) f (leftKanExtensionValue w u x)
+           == leftKanExtensionValue w (presheafCompose u f) x} @-}
+observedKanReindex :: StableDataTransversal v -> AtlasHom a b -> AtlasWitness c
+  -> AtlasHom b c -> StableDataTransversalValue v c -> ()
+observedKanReindex = kanReindex
+
+{-@ observedKanReport :: h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> w:AtlasWitness b -> u:AtlasHom a b -> x:StableDataTransversalValue s b
+      -> {mapDataTransformationHom (extendStableDataTransversalHomToDataTransformation h) (leftKanExtensionValue w u x)
+           == leftKanExtensionValue w u (mapStableDataTransversalHom h x)} @-}
+observedKanReport :: StableDataTransversalHom s t -> AtlasWitness b -> AtlasHom a b
+  -> StableDataTransversalValue s b -> ()
+observedKanReport = kanMapReport
+
+{-@ observedKanExtension :: h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> {out:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+           presheafCompatible out && (transformationIdentity out <=> stableDataTransversalUnit h)} @-}
+observedKanExtension :: StableDataTransversalHom s t
+  -> DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t)
+observedKanExtension = extendStableDataTransversalHomToDataTransformation
+
+{-@ observedKanObject :: extension:StableDataTransversalExtensionFunctor -> s:StableDataTransversal v
+      -> {out:DataTransformation (LeftKanExtensionValue v) | out == extendStableDataTransversalToDataTransformation s} @-}
+observedKanObject :: StableDataTransversalExtensionFunctor -> StableDataTransversal v
+  -> DataTransformation (LeftKanExtensionValue v)
+observedKanObject extension s = stableDataTransversalExtensionObject extension s
+
+{-@ observedKanHom :: extension:StableDataTransversalExtensionFunctor
+      -> h:{StableDataTransversalHom s t | stableDataTransversalCompatible h}
+      -> {out:DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t) |
+           out == extendStableDataTransversalHomToDataTransformation h} @-}
+observedKanHom :: StableDataTransversalExtensionFunctor -> StableDataTransversalHom s t
+  -> DataTransformationHom (LeftKanExtensionValue s) (LeftKanExtensionValue t)
+observedKanHom extension h = stableDataTransversalExtensionHom extension h
+"""
+
+
+KAN_OBSERVER_PUBLIC_GUARDS = {
+    "Kan observer retains its actual action": public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedBuild", "kanObserverAction obs ==", "kanObserverAction obs /="),
+    "Kan observer retains the applied handler": public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedRead", "out == h witness represented report", "out /= h witness represented report"),
+    "Kan observer cannot recover the intermediate owner": r"""
+{-@ proofGuard :: s:StableDataTransversal v
+      -> h:(forall b. w:AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> {o:AtlasOwner | o == atlasWitnessOwner w})
+      -> value:LeftKanExtensionValue v a -> AtlasOwner @-}
+proofGuard :: StableDataTransversal v
+  -> (forall b. AtlasWitness b -> AtlasHom a b -> StableDataTransversalValue v b -> AtlasOwner)
+  -> LeftKanExtensionValue v a -> AtlasOwner
+proofGuard s h value =
+  withLeftKanExtensionValue value (kanObserver s h (\_ _ _ _ _ -> ()))
+""",
+}
+for operation in ("composeAtlasHoms", "presheafCompose"):
+    path = f"({operation} (stableAtlasTransversalHom f) path)"
+    equation = f"h after {path} x == h before path (mapStableDataTransversal s f x)"
+    KAN_OBSERVER_PUBLIC_GUARDS[f"Kan observer requires {operation}"] = public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedBuild", equation, "True")
+    side = f"{path} x) obs\n           =="
+    KAN_OBSERVER_PUBLIC_GUARDS[f"Kan observer respects {operation}"] = public_observation_guard(
+        KAN_OBSERVER_PUBLIC_SOURCE, "observedMove", side, side.replace("==", "/="))
+
+
+KAN_REPRESENTATIVE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--fast" @-}
+{-@ LIQUID "--etabeta" @-}
+{-@ LIQUID "--ple-local" @-}
+module KanRepresentativePublicGuard where
+import Atlas.Presheaf (AtlasHom, presheafIdentity, presheafCompose)
+import Atlas.Witness (AtlasWitness)
+import DataTransformation
+import StableDataTransversal.Representative
+
+{-@ ple observedReindex @-}
+{-@ observedReindex :: owner:AtlasWitness t -> path:AtlasHom y t
+      -> x:StableDataTransversalValue v t -> f:AtlasHom z y
+      -> {result:LeftKanExtensionValue v z |
+           result == LeftKanExtensionValue (Presentation owner (presheafCompose path f) x)} @-}
+observedReindex :: AtlasWitness t -> AtlasHom y t
+  -> StableDataTransversalValue v t -> AtlasHom z y -> LeftKanExtensionValue v z
+observedReindex owner path x f = mapDataTransformation representativePresheaf f
+  (LeftKanExtensionValue (Presentation owner path x))
+
+{-@ observedIdentity :: p:LeftKanExtensionValue v x
+      -> {mapDataTransformation representativePresheaf presheafIdentity p == p} @-}
+observedIdentity :: LeftKanExtensionValue v x -> ()
+observedIdentity = dataTransformationIdentity representativePresheaf
+
+{-@ observedComposition :: g:AtlasHom y z -> f:AtlasHom x y -> p:LeftKanExtensionValue v z
+      -> {mapDataTransformation representativePresheaf (presheafCompose g f) p
+           == mapDataTransformation representativePresheaf f
+                (mapDataTransformation representativePresheaf g p)} @-}
+observedComposition :: AtlasHom y z -> AtlasHom x y -> LeftKanExtensionValue v z -> ()
+observedComposition = dataTransformationComposition representativePresheaf
+
+{-@ ple observedHom @-}
+{-@ observedHom :: k:(forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+      -> {h:DataTransformationHom (LeftKanExtensionValue v) (LeftKanExtensionValue w) |
+           h == representativeHom k && presheafCompatible h && not (transformationIdentity h)
+           && presheafSource h == Just representativePresheaf
+           && presheafTarget h == Just representativePresheaf} @-}
+observedHom :: (forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+  -> DataTransformationHom (LeftKanExtensionValue v) (LeftKanExtensionValue w)
+observedHom k = representativeHom k
+
+{-@ ple observedComponent @-}
+{-@ observedComponent :: k:(forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+      -> owner:AtlasWitness t -> path:AtlasHom y t -> x:StableDataTransversalValue v t
+      -> {result:LeftKanExtensionValue w y |
+           result == LeftKanExtensionValue (Presentation owner path (k x))} @-}
+observedComponent :: (forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+  -> AtlasWitness t -> AtlasHom y t -> StableDataTransversalValue v t -> LeftKanExtensionValue w y
+observedComponent k owner path x = mapDataTransformationHom (representativeHom k)
+  (LeftKanExtensionValue (Presentation owner path x))
+
+{-@ ple observedSquare @-}
+{-@ observedSquare :: k:(forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+      -> f:AtlasHom x y -> p:LeftKanExtensionValue v y
+      -> {mapDataTransformationHom (representativeHom k) (mapDataTransformation representativePresheaf f p)
+            == mapDataTransformation representativePresheaf f (mapDataTransformationHom (representativeHom k) p)} @-}
+observedSquare :: (forall x. StableDataTransversalValue v x -> StableDataTransversalValue w x)
+  -> AtlasHom x y -> LeftKanExtensionValue v y -> ()
+observedSquare k f p = dataTransformationHomNaturality (observedHom k) f p
+"""
+KAN_REPRESENTATIVE_PUBLIC_GUARDS = {
+    "Kan representative " + label: public_observation_guard(
+        KAN_REPRESENTATIVE_PUBLIC_SOURCE, "observed" + method, equality, equality.replace("==", "/="),
+        delegate_postcondition=True)
+    for label, method, equality in (
+        ("reindexes the stored arrow", "Reindex", "result =="),
+        ("retains the complete value at identity", "Identity", "p == p"),
+        ("preserves the order of two lookups", "Composition", "== mapDataTransformation"),
+        ("uses the source action", "Hom", "presheafSource h =="),
+        ("uses the target action", "Hom", "presheafTarget h =="),
+        ("maps only the report", "Component", "result =="),
+        ("commutes with report maps", "Square", "== mapDataTransformation"),
+    )
+}
+
+
+DATA_TRANSVERSAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module DataTransversalPublicGuard where
+import AtlasTransversal (AtlasTransversal, identityAtlasTransversal, composeAtlasTransversals)
+import DataTransversal
+
+{-@ observedAction :: act:(forall x y. AtlasTransversal x y -> DataTransversalValue v y -> DataTransversalValue v x)
+      -> unit:(forall x. value:DataTransversalValue v x -> {act identityAtlasTransversal value == value})
+      -> compose:(forall x y z. g:AtlasTransversal y z -> f:AtlasTransversal x y -> value:DataTransversalValue v z
+            -> {act (composeAtlasTransversals g f) value == act f (act g value)})
+      -> a:AtlasTransversal i j -> x:DataTransversalValue v j
+      -> {mapDataTransversal (dataTransversal act unit compose) a x == act a x} @-}
+observedAction :: (forall x y. AtlasTransversal x y -> DataTransversalValue v y -> DataTransversalValue v x)
+  -> (forall x. DataTransversalValue v x -> ())
+  -> (forall x y z. AtlasTransversal y z -> AtlasTransversal x y -> DataTransversalValue v z -> ())
+  -> AtlasTransversal i j -> DataTransversalValue v j -> ()
+observedAction act unit compose a x =
+  mapDataTransversal (dataTransversal act unit compose) a x `seq` ()
+
+{-@ observedUnit :: d:DataTransversal v -> x:DataTransversalValue v a
+      -> {mapDataTransversal d identityAtlasTransversal x == x} @-}
+observedUnit :: DataTransversal v -> DataTransversalValue v a -> ()
+observedUnit = dataTransversalIdentity
+
+{-@ observedOrder :: d:DataTransversal v -> g:AtlasTransversal y z -> f:AtlasTransversal x y
+      -> v0:DataTransversalValue v z
+      -> {mapDataTransversal d (composeAtlasTransversals g f) v0
+            == mapDataTransversal d f (mapDataTransversal d g v0)} @-}
+observedOrder :: DataTransversal v -> AtlasTransversal y z -> AtlasTransversal x y
+  -> DataTransversalValue v z -> ()
+observedOrder = dataTransversalComposition
+
+{-@ observedPrimitive :: s:DataTransversal a -> t:DataTransversal b
+      -> c:(forall x. DataTransversalValue a x -> DataTransversalValue b x)
+      -> (forall x y. arrow:AtlasTransversal x y -> v:DataTransversalValue a y
+          -> {c (mapDataTransversal s arrow v) == mapDataTransversal t arrow (c v)})
+      -> {h:DataTransversalHom a b | dataTransversalCompatible h && not (dataTransversalUnit h)
+           && dataTransversalSource h == Just s && dataTransversalTarget h == Just t} @-}
+observedPrimitive :: DataTransversal a -> DataTransversal b -> (forall x. DataTransversalValue a x -> DataTransversalValue b x)
+  -> (forall x y. AtlasTransversal x y -> DataTransversalValue a y -> ()) -> DataTransversalHom a b
+observedPrimitive = dataTransversalHom
+
+{-@ observedPrimitiveValue :: s:DataTransversal a -> t:DataTransversal b
+      -> c:(forall x. DataTransversalValue a x -> DataTransversalValue b x)
+      -> law:(forall x y. arrow:AtlasTransversal x y -> v:DataTransversalValue a y
+          -> {c (mapDataTransversal s arrow v) == mapDataTransversal t arrow (c v)})
+      -> v:DataTransversalValue a z -> {mapDataTransversalHom (dataTransversalHom s t c law) v == c v} @-}
+observedPrimitiveValue :: DataTransversal a -> DataTransversal b -> (forall x. DataTransversalValue a x -> DataTransversalValue b x)
+  -> (forall x y. AtlasTransversal x y -> DataTransversalValue a y -> ()) -> DataTransversalValue a z -> ()
+observedPrimitiveValue s t c law v =
+  mapDataTransversalHom (dataTransversalHom s t c law) v `seq` ()
+
+{-@ observedSquare :: s:DataTransversal a -> t:DataTransversal b
+      -> h:{DataTransversalHom a b | dataTransversalCompatible h &&
+            dataTransversalSource h == Just s && dataTransversalTarget h == Just t}
+      -> arrow:AtlasTransversal x y -> v:DataTransversalValue a y
+      -> {mapDataTransversalHom h (mapDataTransversal s arrow v)
+           == mapDataTransversal t arrow (mapDataTransversalHom h v)} @-}
+observedSquare :: DataTransversal a -> DataTransversal b -> DataTransversalHom a b
+  -> AtlasTransversal x y -> DataTransversalValue a y -> ()
+observedSquare _ _ = dataTransversalHomNaturality
+
+{-@ observedIdentity :: {h:DataTransversalHom a a |
+      dataTransversalUnit h && dataTransversalCompatible h
+      && dataTransversalSource h == Nothing && dataTransversalTarget h == Nothing} @-}
+observedIdentity :: DataTransversalHom a a
+observedIdentity = identityDataTransversalHom
+
+{-@ observedCompose :: g:{DataTransversalHom m b | dataTransversalCompatible g}
+      -> f:{DataTransversalHom a m | dataTransversalCompatible f &&
+          (dataTransversalUnit f || dataTransversalUnit g || dataTransversalTarget f == dataTransversalSource g)}
+      -> {h:DataTransversalHom a b | dataTransversalCompatible h &&
+           (dataTransversalUnit h <=> (dataTransversalUnit f && dataTransversalUnit g)) &&
+           (not (dataTransversalUnit f) => dataTransversalSource h == dataTransversalSource f) &&
+           (not (dataTransversalUnit g) => dataTransversalTarget h == dataTransversalTarget g)} @-}
+observedCompose :: DataTransversalHom m b -> DataTransversalHom a m -> DataTransversalHom a b
+observedCompose = composeDataTransversalHoms
+
+{-@ observedIdentityValue :: x:DataTransversalValue v a
+      -> {mapDataTransversalHom identityDataTransversalHom x == x} @-}
+observedIdentityValue :: DataTransversalValue v a -> ()
+observedIdentityValue x = mapDataTransversalHom identityDataTransversalHom x `seq` ()
+
+{-@ observedLeft :: f:DataTransversalHom a b
+      -> {composeDataTransversalHoms identityDataTransversalHom f == f} @-}
+observedLeft :: DataTransversalHom a b -> ()
+observedLeft = dataTransversalHomLeftIdentity
+
+{-@ observedRight :: g:DataTransversalHom a b
+      -> {composeDataTransversalHoms g identityDataTransversalHom == g} @-}
+observedRight :: DataTransversalHom a b -> ()
+observedRight = dataTransversalHomRightIdentity
+
+{-@ observedComposeValue :: g:DataTransversalHom m b -> f:DataTransversalHom a m
+      -> x:DataTransversalValue a z
+      -> {mapDataTransversalHom (composeDataTransversalHoms g f) x
+            == mapDataTransversalHom g (mapDataTransversalHom f x)} @-}
+observedComposeValue :: DataTransversalHom m b -> DataTransversalHom a m -> DataTransversalValue a z -> ()
+observedComposeValue = dataTransversalHomComposition
+"""
+
+DATA_TRANSVERSAL_PUBLIC_GUARDS = {
+    "data transversal " + description: public_observation_guard(
+        DATA_TRANSVERSAL_PUBLIC_SOURCE, "observed" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires the identity law", "Action", "act identityAtlasTransversal value == value", "True"),
+        ("requires the composition law", "Action",
+         "act (composeAtlasTransversals g f) value == act f (act g value)", "True"),
+        ("retains the supplied action", "Action", "== act a x", "/= act a x"),
+        ("maps the actual identity", "Unit", "== x", "/= x"),
+        ("maps composition contravariantly", "Order", "== mapDataTransversal d f", "/= mapDataTransversal d f"),
+        ("requires naturality", "Primitive",
+         "c (mapDataTransversal s arrow v) == mapDataTransversal t arrow (c v)", "True"),
+        ("retains the source", "Primitive", "== Just s", "/= Just s"),
+        ("retains the target", "Primitive", "== Just t", "/= Just t"),
+        ("applies the supplied component", "PrimitiveValue", "== c v", "/= c v"),
+        ("requires compatibility", "Square", "dataTransversalCompatible h &&", ""),
+        ("requires the source action", "Square", "dataTransversalSource h == Just s", "True"),
+        ("requires the target action", "Square", "dataTransversalTarget h == Just t", "True"),
+        ("proves the square", "Square", "== mapDataTransversal t", "/= mapDataTransversal t"),
+        ("keeps the identity symbolic", "Identity", "dataTransversalUnit h &&", "not (dataTransversalUnit h) &&"),
+        ("requires the same middle action", "Compose", "dataTransversalTarget f == dataTransversalSource g", "True"),
+        ("preserves the outer source", "Compose", "== dataTransversalSource f", "/= dataTransversalSource f"),
+        ("preserves the outer target", "Compose", "== dataTransversalTarget g", "/= dataTransversalTarget g"),
+        ("evaluates the identity", "IdentityValue", "== x", "/= x"),
+        ("retains the path after left identity", "Left", "== f", "/= f"),
+        ("retains the path after right identity", "Right", "== g", "/= g"),
+        ("evaluates in order", "ComposeValue", "== mapDataTransversalHom g", "/= mapDataTransversalHom g"),
+    ]
+}
+
+
+def presheaf_fixture(text, arrow, carrier):
+    """Instantiate the same laws for each kind of input arrow and report."""
+    return (text.replace("AtlasTransversal", arrow)
+                .replace("DataTransversal", carrier)
+                .replace("dataTransversal", carrier[:1].lower() + carrier[1:]))
+
+
+def presheaf_guards(label, family):
+    return {name.replace("data transversal ", label + " ", 1): presheaf_fixture(case, *family)
+            for name, case in DATA_TRANSVERSAL_PUBLIC_GUARDS.items()}
+
+
+PRESHEAF_OBSERVATIONS = DATA_TRANSVERSAL_PUBLIC_SOURCE.split("import DataTransversal\n", 1)[1]
+STABLE_PRESHEAF = ("StableAtlasTransversal", "StableDataTransversal")
+CONFEDERAL_PRESHEAF = ("AtlasConfederationHom", "StableConfederalData")
+
+
+# The observer and the presheaf depend on the same StableDataTransversal
+# interface. Share one positive client and one batch of rejection cases.
+STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE = KAN_OBSERVER_PUBLIC_SOURCE + presheaf_fixture(
+    PRESHEAF_OBSERVATIONS, *STABLE_PRESHEAF)
+STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS = {
+    **KAN_OBSERVER_PUBLIC_GUARDS,
+    **{"stable extension " + label: public_observation_guard(
+        STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, "observedKan" + name, old, new)
+       for label, name, old, new in [
+           ("reindexes only the represented path", "Reindex", "== leftKanExtensionValue", "/= leftKanExtensionValue"),
+           ("moves only the stored report", "Report", "== leftKanExtensionValue", "/= leftKanExtensionValue"),
+           ("requires the actual stable endpoints", "Extension", "stableDataTransversalCompatible h", "True"),
+           ("retains compatible endpoints", "Extension", "presheafCompatible out", "not (presheafCompatible out)"),
+           ("retains symbolic identities", "Extension", "transformationIdentity out", "not (transformationIdentity out)"),
+           ("applies the object action", "Object", "out ==", "out /="),
+           ("applies the arrow action", "Hom", "out ==", "out /="),
+           ("rejects mismatched intermediate actions", "Hom", "stableDataTransversalCompatible h", "True"),
+       ]},
+    **presheaf_guards("stable data transversal", STABLE_PRESHEAF),
+}
+
+
+CONFEDERAL_PRESHEAF_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
+module ConfederalPresheafPublicGuard where
+import AtlasConfederation.Hom (AtlasConfederationHom, composeAtlasConfederationHoms, identityAtlasConfederationHom)
+import StableConfederalData.Presheaf
+
+{-@ observedIso :: pack:(a -> b) -> unpack:(b -> a)
+      -> (x:a -> {unpack (pack x) == x})
+      -> (y:b -> {pack (unpack y) == y}) -> PathIso a b @-}
+observedIso :: (a -> b) -> (b -> a) -> (a -> ()) -> (b -> ()) -> PathIso a b
+observedIso = PathIso
+
+{-@ observedRepresented :: rep:Representation v t -> f:AtlasConfederationHom a b
+      -> x:StableConfederalDataValue v b
+      -> {representedPath rep (mapStableConfederalData (represented rep) f x)
+            == composeAtlasConfederationHoms (representedPath rep x) f} @-}
+observedRepresented :: Representation v t -> AtlasConfederationHom a b -> StableConfederalDataValue v b -> ()
+observedRepresented = representedLookup
+
+{-@ observedEmpty :: f:AtlasConfederationHom a b -> x:StableConfederalDataValue EmptyMapValues b
+      -> {emptyPath (mapStableConfederalData emptyMap f x)
+            == composeAtlasConfederationHoms (emptyPath x) f} @-}
+observedEmpty :: AtlasConfederationHom a b -> StableConfederalDataValue EmptyMapValues b -> ()
+observedEmpty = emptyMapLookup
+""" + presheaf_fixture(PRESHEAF_OBSERVATIONS, *CONFEDERAL_PRESHEAF)
+
+CONFEDERAL_PRESHEAF_GUARDS = {
+    **presheaf_guards("confederal data", CONFEDERAL_PRESHEAF),
+    **{"confederal representation " + label: public_observation_guard(
+        CONFEDERAL_PRESHEAF_SOURCE, "observed" + observer, old, new)
+       for label, observer, old, new in [
+           ("recovers every path", "Iso", "unpack (pack x) == x", "True"),
+           ("recovers every report", "Iso", "pack (unpack y) == y", "True"),
+           ("precomposes paths", "Represented", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+           ("retains empty paths", "Empty", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+       ]},
+}
+
+
+SINGLETON_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
+{-@ LIQUID "--ple-local" @-}
+module SingletonRestrictionPublicGuard where
+import Atlas
+import Atlas.Presheaf (presheafCompose)
+import AtlasConfederation
+import AtlasFederation
+import AtlasMap (AtlasMap)
+import Data.Maybe (fromJust)
+import DataTransformation
+import StableAtlasTransversal
+import StableConfederalData
+import StableDataTransversal
+
+{-@ observedLift :: s:AtlasWitness x -> t:AtlasWitness y
+      -> {f:StableAtlasTransversal x y | StableComponentOwners s t f}
+      -> AtlasConfederationHom (AtlasConfederationObject (SingletonAtlasConfederationScope x) ())
+           (AtlasConfederationObject (SingletonAtlasConfederationScope y) ()) @-}
+observedLift :: AtlasWitness x -> AtlasWitness y -> StableAtlasTransversal x y
+  -> AtlasConfederationHom (AtlasConfederationObject (SingletonAtlasConfederationScope x) ())
+       (AtlasConfederationObject (SingletonAtlasConfederationScope y) ())
+observedLift = singletonLift
+
+{-@ ple observedStep @-}
+{-@ observedStep :: a:StableConfederalData v -> s:AtlasWitness x -> t:AtlasWitness y
+      -> f:{StableAtlasTransversal x y | StableComponentOwners s t f}
+      -> p:StableConfederalDataValue v (AtlasConfederationObject (SingletonAtlasConfederationScope y) ())
+      -> {q:RestrictedStableConfederalDataValue v x | singletonWitness q == s
+            && q == restrictedStableConfederalDataValue s (mapStableConfederalData a (singletonLift s t f) p)} @-}
+observedStep :: StableConfederalData v -> AtlasWitness x -> AtlasWitness y
+  -> StableAtlasTransversal x y
+  -> StableConfederalDataValue v (AtlasConfederationObject (SingletonAtlasConfederationScope y) ())
+  -> RestrictedStableConfederalDataValue v x
+observedStep a s t f p = singletonStep a s f (restrictedStableConfederalDataValue t p)
+
+{-@ observedBuild :: a:StableConfederalData v -> b:StableDataTransversal w
+      -> h:(forall x. RestrictedStableConfederalDataValue v x -> StableDataTransversalValue w x)
+      -> (forall x y. s:AtlasWitness x -> f:StableAtlasTransversal x y
+           -> p:{RestrictedStableConfederalDataValue v y | StableComponentOwners s (singletonWitness p) f}
+           -> {h (singletonStep a s f p) == mapStableDataTransversal b f (h p)})
+      -> {o:SingletonObservation v w | singletonAction o == a && observedStableAction o == b} @-}
+observedBuild :: StableConfederalData v -> StableDataTransversal w
+  -> (forall x. RestrictedStableConfederalDataValue v x -> StableDataTransversalValue w x)
+  -> (forall x y. AtlasWitness x -> StableAtlasTransversal x y -> RestrictedStableConfederalDataValue v y -> ())
+  -> SingletonObservation v w
+observedBuild = restrictStableConfederalDataToStableAtlases
+
+{-@ observedLookup :: o:SingletonObservation v w -> s:AtlasWitness x -> f:StableAtlasTransversal x y
+      -> p:{RestrictedStableConfederalDataValue v y | StableComponentOwners s (singletonWitness p) f}
+      -> {readSingleton o (singletonStep (singletonAction o) s f p)
+            == mapStableDataTransversal (observedStableAction o) f (readSingleton o p)} @-}
+observedLookup :: SingletonObservation v w -> AtlasWitness x -> StableAtlasTransversal x y
+  -> RestrictedStableConfederalDataValue v y -> ()
+observedLookup = singletonLookup
+
+{-@ observedUnit :: o:SingletonObservation v w -> p:RestrictedStableConfederalDataValue v x
+      -> {readSingleton o (singletonStep (singletonAction o) (singletonWitness p)
+            identityStableAtlasTransversal p) == readSingleton o p} @-}
+observedUnit :: SingletonObservation v w -> RestrictedStableConfederalDataValue v x -> ()
+observedUnit = singletonIdentity
+
+{-@ observedCompose :: o:SingletonObservation v w -> s:AtlasWitness x -> t:AtlasWitness y
+      -> g:StableAtlasTransversal y z -> f:{StableAtlasTransversal x y | StableComponentOwners s t f}
+      -> p:{RestrictedStableConfederalDataValue v z | StableComponentOwners t (singletonWitness p) g}
+      -> {readSingleton o (singletonStep (singletonAction o) s (composeStableAtlasTransversals g f) p)
+           == readSingleton o (singletonStep (singletonAction o) s f (singletonStep (singletonAction o) t g p))} @-}
+observedCompose :: SingletonObservation v w -> AtlasWitness x -> AtlasWitness y
+  -> StableAtlasTransversal y z -> StableAtlasTransversal x y
+  -> RestrictedStableConfederalDataValue v z -> ()
+observedCompose = singletonComposition
+
+{-@ observedNaturality :: h:{StableConfederalDataHom v w | stableConfederalDataCompatible h}
+      -> s:AtlasWitness x -> f:StableAtlasTransversal x y
+      -> p:{RestrictedStableConfederalDataValue v y | StableComponentOwners s (singletonWitness p) f}
+      -> {not (stableConfederalDataUnit h) =>
+           restrictStableConfederalDataHomToStableAtlases h
+             (singletonStep (fromJust (stableConfederalDataSource h)) s f p)
+           == singletonStep (fromJust (stableConfederalDataTarget h)) s f
+                (restrictStableConfederalDataHomToStableAtlases h p)} @-}
+observedNaturality :: StableConfederalDataHom v w -> AtlasWitness x
+  -> StableAtlasTransversal x y -> RestrictedStableConfederalDataValue v y -> ()
+observedNaturality = singletonNaturality
+
+{-@ observedMove :: o:SingletonObservation v w -> k:{KanObserver w a r | kanObserverAction k == observedStableAction o}
+      -> s:AtlasWitness b -> u:AtlasHom a b -> f:StableAtlasTransversal b c
+      -> p:{RestrictedStableConfederalDataValue v c | StableComponentOwners s (singletonWitness p) f}
+      -> {withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue (composeAtlasHoms (stableAtlasTransversalHom f) u) p) o k ==
+           withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue u (singletonStep (singletonAction o) s f p)) o k
+         && withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue (presheafCompose (stableAtlasTransversalHom f) u) p) o k ==
+           withForgottenStableConfederalDataValue
+             (forgottenStableConfederalDataValue u (singletonStep (singletonAction o) s f p)) o k} @-}
+observedMove :: SingletonObservation v w -> KanObserver w a r -> AtlasWitness b -> AtlasHom a b
+  -> StableAtlasTransversal b c -> RestrictedStableConfederalDataValue v c -> ()
+observedMove = forgottenLookup
+
+{-@ observedReindex :: a:StableConfederalData v -> f:AtlasHom x y -> u:AtlasHom y z
+      -> p:RestrictedStableConfederalDataValue v z
+      -> {mapDataTransformation (forgetStableConfederalDataToDataTransformation a) f
+            (forgottenStableConfederalDataValue u p)
+           == forgottenStableConfederalDataValue (presheafCompose u f) p} @-}
+observedReindex :: StableConfederalData v -> AtlasHom x y -> AtlasHom y z
+  -> RestrictedStableConfederalDataValue v z -> ()
+observedReindex = forgottenReindex
+
+{-@ observedMap :: h:{StableConfederalDataHom v w | stableConfederalDataCompatible h}
+      -> u:AtlasHom a b -> p:RestrictedStableConfederalDataValue v b
+      -> {mapDataTransformationHom (forgetStableConfederalDataHomToDataTransformation h)
+            (forgottenStableConfederalDataValue u p)
+           == forgottenStableConfederalDataValue u (restrictStableConfederalDataHomToStableAtlases h p)} @-}
+observedMap :: StableConfederalDataHom v w -> AtlasHom a b
+  -> RestrictedStableConfederalDataValue v b -> ()
+observedMap = forgottenMapReport
+
+{-@ ple observedRead @-}
+{-@ observedRead :: u:AtlasHom a b -> p:RestrictedStableConfederalDataValue v b -> o:SingletonObservation v w
+      -> k:{KanObserver w a r | kanObserverAction k == observedStableAction o}
+      -> {x:r | x == withLeftKanExtensionValue
+            (leftKanExtensionValue (singletonWitness p) u (readSingleton o p)) k} @-}
+observedRead :: AtlasHom a b -> RestrictedStableConfederalDataValue v b -> SingletonObservation v w
+  -> KanObserver w a r -> r
+observedRead u p o k = withForgottenStableConfederalDataValue (forgottenStableConfederalDataValue u p) o k
+
+{-@ observedEliminate :: p:ForgottenStableConfederalData v a -> o:SingletonObservation v w
+      -> {k:KanObserver w a r | kanObserverAction k == observedStableAction o} -> r @-}
+observedEliminate :: ForgottenStableConfederalData v a -> SingletonObservation v w -> KanObserver w a r -> r
+observedEliminate = withForgottenStableConfederalDataValue
+
+{-@ observedChange :: h:StableConfederalDataHom v w -> p:RestrictedStableConfederalDataValue v x
+      -> {q:RestrictedStableConfederalDataValue w x | singletonWitness q == singletonWitness p} @-}
+observedChange :: StableConfederalDataHom v w -> RestrictedStableConfederalDataValue v x
+  -> RestrictedStableConfederalDataValue w x
+observedChange = restrictStableConfederalDataHomToStableAtlases
+
+{-@ observedAtlasMap :: m:AtlasMap t -> f:AtlasConfederationHom a b
+      -> p:StableConfederalDataValue (EmbeddedAtlasMap t) b
+      -> {embeddedAtlasMapPath (mapStableConfederalData (embedAtlasMap m) f p)
+            == composeAtlasConfederationHoms (embeddedAtlasMapPath p) f} @-}
+observedAtlasMap :: AtlasMap t -> AtlasConfederationHom a b
+  -> StableConfederalDataValue (EmbeddedAtlasMap t) b -> ()
+observedAtlasMap = embeddedAtlasMapLookup
+
+{-@ observedFederation :: family:AtlasFederation s i -> f:AtlasConfederationHom a b
+      -> p:StableConfederalDataValue (EmbeddedAtlasFederation s i) b
+      -> {embeddedAtlasFederationPath (mapStableConfederalData (embedAtlasFederation family) f p)
+            == composeAtlasConfederationHoms (embeddedAtlasFederationPath p) f} @-}
+observedFederation :: AtlasFederation s i -> AtlasConfederationHom a b
+  -> StableConfederalDataValue (EmbeddedAtlasFederation s i) b -> ()
+observedFederation = embeddedAtlasFederationLookup
+
+{-@ ple observedForget @-}
+{-@ observedForget :: a:AtlasFederation s i
+      -> {d:DataTransformation (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+           d == forgetStableConfederalDataToDataTransformation (embedAtlasFederation a)} @-}
+observedForget :: AtlasFederation s i -> DataTransformation (ForgottenAtlasFederation s i)
+observedForget = forgetAtlasFederationToDataTransformation
+"""
+
+
+SINGLETON_PUBLIC_GUARDS = {
+    "singleton " + label: public_observation_guard(
+        SINGLETON_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name in {"Step", "Read", "Forget"})
+    for label, name, old, new in [
+        ("checks lifted owners", "Lift", "StableComponentOwners s t f", "True"),
+        ("uses actual Atlas map path", "AtlasMap", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+        ("uses actual federation path", "Federation", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+        ("forgets the embedded federation", "Forget", "d ==", "d /="),
+        ("retains source witness", "Step", "singletonWitness q ==", "singletonWitness q /="),
+        ("applies the lifted path", "Step", "q == restrictedStable", "q /= restrictedStable"),
+        ("requires both owners", "Lookup", "StableComponentOwners s (singletonWitness p) f", "True"),
+        ("requires the lookup equation", "Build",
+         "h (singletonStep a s f p) == mapStableDataTransversal b f (h p)", "True"),
+        ("retains confederal action", "Build", "singletonAction o ==", "singletonAction o /="),
+        ("retains stable action", "Build", "observedStableAction o ==", "observedStableAction o /="),
+        ("commutes with lookup", "Lookup", "== mapStableDataTransversal", "/= mapStableDataTransversal"),
+        ("preserves observed identities", "Unit", "== readSingleton o", "/= readSingleton o"),
+        ("preserves observed composition", "Compose", "== readSingleton o", "/= readSingleton o"),
+        ("checks first lookup", "Compose", "StableComponentOwners s t f", "True"),
+        ("checks second lookup", "Compose", "StableComponentOwners t (singletonWitness p) g", "True"),
+        ("preserves witness when mapping", "Change", "singletonWitness q ==", "singletonWitness q /="),
+        ("checks transformation endpoints", "Naturality", "stableConfederalDataCompatible h", "True"),
+        ("commutes with transformations", "Naturality", "== singletonStep", "/= singletonStep"),
+        ("checks the Kan action", "Eliminate", "kanObserverAction k == observedStableAction o", "True"),
+        ("reads the actual report", "Read", "x == withLeftKanExtensionValue", "x /= withLeftKanExtensionValue"),
+        ("respects symbolic composition", "Move", "composeAtlasHoms (stableAtlasTransversalHom f) u) p) o k ==",
+         "composeAtlasHoms (stableAtlasTransversalHom f) u) p) o k /="),
+        ("respects presheaf composition", "Move", "presheafCompose (stableAtlasTransversalHom f) u) p) o k ==",
+         "presheafCompose (stableAtlasTransversalHom f) u) p) o k /="),
+        ("reindexes the stored path", "Reindex", "== forgottenStable", "/= forgottenStable"),
+        ("maps the stored report", "Map", "== forgottenStable", "/= forgottenStable"),
+        ("checks the forgotten arrow", "Map", "stableConfederalDataCompatible h", "True"),
+    ]
+}
+
+
+DAY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--etabeta" @-}
+{-@ LIQUID "--ple-local" @-}
+module HorizontalSumPublicGuard where
+import AtlasConfederation
+import HorizontalSum
+import StableConfederalData.Presheaf
+
+{-@ observedBuild :: l:StableConfederalData a -> r:StableConfederalData b
+      -> h:(HorizontalSumGenerator a b x -> z)
+      -> (m:HorizontalSumLookup a b x -> {h (lookupInSurvey m) == h (lookupInReports l r m)})
+      -> {obs:HorizontalSumObserver a b x z | horizontalSumLeft obs == l && horizontalSumRight obs == r} @-}
+observedBuild :: StableConfederalData a -> StableConfederalData b
+  -> (HorizontalSumGenerator a b x -> z) -> (HorizontalSumLookup a b x -> ())
+  -> HorizontalSumObserver a b x z
+observedBuild = horizontalSumObserver
+
+{-@ ple observedRead @-}
+{-@ observedRead :: l:StableConfederalData a -> r:StableConfederalData b
+      -> h:(HorizontalSumGenerator a b x -> z)
+      -> law:(m:HorizontalSumLookup a b x -> {DayLookup l r h m})
+      -> p:HorizontalSumGenerator a b x -> {v:z | v == h p} @-}
+observedRead :: StableConfederalData a -> StableConfederalData b
+  -> (HorizontalSumGenerator a b x -> z) -> (HorizontalSumLookup a b x -> ())
+  -> HorizontalSumGenerator a b x -> z
+observedRead l r h law p = withHorizontalSumValue (presentHorizontalSum p) (horizontalSumObserver l r h law)
+
+{-@ observedMove :: obs:HorizontalSumObserver l r x z -> m:HorizontalSumLookup l r x
+      -> {withHorizontalSumValue (presentHorizontalSum (lookupInSurvey m)) obs ==
+          withHorizontalSumValue (presentHorizontalSum
+            (lookupInReports (horizontalSumLeft obs) (horizontalSumRight obs) m)) obs} @-}
+observedMove :: HorizontalSumObserver l r x z -> HorizontalSumLookup l r x -> ()
+observedMove = horizontalSumObserverLookup
+
+{-@ observedMap :: a:StableConfederalData v -> b:StableConfederalData w
+      -> c:StableConfederalData s -> d:StableConfederalData t
+      -> {f:StableConfederalDataHom v s | BetweenConfederalActions a c f}
+      -> {g:StableConfederalDataHom w t | BetweenConfederalActions b d g}
+      -> {h:StableConfederalDataHom (HorizontalSumValues v w) (HorizontalSumValues s t) |
+           stableConfederalDataCompatible h && not (stableConfederalDataUnit h) &&
+           stableConfederalDataSource h == Just (horizontalSum a b) &&
+           stableConfederalDataTarget h == Just (horizontalSum c d)} @-}
+observedMap :: StableConfederalData v -> StableConfederalData w
+  -> StableConfederalData s -> StableConfederalData t
+  -> StableConfederalDataHom v s -> StableConfederalDataHom w t
+  -> StableConfederalDataHom (HorizontalSumValues v w) (HorizontalSumValues s t)
+observedMap = horizontalSumHom
+
+{-@ observedOffice :: s:AtlasConfederation a i -> t:AtlasConfederation b j
+      -> {f:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j) | FamilyBetween s t f}
+      -> StableConfederalDataValue l (AtlasConfederationObject b j) -> OfficeLookup l a i b j @-}
+observedOffice :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j)
+  -> StableConfederalDataValue l (AtlasConfederationObject b j) -> OfficeLookup l a i b j
+observedOffice = OfficeLookup
+
+{-@ ple observedPaths @-}
+{-@ observedPaths :: l:StableConfederalData v -> r:StableConfederalData w
+      -> ls:AtlasConfederation a i -> rs:AtlasConfederation b j
+      -> lt:AtlasConfederation c k -> rt:AtlasConfederation d m
+      -> u:AtlasConfederationHom z (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+      -> f:{AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k) | FamilyBetween ls lt f}
+      -> g:{AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d m) | FamilyBetween rs rt g}
+      -> x:StableConfederalDataValue v (AtlasConfederationObject c k)
+      -> y:StableConfederalDataValue w (AtlasConfederationObject d m)
+      -> {p:HorizontalSumLookup v w z |
+           lookupInSurvey p == HorizontalSumGenerator (Survey lt rt
+             (composeAtlasConfederationHoms (mergeAtlasConfederationHoms ls rs lt rt f g) u) x y) &&
+           lookupInReports l r p == HorizontalSumGenerator
+             (Survey ls rs u (mapStableConfederalData l f x) (mapStableConfederalData r g y))} @-}
+observedPaths :: StableConfederalData v -> StableConfederalData w
+  -> AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation c k -> AtlasConfederation d m
+  -> AtlasConfederationHom z (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
+  -> AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d m)
+  -> StableConfederalDataValue v (AtlasConfederationObject c k)
+  -> StableConfederalDataValue w (AtlasConfederationObject d m)
+  -> HorizontalSumLookup v w z
+observedPaths _ _ ls rs lt rt u f g x y =
+  HorizontalSumLookup (SurveyLookups u (OfficeLookup ls lt f x) (OfficeLookup rs rt g y))
+"""
+
+
+DAY_PUBLIC_GUARDS = {
+    **{"Day " + label: public_observation_guard(
+           DAY_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name in {"Read", "Paths"})
+       for label, name, old, new in [
+           ("checks office owners", "Office", "FamilyBetween s t f", "True"),
+           ("stores the paired survey", "Paths", "lookupInSurvey p ==", "lookupInSurvey p /="),
+           ("applies both report actions", "Paths", "lookupInReports l r p ==", "lookupInReports l r p /="),
+           ("requires lookup agreement", "Build", "h (lookupInSurvey m) == h (lookupInReports l r m)", "True"),
+           ("retains the left action", "Build", "horizontalSumLeft obs ==", "horizontalSumLeft obs /="),
+           ("retains the right action", "Build", "horizontalSumRight obs ==", "horizontalSumRight obs /="),
+           ("applies the handler", "Read", "v == h p", "v /= h p"),
+           ("respects paired lookups", "Move", "obs ==", "obs /="),
+           ("requires the left endpoints", "Map", "BetweenConfederalActions a c f", "True"),
+           ("requires the right endpoints", "Map", "BetweenConfederalActions b d g", "True"),
+           ("retains both sources", "Map", "stableConfederalDataSource h ==", "stableConfederalDataSource h /="),
+           ("retains both targets", "Map", "stableConfederalDataTarget h ==", "stableConfederalDataTarget h /="),
+           ("maps by a compatible arrow", "Map", "stableConfederalDataCompatible h", "not (stableConfederalDataCompatible h)"),
+       ]},
+    "Day observer cannot recover a representative": r"""
+{-@ proofGuard :: StableConfederalData a -> StableConfederalData b
+      -> HorizontalSumObserver a b x (HorizontalSumGenerator a b x) @-}
+proofGuard :: StableConfederalData a -> StableConfederalData b
+  -> HorizontalSumObserver a b x (HorizontalSumGenerator a b x)
+proofGuard l r = horizontalSumObserver l r (\p -> p) (\_ -> ())
+""",
+}
+
+
+STABLE_EFFECT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module StableEffectPublicGuard where
+import StableConfederalDataKleisli
+import StableConfederalDataMonoidal
+import StableConfederalData.Presheaf
+
+{-@ observedBuild ::
+      obj:(forall v. StableConfederalData v -> StableConfederalData (t v))
+      -> arr:(forall a b. s:StableConfederalData a -> u:StableConfederalData b
+          -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+          -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions (obj s) (obj u) h})
+      -> (forall v x. d:StableConfederalData v -> p:StableConfederalDataValue (t v) x
+          -> {PreservesConfederalIdentity arr d p})
+      -> (forall a b c x. s:StableConfederalData a -> m:StableConfederalData b
+          -> u:StableConfederalData c
+          -> g:{StableConfederalDataHom b c | BetweenConfederalActions m u g}
+          -> f:{StableConfederalDataHom a b | BetweenConfederalActions s m f}
+          -> p:StableConfederalDataValue (t a) x
+          -> {PreservesConfederalComposition arr s m u g f p})
+      -> StableConfederalDataEndofunctor t @-}
+observedBuild
+  :: (forall v. StableConfederalData v -> StableConfederalData (t v))
+  -> (forall a b. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b))
+  -> (forall v x. StableConfederalData v -> StableConfederalDataValue (t v) x -> ())
+  -> (forall a b c x. StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+      -> StableConfederalDataHom b c -> StableConfederalDataHom a b -> StableConfederalDataValue (t a) x -> ())
+  -> StableConfederalDataEndofunctor t
+observedBuild obj arr unit compose = stableConfederalDataEndofunctor obj arr unit compose
+
+{-@ observedArrow :: k:StableConfederalDataEndofunctor t
+      -> s:StableConfederalData a -> u:StableConfederalData b
+      -> {f:StableConfederalDataHom a b | BetweenConfederalActions s u f}
+      -> {h:StableConfederalDataHom (t a) (t b) | BetweenConfederalActions
+            (mapStableConfederalDataObject k s) (mapStableConfederalDataObject k u) h} @-}
+observedArrow :: StableConfederalDataEndofunctor t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataHom (t a) (t b)
+observedArrow = mapStableConfederalDataArrow
+
+{-@ observedIdentity :: k:StableConfederalDataEndofunctor t
+      -> d:StableConfederalData a -> e:StableConfederalData a -> p:StableConfederalDataValue (t a) x
+      -> {mapStableConfederalDataHom (mapStableConfederalDataArrow k d d identityStableConfederalDataHom) p == p} @-}
+observedIdentity :: StableConfederalDataEndofunctor t
+  -> StableConfederalData a -> StableConfederalData a -> StableConfederalDataValue (t a) x -> ()
+observedIdentity k d _ p = stableConfederalEndofunctorIdentity k d p
+
+{-@ observedOrder :: k:StableConfederalDataEndofunctor t
+      -> d:StableConfederalData a
+      -> g:{StableConfederalDataHom a a | BetweenConfederalActions d d g}
+      -> f:{StableConfederalDataHom a a | BetweenConfederalActions d d f}
+      -> p:StableConfederalDataValue (t a) x
+      -> {mapStableConfederalDataHom (mapStableConfederalDataArrow k d d (composeStableConfederalDataHoms g f)) p ==
+          mapStableConfederalDataHom (mapStableConfederalDataArrow k d d g)
+            (mapStableConfederalDataHom (mapStableConfederalDataArrow k d d f) p)} @-}
+observedOrder :: StableConfederalDataEndofunctor t -> StableConfederalData a
+  -> StableConfederalDataHom a a -> StableConfederalDataHom a a -> StableConfederalDataValue (t a) x -> ()
+observedOrder k d g f p = stableConfederalEndofunctorComposition k d d d g f p
+
+{-@ observedMonad :: k:StableConfederalDataEndofunctor t
+      -> unit:ConfederalUnit t k -> join:ConfederalJoin t k
+      -> ConfederalUnitNatural t k unit
+      -> ConfederalJoinNatural t k join
+      -> ConfederalLeftUnit t k unit join
+      -> ConfederalRightUnit t k unit join
+      -> ConfederalAssociativity t k join
+      -> StableConfederalDataMonad t @-}
+observedMonad :: StableConfederalDataEndofunctor t
+  -> (forall a. StableConfederalData a -> StableConfederalDataHom a (t a))
+  -> (forall a. StableConfederalData a -> StableConfederalDataHom (t (t a)) (t a))
+  -> (forall a b x. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ())
+  -> (forall a b x. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ())
+  -> (forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())
+  -> (forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())
+  -> (forall a x. StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ())
+  -> StableConfederalDataMonad t
+observedMonad k unit join eta mu left right assoc =
+  stableConfederalDataMonad k unit join eta mu left right assoc
+
+{-@ observedBind :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataHom a (t b) | ConfederalInto (mapMonadObject k m) f}
+      -> g:{StableConfederalDataHom b (t c) | BetweenConfederalActions m (mapMonadObject k u) g}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalDataHom (stableConfederalBind k m u f g) p ==
+          mapStableConfederalDataHom (stableConfederalJoin k u)
+            (mapStableConfederalDataHom (stableConfederalFmap k m (mapMonadObject k u) g)
+              (mapStableConfederalDataHom f p))} @-}
+observedBind :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataHom a (t b) -> StableConfederalDataHom b (t c)
+  -> StableConfederalDataValue a x -> ()
+observedBind = stableConfederalBindEvaluate
+
+{-@ observedBindObjects :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> m:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataHom a (t b) | BetweenConfederalActions s (mapMonadObject k m) f}
+      -> g:{StableConfederalDataHom b (t c) | BetweenConfederalActions m (mapMonadObject k u) g}
+      -> {BetweenConfederalActions s (mapMonadObject k u) (stableConfederalBind k m u f g)} @-}
+observedBindObjects :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataHom a (t b) -> StableConfederalDataHom b (t c) -> ()
+observedBindObjects = stableConfederalBindBetween
+
+{-@ observedCompare :: m:CommutativeStableConfederalDataMonad t
+      -> other:StableConfederalData a -> l:StableConfederalData a -> r:StableConfederalData b
+      -> {h:StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b)) |
+          BetweenConfederalActions (horizontalSum (mapMonadObject m l) (mapMonadObject m r))
+                                   (mapMonadObject m (horizontalSum l r)) h} @-}
+observedCompare :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
+observedCompare m _ l r = stableConfederalFubini m l r
+
+{-@ observedAssociativity :: m:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData a -> p:StableConfederalDataValue (t (t (t a))) x
+      -> {mapStableConfederalDataHom (stableConfederalJoin m d)
+            (mapStableConfederalDataHom (stableConfederalFmap m
+              (mapMonadObject m (mapMonadObject m d))
+              (mapMonadObject m d) (stableConfederalJoin m d)) p) ==
+          mapStableConfederalDataHom (stableConfederalJoin m d)
+            (mapStableConfederalDataHom (stableConfederalJoin m (mapMonadObject m d)) p)} @-}
+observedAssociativity :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ()
+observedAssociativity = stableConfederalMonadAssociativity
+
+{-@ observedUnitNatural :: m:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> d:StableConfederalData b
+      -> f:{StableConfederalDataHom a b | BetweenConfederalActions s d f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalDataHom (stableConfederalReturn m d) (mapStableConfederalDataHom f p) ==
+          mapStableConfederalDataHom (stableConfederalFmap m s d f)
+            (mapStableConfederalDataHom (stableConfederalReturn m s) p)} @-}
+observedUnitNatural :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ()
+observedUnitNatural = stableConfederalReturnNatural
+
+{-@ observedJoinNatural :: m:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> d:StableConfederalData b
+      -> f:{StableConfederalDataHom a b | BetweenConfederalActions s d f}
+      -> p:StableConfederalDataValue (t (t a)) x
+      -> {mapStableConfederalDataHom (stableConfederalJoin m d)
+            (mapStableConfederalDataHom (stableConfederalFmap m
+              (mapMonadObject m s) (mapMonadObject m d)
+              (stableConfederalFmap m s d f)) p) ==
+          mapStableConfederalDataHom (stableConfederalFmap m s d f)
+            (mapStableConfederalDataHom (stableConfederalJoin m s) p)} @-}
+observedJoinNatural :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ()
+observedJoinNatural = stableConfederalJoinNatural
+
+{-@ observedKleisliWrap :: f:StableConfederalDataHom a (t b)
+      -> {h:StableConfederalDataKleisliHom t a b | stableConfederalKleisliArrow h == f} @-}
+observedKleisliWrap :: StableConfederalDataHom a (t b) -> StableConfederalDataKleisliHom t a b
+observedKleisliWrap = stableConfederalKleisliHom
+
+{-@ ple observedKleisliApply @-}
+{-@ observedKleisliApply :: h:StableConfederalDataKleisliHom t a b -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom h p == mapStableConfederalDataHom (stableConfederalKleisliArrow h) p} @-}
+observedKleisliApply :: StableConfederalDataKleisliHom t a b -> StableConfederalDataValue a x -> ()
+observedKleisliApply _ _ = ()
+
+{-@ observedKleisliReturn :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> {h:StableConfederalDataKleisliHom t a a | KleisliBetween k d d h &&
+            stableConfederalKleisliArrow h == stableConfederalReturn k d} @-}
+observedKleisliReturn :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a
+observedKleisliReturn = stableConfederalKleisliReturn
+
+{-@ observedKleisliCompose :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> {h:StableConfederalDataKleisliHom t a c | KleisliInto k u h &&
+            stableConfederalKleisliArrow h ==
+              stableConfederalBind k m u (stableConfederalKleisliArrow f) (stableConfederalKleisliArrow g)} @-}
+observedKleisliCompose :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t b c -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataKleisliHom t a c
+observedKleisliCompose = composeStableConfederalKleisliHoms
+
+{-@ observedKleisliBind :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> {h:StableConfederalDataKleisliHom t a c | KleisliInto k u h &&
+            h == composeStableConfederalKleisliHoms k m u g f} @-}
+observedKleisliBind :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t a b -> StableConfederalDataKleisliHom t b c
+  -> StableConfederalDataKleisliHom t a c
+observedKleisliBind = stableConfederalKleisliBind
+
+{-@ observedKleisliBetween :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliBetween k s m f}
+      -> {KleisliBetween k s u (composeStableConfederalKleisliHoms k m u g f)} @-}
+observedKleisliBetween :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t b c -> StableConfederalDataKleisliHom t a b -> ()
+observedKleisliBetween = stableConfederalKleisliBetween
+
+{-@ observedKleisliReturnAt :: k:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData a -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom (stableConfederalKleisliReturn k d) p ==
+            mapStableConfederalDataHom (stableConfederalReturn k d) p} @-}
+observedKleisliReturnAt :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalDataValue a x -> ()
+observedKleisliReturnAt = stableConfederalKleisliEvaluateReturn
+
+{-@ observedKleisliComposeAt :: k:CommutativeStableConfederalDataMonad t
+      -> other:StableConfederalData b -> extra:StableConfederalDataHom (t (t c)) (t c)
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom (composeStableConfederalKleisliHoms k m u g f) p ==
+            mapStableConfederalDataHom (stableConfederalJoin k u)
+              (mapStableConfederalDataHom
+                (stableConfederalFmap k m (mapMonadObject k u) (stableConfederalKleisliArrow g))
+                (mapStableConfederalKleisliHom f p))} @-}
+observedKleisliComposeAt :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalDataHom (t (t c)) (t c)
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t b c -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataValue a x -> ()
+observedKleisliComposeAt k _ _ m u g f p = stableConfederalKleisliEvaluateCompose k m u g f p
+
+{-@ observedKleisliLeft :: k:CommutativeStableConfederalDataMonad t
+      -> u:StableConfederalData b -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k u f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom
+            (composeStableConfederalKleisliHoms k u u (stableConfederalKleisliReturn k u) f) p ==
+          mapStableConfederalKleisliHom f p} @-}
+observedKleisliLeft :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalDataKleisliHom t a b -> StableConfederalDataValue a x -> ()
+observedKleisliLeft = stableConfederalKleisliLeftIdentity
+
+{-@ observedKleisliRight :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> u:StableConfederalData b
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliBetween k s u f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom
+            (composeStableConfederalKleisliHoms k s u f (stableConfederalKleisliReturn k s)) p ==
+          mapStableConfederalKleisliHom f p} @-}
+observedKleisliRight :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataValue a x -> ()
+observedKleisliRight = stableConfederalKleisliRightIdentity
+
+{-@ observedKleisliAssoc :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c -> v:StableConfederalData d
+      -> h:{StableConfederalDataKleisliHom t c d | KleisliBetween k u v h}
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom
+           (composeStableConfederalKleisliHoms k u v h (composeStableConfederalKleisliHoms k m u g f)) p ==
+          mapStableConfederalKleisliHom
+           (composeStableConfederalKleisliHoms k m v (composeStableConfederalKleisliHoms k u v h g) f) p} @-}
+observedKleisliAssoc :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c -> StableConfederalData d
+  -> StableConfederalDataKleisliHom t c d -> StableConfederalDataKleisliHom t b c
+  -> StableConfederalDataKleisliHom t a b -> StableConfederalDataValue a x -> ()
+observedKleisliAssoc = stableConfederalKleisliAssociativity
+
+{-@ observedKleisliOrder :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d g}
+      -> {h:StableConfederalDataKleisliHom t a a | h == composeStableConfederalKleisliHoms k d d g f} @-}
+observedKleisliOrder :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a
+observedKleisliOrder k d f g = stableConfederalKleisliBind k d d f g
+"""
+
+
+STABLE_ENDOFUNCTOR_PUBLIC_GUARDS = {
+    "stable endofunctor " + label: public_observation_guard(
+        STABLE_EFFECT_PUBLIC_SOURCE, "observed" + name, old, new)
+    for label, name, old, new in [
+        ("requires the mapped endpoints", "Build", "BetweenConfederalActions (obj s) (obj u) h", "True"),
+        ("requires identity", "Build", "PreservesConfederalIdentity arr d p", "True"),
+        ("requires composition", "Build", "PreservesConfederalComposition arr s m u g f p", "True"),
+        ("requires the input endpoints", "Arrow", "BetweenConfederalActions s u f", "True"),
+        ("uses the supplied action", "Identity", "k d d identityStableConfederalDataHom", "k e e identityStableConfederalDataHom"),
+        ("preserves the input report", "Identity", "p == p", "p /= p"),
+        ("requires the first arrow", "Order", "BetweenConfederalActions d d f", "True"),
+        ("requires the second arrow", "Order", "BetweenConfederalActions d d g", "True"),
+        ("preserves order", "Order", "composeStableConfederalDataHoms g f", "composeStableConfederalDataHoms f g"),
+    ]
+}
+
+
+STABLE_MONAD_PUBLIC_GUARDS = {
+    "stable monad " + label: public_observation_guard(
+        STABLE_EFFECT_PUBLIC_SOURCE, "observed" + name, old, new)
+    for label, name, old, new in [
+        ("requires unit endpoints", "Monad", "ConfederalUnit t k",
+         "(forall a. StableConfederalData a -> StableConfederalDataHom a (t a))"),
+        ("requires join endpoints", "Monad", "ConfederalJoin t k",
+         "(forall a. StableConfederalData a -> StableConfederalDataHom (t (t a)) (t a))"),
+        ("requires natural unit", "Monad", "ConfederalUnitNatural t k unit",
+         "(forall a b x. StableConfederalData a -> StableConfederalData b -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ())"),
+        ("requires natural join", "Monad", "ConfederalJoinNatural t k join",
+         "(forall a b x. StableConfederalData a -> StableConfederalData b -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ())"),
+        ("requires left unit", "Monad", "ConfederalLeftUnit t k unit join",
+         "(forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())"),
+        ("requires right unit", "Monad", "ConfederalRightUnit t k unit join",
+         "(forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())"),
+        ("requires associative join", "Monad", "ConfederalAssociativity t k join",
+         "(forall a x. StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ())"),
+        ("requires the first target", "Bind", "ConfederalInto (mapMonadObject k m) f", "True"),
+        ("requires the continuation endpoints", "Bind", "BetweenConfederalActions m (mapMonadObject k u) g", "True"),
+        ("evaluates bind at the supplied report", "Bind", "p ==", "p /="),
+        ("retains the original source", "BindObjects", "BetweenConfederalActions s (mapMonadObject k m) f",
+         "ConfederalInto (mapMonadObject k m) f"),
+        ("compares the transformed inputs", "Compare", "(mapMonadObject m l)", "(mapMonadObject m other)"),
+        ("transforms the actual sum", "Compare", "(horizontalSum l r)", "(horizontalSum other r)"),
+        ("joins the same three layers", "Associativity", "p) ==", "p) /="),
+        ("uses naturality of unit", "UnitNatural", "p) ==", "p) /="),
+        ("uses naturality of join", "JoinNatural", "p) ==", "p) /="),
+    ]
+}
+
+
+STABLE_KLEISLI_PUBLIC_GUARDS = {
+    "stable Kleisli " + label: public_observation_guard(
+        STABLE_EFFECT_PUBLIC_SOURCE, "observedKleisli" + name, old, new, delegate_postcondition=name == "Apply")
+    for label, name, old, new in [
+        ("retains the base arrow", "Wrap", "== f", "/= f"),
+        ("applies the retained arrow", "Apply", "h p ==", "h p /="),
+        ("uses the selected unit", "Return", "== stableConfederalReturn", "/= stableConfederalReturn"),
+        ("requires the intermediate target", "Compose", "KleisliInto k m f", "True"),
+        ("requires the continuation source", "Compose", "KleisliBetween k m u g", "KleisliInto k u g"),
+        ("retains the underlying bind", "Compose", "stableConfederalKleisliArrow h ==", "stableConfederalKleisliArrow h /="),
+        ("retains the original source", "Between", "KleisliBetween k s m f", "KleisliInto k m f"),
+        ("uses categorical order", "Bind", "h == compose", "h /= compose"),
+        ("distinguishes the two orders", "Order", "k d d g f", "k d d f g"),
+        ("evaluates the unit", "ReturnAt", "p ==", "p /="),
+        ("maps at the actual middle", "ComposeAt", "stableConfederalFmap k m", "stableConfederalFmap k other"),
+        ("uses the selected join", "ComposeAt", "(stableConfederalJoin k u)", "extra"),
+        ("has a left unit", "Left", "p ==", "p /="),
+        ("has a right unit", "Right", "p ==", "p /="),
+        ("composes associatively", "Assoc", "p ==", "p /="),
+    ]
+}
+
+
+STABLE_FUBINI_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module StableFubiniPublicGuard where
+import AtlasConfederation
+import AtlasHorizontalSum
+import StableConfederalDataMonoidal
+import StableConfederalData.Presheaf
+
+type ReportAt v s i = StableConfederalDataValue v (AtlasConfederationObject s i)
+type DayComparison t = forall a b. StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
+
+type DayNatural t = forall a b c d s i o j.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalData d -> StableConfederalDataHom a c -> StableConfederalDataHom b d
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
+
+type DayPure = forall a b s i o j.
+  StableConfederalData a -> StableConfederalData b
+  -> AtlasConfederation s i -> ReportAt a s i
+  -> AtlasConfederation o j -> ReportAt b o j -> ()
+
+type DayJoin t = forall a b s i o j.
+  StableConfederalData a -> StableConfederalData b
+  -> AtlasConfederation s i -> ReportAt (t (t a)) s i
+  -> AtlasConfederation o j -> ReportAt (t (t b)) o j -> ()
+
+type DayLeftUnit t = forall a d s i.
+  StableConfederalData a -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues EmptyMapValues a) d
+  -> StableConfederalDataHom a d
+  -> (forall u v. AtlasConfederation u v -> ReportAt a u v -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i -> ()
+
+type DayRightUnit t = forall a d s i.
+  StableConfederalData a -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues a EmptyMapValues) d
+  -> StableConfederalDataHom a d
+  -> (forall u v. AtlasConfederation u v -> ReportAt a u v -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i -> ()
+
+type DayAssoc t = forall a b c d s i o j h w.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues (HorizontalSumValues a b) c) d
+  -> StableConfederalDataHom (HorizontalSumValues a (HorizontalSumValues b c)) d
+  -> (forall u v e n x y. AtlasConfederation u v -> ReportAt a u v
+      -> AtlasConfederation e n -> ReportAt b e n
+      -> AtlasConfederation x y -> ReportAt c x y -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j
+  -> AtlasConfederation h w -> ReportAt (t c) h w -> ()
+
+type DayBraid t = forall a b d s i o j.
+  StableConfederalData a -> StableConfederalData b -> StableConfederalData d
+  -> StableConfederalDataHom (HorizontalSumValues a b) d
+  -> StableConfederalDataHom (HorizontalSumValues b a) d
+  -> (forall u v m n. AtlasConfederation u v -> ReportAt a u v
+      -> AtlasConfederation m n -> ReportAt b m n -> ())
+  -> AtlasConfederation s i -> ReportAt (t a) s i
+  -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
+
+{-@ observedDayBuild :: base:StableConfederalDataMonad t
+      -> other:StableConfederalDataMonad t
+      -> c:ConfederalFubini t base -> extra:ConfederalFubini t base
+      -> ConfederalFubiniNatural t base c
+      -> ConfederalFubiniPure base c
+      -> ConfederalFubiniJoin t base c
+      -> ConfederalFubiniLeftUnit t base c
+      -> ConfederalFubiniRightUnit t base c
+      -> ConfederalFubiniAssoc t base c
+      -> ConfederalFubiniBraid t base c
+      -> CommutativeStableConfederalDataMonad t @-}
+observedDayBuild :: StableConfederalDataMonad t -> StableConfederalDataMonad t
+  -> DayComparison t -> DayComparison t
+  -> DayNatural t -> DayPure -> DayJoin t
+  -> DayLeftUnit t -> DayRightUnit t -> DayAssoc t -> DayBraid t
+  -> CommutativeStableConfederalDataMonad t
+observedDayBuild base _ c _ natural unit join leftUnit rightUnit assoc braid =
+  commutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid
+
+{-@ observedDayNatural :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b -> u:StableConfederalData c
+      -> v:StableConfederalData d
+      -> f:{StableConfederalDataHom a c | BetweenConfederalActions l u f}
+      -> g:{StableConfederalDataHom b d | BetweenConfederalActions r v g}
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> {mapStableConfederalDataHom (stableConfederalFubini k u v)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (stableConfederalFmap k l u f) p)
+              (mapStableConfederalDataHom (stableConfederalFmap k r v g) q)) ==
+          mapStableConfederalDataHom (stableConfederalFmap k
+            (horizontalSum l r) (horizontalSum u v) (horizontalSumHom l r u v f g))
+              (mapStableConfederalDataHom (stableConfederalFubini k l r) (horizontalSumValueAt i j p q))} @-}
+observedDayNatural :: CommutativeStableConfederalDataMonad t -> DayNatural t
+observedDayNatural k l r u v f g i p j q =
+  stableConfederalFubiniNatural k l r u v f g i p j q
+
+{-@ observedDayPure :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> i:AtlasConfederation s i -> p:ReportAt a s i
+      -> j:AtlasConfederation o j -> q:ReportAt b o j
+      -> {mapStableConfederalDataHom (stableConfederalFubini k l r)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (stableConfederalReturn k l) p)
+              (mapStableConfederalDataHom (stableConfederalReturn k r) q)) ==
+          mapStableConfederalDataHom (stableConfederalReturn k (horizontalSum l r))
+            (horizontalSumValueAt i j p q)} @-}
+observedDayPure :: CommutativeStableConfederalDataMonad t -> DayPure
+observedDayPure k l r i p j q =
+  stableConfederalFubiniPure k l r i p j q
+
+{-@ observedDayJoin :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> i:AtlasConfederation s i -> p:ReportAt (t (t a)) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t (t b)) o j
+      -> {mapStableConfederalDataHom (stableConfederalFubini k l r)
+            (horizontalSumValueAt i j
+              (mapStableConfederalDataHom (stableConfederalJoin k l) p)
+              (mapStableConfederalDataHom (stableConfederalJoin k r) q)) ==
+          mapStableConfederalDataHom (stableConfederalJoin k (horizontalSum l r))
+            (mapStableConfederalDataHom (stableConfederalFmap k
+              (horizontalSum (mapMonadObject k l) (mapMonadObject k r)) (mapMonadObject k (horizontalSum l r))
+              (stableConfederalFubini k l r)) (mapStableConfederalDataHom (stableConfederalFubini k (mapMonadObject k l) (mapMonadObject k r))
+                (horizontalSumValueAt i j p q)))} @-}
+observedDayJoin :: CommutativeStableConfederalDataMonad t -> DayJoin t
+observedDayJoin k l r i p j q =
+  stableConfederalFubiniJoin k l r i p j q
+
+{-@ observedDayLeftUnit :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues EmptyMapValues a) d |
+             BetweenConfederalActions (horizontalSum emptyMap l) d f}
+      -> g:{StableConfederalDataHom a d | BetweenConfederalActions l d g}
+      -> agree:(forall u v. b:AtlasConfederation u v -> x:ReportAt a u v
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt emptyAtlasConfederation b emptyMapPoint x) ==
+              mapStableConfederalData d (atlasLeftUnitorHom b) (mapStableConfederalDataHom g x)})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> {mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum emptyMap l) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k emptyMap l)
+              (horizontalSumValueAt emptyAtlasConfederation i
+                (mapStableConfederalDataHom (stableConfederalReturn k emptyMap) emptyMapPoint) p)) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasLeftUnitorHom i)
+            (mapStableConfederalDataHom (stableConfederalFmap k l d g) p)} @-}
+observedDayLeftUnit :: CommutativeStableConfederalDataMonad t -> DayLeftUnit t
+observedDayLeftUnit k l d f g agree i p =
+  stableConfederalFubiniLeftUnit k l d f g agree i p
+
+{-@ observedDayRightUnit :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues a EmptyMapValues) d |
+             BetweenConfederalActions (horizontalSum l emptyMap) d f}
+      -> g:{StableConfederalDataHom a d | BetweenConfederalActions l d g}
+      -> agree:(forall u v. b:AtlasConfederation u v -> x:ReportAt a u v
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt b emptyAtlasConfederation x emptyMapPoint) ==
+              mapStableConfederalData d (atlasRightUnitorHom b) (mapStableConfederalDataHom g x)})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> {mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum l emptyMap) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k l emptyMap)
+              (horizontalSumValueAt i emptyAtlasConfederation
+                p (mapStableConfederalDataHom (stableConfederalReturn k emptyMap) emptyMapPoint))) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasRightUnitorHom i)
+            (mapStableConfederalDataHom (stableConfederalFmap k l d g) p)} @-}
+observedDayRightUnit :: CommutativeStableConfederalDataMonad t -> DayRightUnit t
+observedDayRightUnit k l d f g agree i p =
+  stableConfederalFubiniRightUnit k l d f g agree i p
+
+{-@ observedDayAssoc :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> m:StableConfederalData b -> r:StableConfederalData c
+      -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues (HorizontalSumValues a b) c) d |
+             BetweenConfederalActions (horizontalSum (horizontalSum l m) r) d f}
+      -> g:{StableConfederalDataHom (HorizontalSumValues a (HorizontalSumValues b c)) d |
+             BetweenConfederalActions (horizontalSum l (horizontalSum m r)) d g}
+      -> agree:(forall u v e n x y. a1:AtlasConfederation u v -> x1:ReportAt a u v
+          -> a2:AtlasConfederation e n -> x2:ReportAt b e n
+          -> a3:AtlasConfederation x y -> x3:ReportAt c x y
+          -> {mapStableConfederalDataHom f
+                (horizontalSumValueAt (atlasHorizontalSum a1 a2) a3 (horizontalSumValueAt a1 a2 x1 x2) x3) ==
+              mapStableConfederalData d (atlasAssociatorHom a1 a2 a3)
+                (mapStableConfederalDataHom g
+                  (horizontalSumValueAt a1 (atlasHorizontalSum a2 a3) x1 (horizontalSumValueAt a2 a3 x2 x3)))})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> w:AtlasConfederation h w -> z:ReportAt (t c) h w
+      -> {mapStableConfederalDataHom (stableConfederalFmap k
+            (horizontalSum (horizontalSum l m) r) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k (horizontalSum l m) r)
+              (horizontalSumValueAt (atlasHorizontalSum i j) w
+                (mapStableConfederalDataHom (stableConfederalFubini k l m) (horizontalSumValueAt i j p q)) z)) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasAssociatorHom i j w)
+            (mapStableConfederalDataHom (stableConfederalFmap k
+              (horizontalSum l (horizontalSum m r)) d g)
+              (mapStableConfederalDataHom (stableConfederalFubini k l (horizontalSum m r))
+                (horizontalSumValueAt i (atlasHorizontalSum j w) p
+                  (mapStableConfederalDataHom (stableConfederalFubini k m r) (horizontalSumValueAt j w q z)))))} @-}
+observedDayAssoc :: CommutativeStableConfederalDataMonad t -> DayAssoc t
+observedDayAssoc k l m r d f g agree i p j q w z =
+  stableConfederalFubiniAssoc k l m r d f g agree i p j q w z
+
+{-@ observedDayBraid :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b -> d:StableConfederalData d
+      -> f:{StableConfederalDataHom (HorizontalSumValues a b) d |
+             BetweenConfederalActions (horizontalSum l r) d f}
+      -> g:{StableConfederalDataHom (HorizontalSumValues b a) d |
+             BetweenConfederalActions (horizontalSum r l) d g}
+      -> agree:(forall u v m n. e:AtlasConfederation u v -> x:ReportAt a u v
+          -> h:AtlasConfederation m n -> y:ReportAt b m n
+          -> {mapStableConfederalDataHom f (horizontalSumValueAt e h x y) ==
+              mapStableConfederalData d (atlasBraiderHom e h)
+                (mapStableConfederalDataHom g (horizontalSumValueAt h e y x))})
+      -> i:AtlasConfederation s i -> p:ReportAt (t a) s i
+      -> j:AtlasConfederation o j -> q:ReportAt (t b) o j
+      -> {mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum l r) d f)
+            (mapStableConfederalDataHom (stableConfederalFubini k l r) (horizontalSumValueAt i j p q)) ==
+          mapStableConfederalData (mapMonadObject k d) (atlasBraiderHom i j)
+            (mapStableConfederalDataHom (stableConfederalFmap k (horizontalSum r l) d g)
+              (mapStableConfederalDataHom (stableConfederalFubini k r l) (horizontalSumValueAt j i q p)))} @-}
+observedDayBraid :: CommutativeStableConfederalDataMonad t -> DayBraid t
+observedDayBraid k l r d f g agree i p j q =
+  stableConfederalMonadCommutativity k l r d f g agree i p j q
+
+{-@ observedDayInterchange :: k:CommutativeStableConfederalDataMonad t
+      -> l:StableConfederalData a -> r:StableConfederalData b
+      -> u:StableConfederalData c -> v:StableConfederalData d
+      -> first:{StableConfederalDataHom e (t a) | ConfederalInto (mapMonadObject k l) first}
+      -> second:{StableConfederalDataHom h (t b) | ConfederalInto (mapMonadObject k r) second}
+      -> f:{StableConfederalDataHom a (t c) | BetweenConfederalActions l (mapMonadObject k u) f}
+      -> g:{StableConfederalDataHom b (t d) | BetweenConfederalActions r (mapMonadObject k v) g}
+      -> i:AtlasConfederation s i -> p:ReportAt e s i
+      -> j:AtlasConfederation o j -> q:ReportAt h o j
+      -> {mapStableConfederalDataHom
+            (stableConfederalBind k (horizontalSum l r) (horizontalSum u v)
+              (stableConfederalFubini k l r)
+              (composeStableConfederalDataHoms (stableConfederalFubini k u v)
+                (horizontalSumHom l r (mapMonadObject k u) (mapMonadObject k v) f g)))
+            (horizontalSumValueAt i j (mapStableConfederalDataHom first p)
+                                     (mapStableConfederalDataHom second q)) ==
+          mapStableConfederalDataHom (stableConfederalFubini k u v)
+            (horizontalSumValueAt i j (mapStableConfederalDataHom (stableConfederalBind k l u first f) p)
+                        (mapStableConfederalDataHom (stableConfederalBind k r v second g) q))} @-}
+observedDayInterchange :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalData c -> StableConfederalData d
+  -> StableConfederalDataHom e (t a) -> StableConfederalDataHom h (t b)
+  -> StableConfederalDataHom a (t c) -> StableConfederalDataHom b (t d)
+  -> AtlasConfederation s i -> ReportAt e s i
+  -> AtlasConfederation o j -> ReportAt h o j -> ()
+observedDayInterchange = stableConfederalInterchange
+"""
+
+
+def stable_fubini_guards():
+    source = STABLE_FUBINI_PUBLIC_SOURCE
+    cases = {}
+
+    def mutate(label, name, old, new):
+        cases["stable Fubini " + label] = public_observation_guard(source, "observedDay" + name, old, new)
+
+    mutate("requires both comparison endpoints", "Build", "c:ConfederalFubini t base", "c:ConfederalFubini t other")
+    mutate("uses the selected monad", "Build", "ConfederalFubiniJoin t base c", "ConfederalFubiniJoin t other c")
+    mutate("uses the selected comparison", "Build", "ConfederalFubiniBraid t base c", "ConfederalFubiniBraid t base extra")
+    call = "commutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid"
+    for name, label, argument in (("Natural", "naturality", "natural"), ("Pure", "return", "unit"),
+                                  ("Join", "join", "join"), ("LeftUnit", "left unit", "leftUnit"),
+                                  ("RightUnit", "right unit", "rightUnit"), ("Assoc", "associativity", "assoc"),
+                                  ("Braid", "symmetry", "braid")):
+        # Pass a proof that ignores every input, keeping the working rank-n signature intact.
+        law = public_observation(source, "observedDay" + name)
+        args = law.split("observedDay" + name + " k ", 1)[1].split(" =", 1)[0].split()
+        empty_proof = "(\\" + "_ " * len(args) + "-> ())"
+        mutate("requires " + label, "Build", call, call.replace(" " + argument, " " + empty_proof))
+        # The last equality is the conclusion. Preserve the hypothesis about the two maps.
+        conclusion = law.rsplit(" ==\n", 1)[0].splitlines()[-1] + " ==\n"
+        mutate("checks " + label, name, conclusion, conclusion.replace(" ==", " /="))
+        if "-> agree:" in law:
+            premise = law.split("-> agree:", 1)[1].split("})\n", 1)[0]
+            mutate("requires agreement for " + label, name, "-> {" + premise.split("-> {", 1)[1] + "}", "-> ()")
+
+    mutate("requires the left input arrow", "Natural", "BetweenConfederalActions l u f", "True")
+    mutate("requires the right input arrow", "Natural", "BetweenConfederalActions r v g", "True")
+    mutate("checks the first target", "Interchange", "ConfederalInto (mapMonadObject k l) first", "True")
+    mutate("checks the right continuation", "Interchange", "BetweenConfederalActions r (mapMonadObject k v) g", "True")
+    mutate("checks both orders of bind", "Interchange",
+           "(mapStableConfederalDataHom second q)) ==", "(mapStableConfederalDataHom second q)) /=")
+    return cases
+
+
+STABLE_FUBINI_PUBLIC_GUARDS = stable_fubini_guards()
+
+
+STABLE_PROGRAM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE QualifiedDo #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--etabeta" @-}
+module StableProgramPublicGuard where
+import qualified StableConfederalDataKleisli.Syntax as K
+import StableConfederalDataKleisli
+import StableConfederalDataMonoidal
+import StableConfederalData.Presheaf
+
+{-@ observedProgramStep :: k:CommutativeStableConfederalDataMonad t
+      -> j:CommutativeStableConfederalDataMonad t -> u:StableConfederalData b -> v:StableConfederalData b
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k u f}
+      -> {h:StableConfederalDataKleisliHom t a b | h == f} @-}
+observedProgramStep :: CommutativeStableConfederalDataMonad t -> CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData b -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataKleisliHom t a b
+observedProgramStep k _ u _ f = K.run k (K.step u f)
+
+{-@ observedProgramReturn :: k:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData a -> other:StableConfederalData a
+      -> {h:StableConfederalDataKleisliHom t a a | h == stableConfederalKleisliReturn k d} @-}
+observedProgramReturn :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalData a -> StableConfederalDataKleisliHom t a a
+observedProgramReturn k d _ = K.run k (K.return d)
+
+{-@ observedProgramLift :: k:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData b -> other:StableConfederalData b
+      -> f:{StableConfederalDataHom a b | ConfederalInto d f}
+      -> {h:StableConfederalDataKleisliHom t a b | stableConfederalKleisliArrow h ==
+          composeStableConfederalDataHoms (stableConfederalReturn k d) f} @-}
+observedProgramLift :: CommutativeStableConfederalDataMonad t -> StableConfederalData b
+  -> StableConfederalData b -> StableConfederalDataHom a b -> StableConfederalDataKleisliHom t a b
+observedProgramLift k d _ f = K.run k (K.lift d f)
+
+{-@ observedProgramDo :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> other:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> {h:StableConfederalDataKleisliHom t a c | h == stableConfederalKleisliBind k m u f g} @-}
+observedProgramDo :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t a b -> StableConfederalDataKleisliHom t b c
+  -> StableConfederalDataKleisliHom t a c
+observedProgramDo k m _ u f g =
+  K.run k (K.step m f) `seq` K.run k (K.step u g) `seq` K.run k (K.do
+    K.step m f
+    K.step u g)
+
+{-@ observedProgramTarget :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData a -> u:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliInto k m f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k m u g}
+      -> {d:StableConfederalData a | d == u} @-}
+observedProgramTarget :: CommutativeStableConfederalDataMonad t -> StableConfederalData a -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalData a
+observedProgramTarget _ m u f g = K.target (K.step m f K.>> K.step u g)
+
+{-@ observedProgramForward :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d g}
+      -> {h:StableConfederalDataKleisliHom t a a | h == stableConfederalKleisliBind k d d f g} @-}
+observedProgramForward :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a
+observedProgramForward k d f g =
+  K.run k (K.step d f) `seq` K.run k (K.step d g) `seq` K.run k (K.step d f K.>=> K.step d g)
+
+{-@ observedProgramReverse :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d g}
+      -> {h:StableConfederalDataKleisliHom t a a | h == stableConfederalKleisliBind k d d f g} @-}
+observedProgramReverse :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a
+observedProgramReverse k d f g =
+  K.run k (K.step d f) `seq` K.run k (K.step d g) `seq` K.run k (K.step d g K.<=< K.step d f)
+"""
+
+
+STABLE_PROGRAM_PUBLIC_GUARDS = {
+    "stable program " + label: public_observation_guard(
+        STABLE_PROGRAM_PUBLIC_SOURCE, "observedProgram" + name, old, new)
+    for label, name, old, new in [
+        ("checks the chosen package", "Step", "KleisliInto k u f", "KleisliInto j u f"),
+        ("checks the stored action", "Step", "KleisliInto k u f", "KleisliInto k v f"),
+        ("retains the supplied arrow", "Step", "h == f", "h /= f"),
+        ("returns at the selected action", "Return", "stableConfederalKleisliReturn k d", "stableConfederalKleisliReturn k other"),
+        ("requires a compatible lift", "Lift", "ConfederalInto d f", "True"),
+        ("lifts with the target unit", "Lift", "stableConfederalReturn k d", "stableConfederalReturn k other"),
+        ("matches the middle action", "Do", "KleisliBetween k m u g", "KleisliBetween k other u g"),
+        ("binds at the first target", "Do", "stableConfederalKleisliBind k m u", "stableConfederalKleisliBind k other u"),
+        ("keeps the final target", "Target", "d == u", "d == m"),
+        ("preserves forward order", "Forward", "stableConfederalKleisliBind k d d f g", "stableConfederalKleisliBind k d d g f"),
+        ("preserves reverse order", "Reverse", "stableConfederalKleisliBind k d d f g", "stableConfederalKleisliBind k d d g f"),
+    ]
+}
+
+
+ATLAS_MAP_FEDERATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module AtlasMapFederationPublicGuard where
+import Atlas (atlasWitnessOwner)
+import AtlasFederation (AtlasFederation)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasMapFederation
+import DataTransformation
+import DataTransformationMap
+import Navigation
+import StableConfederalData
+  ( EmbeddedAtlasFederation, ForgottenAtlasFederation, ForgottenStableConfederalData
+  , forgetAtlasFederationToDataTransformation )
+
+{-@ observedFederation :: f:AtlasFederation s i
+      -> choose:(forall a. n:{Navigation a (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            NavigationInto (forgetAtlasFederationToDataTransformation f) n}
+            -> {m:AtlasMap a | ExpeditionOwner m n})
+      -> {p:AtlasMapFederation s i | atlasMapFederationAtlasFederation p == f &&
+          atlasMapFederationForgottenMap p ==
+            dataTransformationMap (forgetAtlasFederationToDataTransformation f) choose} @-}
+observedFederation :: AtlasFederation s i
+  -> (forall a. Navigation a (ForgottenAtlasFederation s i) -> AtlasMap a)
+  -> AtlasMapFederation s i
+observedFederation = atlasMapFederation
+
+{-@ observedUnderlying :: p:AtlasMapFederation s i
+      -> {m:DataTransformationMap (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            dataTransformationMapDataTransformation m ==
+              forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p)} @-}
+observedUnderlying :: AtlasMapFederation s i -> DataTransformationMap (ForgottenAtlasFederation s i)
+observedUnderlying = atlasMapFederationForgottenMap
+
+{-@ observedOwner :: p:AtlasMapFederation s i
+      -> n:{Navigation a (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+          (if transformationIdentity (navigationHom n)
+           then presheafEndpoint (Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p))) == presheafEndpoint (Just yoneda)
+           else presheafTarget (navigationHom n) == Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p)))}
+      -> {m:AtlasMap a | atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m) &&
+           m == dataTransformationMapAtlasMap (atlasMapFederationForgottenMap p) n} @-}
+observedOwner :: AtlasMapFederation s i -> Navigation a (ForgottenAtlasFederation s i) -> AtlasMap a
+observedOwner = atlasMapFederationAtlasMap
+
+{-@ ple observedCallback @-}
+{-@ observedCallback :: f:AtlasFederation s i
+      -> choose:(forall b. n:{Navigation b (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            NavigationInto (forgetAtlasFederationToDataTransformation f) n}
+            -> {m:AtlasMap b | ExpeditionOwner m n})
+      -> n:{Navigation a (ForgottenStableConfederalData (EmbeddedAtlasFederation s i)) |
+            NavigationInto (forgetAtlasFederationToDataTransformation f) n}
+      -> {m:AtlasMap a | m == choose n} @-}
+observedCallback :: AtlasFederation s i
+  -> (forall b. Navigation b (ForgottenAtlasFederation s i) -> AtlasMap b)
+  -> Navigation a (ForgottenAtlasFederation s i) -> AtlasMap a
+observedCallback f choose n = atlasMapFederationAtlasMap (atlasMapFederation f choose) n
+"""
+
+
+ATLAS_MAP_FEDERATION_PUBLIC_GUARDS = {
+    "atlas map federation " + label: public_observation_guard(
+        ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name == "Callback")
+    for label, name, old, new in [
+        ("requires an owned callback", "Federation", "ExpeditionOwner m n", "True"),
+        ("retains the federation", "Federation", "p == f", "p /= f"),
+        ("stores the chosen map", "Federation", "atlasMapFederationForgottenMap p ==", "atlasMapFederationForgottenMap p /="),
+        ("uses the actual forgotten action", "Underlying", "m ==", "m /="),
+        ("checks the identity endpoint", "Owner",
+         "presheafEndpoint (Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p))) == presheafEndpoint (Just yoneda)", "True"),
+        ("checks the concrete target", "Owner",
+         "presheafTarget (navigationHom n) == Just (forgetAtlasFederationToDataTransformation (atlasMapFederationAtlasFederation p))", "True"),
+        ("preserves the owner", "Owner", "== atlasWitnessOwner", "/= atlasWitnessOwner"),
+        ("applies the stored map", "Owner", "m == dataTransformationMapAtlasMap", "m /= dataTransformationMapAtlasMap"),
+        ("returns the callback result", "Callback", "m == choose n", "m /= choose n"),
+    ]
+}
+
+
+
+DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module DataTransformationMapPublicGuard where
+import Atlas (AtlasHom, atlasWitnessOwner)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import DataTransformation
+import DataTransformationMap
+import Expedition
+import Navigation
+
+{-@ observedRestricted :: d:DataTransformation v
+      -> choose:(forall a. n:{Navigation a v | NavigationInto d n} -> {m:AtlasMap a | ExpeditionOwner m n})
+      -> {out:DataTransformationMap v | dataTransformationMapDataTransformation out == d} @-}
+observedRestricted :: DataTransformation v -> (forall a. Navigation a v -> AtlasMap a)
+  -> DataTransformationMap v
+observedRestricted = dataTransformationMap
+
+{-@ observedRestrictedChoose :: d:DataTransformation v
+      -> choose:(forall a. n:{Navigation a v | NavigationInto d n} -> {m:AtlasMap a | ExpeditionOwner m n})
+      -> n:{Navigation a v | NavigationInto d n}
+      -> {m:AtlasMap a | m == choose n} @-}
+observedRestrictedChoose :: DataTransformation v -> (forall b. Navigation b v -> AtlasMap b)
+  -> Navigation a v -> AtlasMap a
+observedRestrictedChoose d choose = dataTransformationMapAtlasMap (dataTransformationMap d choose)
+
+{-@ observedRestrictedMap :: d:DataTransformationMap v
+      -> n:{Navigation a v |
+          (if transformationIdentity (navigationHom n)
+           then presheafEndpoint (Just (dataTransformationMapDataTransformation d)) == presheafEndpoint (Just yoneda)
+           else presheafTarget (navigationHom n) == Just (dataTransformationMapDataTransformation d))}
+      -> {m:AtlasMap a | atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m)} @-}
+observedRestrictedMap :: DataTransformationMap v -> Navigation a v -> AtlasMap a
+observedRestrictedMap = dataTransformationMapAtlasMap
+
+{-@ observedRestrictedExpedition :: d:DataTransformationMap v
+      -> n:{Navigation a v | NavigationInto (dataTransformationMapDataTransformation d) n}
+      -> {e:Expedition a v | expeditionNavigation e == n
+            && expeditionAtlasMap e == dataTransformationMapAtlasMap d n} @-}
+observedRestrictedExpedition :: DataTransformationMap v -> Navigation a v -> Expedition a v
+observedRestrictedExpedition = dataTransformationMapExpedition
+
+{-@ observedRestrictedHom :: h:DataTransformationHom s t
+      -> {out:DataTransformationMapHom s t | dataTransformationMapHomUnderlying out == h} @-}
+observedRestrictedHom :: DataTransformationHom s t -> DataTransformationMapHom s t
+observedRestrictedHom = dataTransformationMapHom
+
+{-@ observedRestrictedUnit :: {out:DataTransformationMapHom s s |
+      dataTransformationMapHomUnderlying out == identityDataTransformationHom} @-}
+observedRestrictedUnit :: DataTransformationMapHom s s
+observedRestrictedUnit = identityDataTransformationMapHom
+
+{-@ observedRestrictedCompose :: g:DataTransformationMapHom m t -> f:DataTransformationMapHom s m
+      -> {out:DataTransformationMapHom s t | dataTransformationMapHomUnderlying out ==
+           composeDataTransformationHoms (dataTransformationMapHomUnderlying g) (dataTransformationMapHomUnderlying f)} @-}
+observedRestrictedCompose :: DataTransformationMapHom m t -> DataTransformationMapHom s m
+  -> DataTransformationMapHom s t
+observedRestrictedCompose = composeDataTransformationMapHoms
+
+{-@ observedRestrictedValue :: h:DataTransformationMapHom s t -> x:s a
+      -> {y:t a | y == mapDataTransformationHom (dataTransformationMapHomUnderlying h) x} @-}
+observedRestrictedValue :: DataTransformationMapHom s t -> s a -> t a
+observedRestrictedValue = mapDataTransformationMapHom
+
+{-@ observedRestrictedSquare :: s:DataTransformation a -> t:DataTransformation b
+      -> h:{DataTransformationMapHom a b | presheafCompatible (dataTransformationMapHomUnderlying h)
+          && presheafSource (dataTransformationMapHomUnderlying h) == Just s
+          && presheafTarget (dataTransformationMapHomUnderlying h) == Just t}
+      -> arrow:AtlasHom x y -> v:a y
+      -> {mapDataTransformationMapHom h (mapDataTransformation s arrow v)
+          == mapDataTransformation t arrow (mapDataTransformationMapHom h v)} @-}
+observedRestrictedSquare :: DataTransformation a -> DataTransformation b -> DataTransformationMapHom a b
+  -> AtlasHom x y -> a y -> ()
+observedRestrictedSquare _ _ h arrow value =
+  dataTransformationMapHomUnderlying h `seq` dataTransformationMapHomNaturality h arrow value
+
+{-@ observedRestrictedObject :: d:DataTransformationMap v
+      -> {p:DataTransformation v | p == dataTransformationMapDataTransformation d} @-}
+observedRestrictedObject :: DataTransformationMap v -> DataTransformation v
+observedRestrictedObject = dataTransformationMapInclusionObject dataTransformationMapInclusionFunctor
+
+{-@ observedRestrictedUnderlying :: h:DataTransformationMapHom s t
+      -> {f:DataTransformationHom s t | f == dataTransformationMapHomUnderlying h} @-}
+observedRestrictedUnderlying :: DataTransformationMapHom s t -> DataTransformationHom s t
+observedRestrictedUnderlying = dataTransformationMapInclusionHom dataTransformationMapInclusionFunctor
+"""
+
+DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS = {
+    "data transformation map " + description: public_observation_guard(
+        DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, "observedRestricted" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires the representing owner", "", "ExpeditionOwner m n", "True"),
+        ("stores the supplied presheaf", "", "out == d", "out /= d"),
+        ("uses the chosen map", "Choose", "m == choose n", "m /= choose n"),
+        ("requires the target on an identity", "Map",
+         "presheafEndpoint (Just (dataTransformationMapDataTransformation d)) == presheafEndpoint (Just yoneda)", "True"),
+        ("requires the concrete target", "Map",
+         "presheafTarget (navigationHom n) == Just (dataTransformationMapDataTransformation d)", "True"),
+        ("uses the navigation owner", "Map", "== atlasWitnessOwner", "/= atlasWitnessOwner"),
+        ("requires the stored action for an expedition", "Expedition",
+         "NavigationInto (dataTransformationMapDataTransformation d) n", "True"),
+        ("preserves the navigation", "Expedition", "expeditionNavigation e == n", "expeditionNavigation e /= n"),
+        ("preserves the chosen map", "Expedition", "== dataTransformationMapAtlasMap", "/= dataTransformationMapAtlasMap"),
+        ("accepts the original hom", "Hom", "out == h", "out /= h"),
+        ("preserves the identity", "Unit", "out == identityDataTransformationHom", "out /= identityDataTransformationHom"),
+        ("preserves composition", "Compose", "out ==", "out /="),
+        ("evaluates the underlying component", "Value", "y == mapDataTransformationHom", "y /= mapDataTransformationHom"),
+        ("requires a compatible path", "Square", "presheafCompatible (dataTransformationMapHomUnderlying h)", "True"),
+        ("requires the source action", "Square", "presheafSource (dataTransformationMapHomUnderlying h) == Just s", "True"),
+        ("requires the target action", "Square", "presheafTarget (dataTransformationMapHomUnderlying h) == Just t", "True"),
+        ("inherits naturality", "Square", "== mapDataTransformation t", "/= mapDataTransformation t"),
+        ("includes the stored object", "Object", "p == dataTransformationMapDataTransformation", "p /= dataTransformationMapDataTransformation"),
+        ("includes the actual hom", "Underlying", "f == dataTransformationMapHomUnderlying", "f /= dataTransformationMapHomUnderlying"),
+    ]
+}
+
+
+EXPEDITION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module ExpeditionPublicGuard where
+import Atlas (AtlasWitness, atlasWitnessOwner)
+import Atlas.Witness (atlasWitnessOwnersEqual)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import DataTransformation
+import Expedition
+import Navigation
+
+{-@ observedExpedition :: m:AtlasMap a
+      -> n:{Navigation a v | atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m)}
+      -> {e:Expedition a v | expeditionAtlasMap e == m && expeditionNavigation e == n} @-}
+observedExpedition :: AtlasMap a -> Navigation a v -> Expedition a v
+observedExpedition = expeditionFromNavigation
+
+{-@ observedExpeditionDirect :: m:AtlasMap a
+      -> h:{DataTransformationHom (YonedaPresheaf a) v | NavigationPath h}
+      -> back:(forall x. v x -> Maybe (Yoneda a x))
+      -> law:(forall x. u:Yoneda a x -> {back (mapNavigationHom h u) == Just u})
+      -> {e:Expedition a v | expeditionAtlasMap e == m && expeditionHom e == h
+            && expeditionNavigation e == navigation (atlasMapAtlas m) h back law} @-}
+observedExpeditionDirect :: AtlasMap a -> DataTransformationHom (YonedaPresheaf a) v
+  -> (forall x. v x -> Maybe (Yoneda a x)) -> (forall x. Yoneda a x -> ()) -> Expedition a v
+observedExpeditionDirect = expedition
+
+{-@ observedExpeditionOwner :: e:Expedition a v
+      -> {w:AtlasWitness a | w == navigationAtlas (expeditionNavigation e)
+           && w == atlasMapAtlas (expeditionAtlasMap e)} @-}
+observedExpeditionOwner :: Expedition a v -> AtlasWitness a
+observedExpeditionOwner e =
+  let w = expeditionAtlas e
+  in atlasWitnessOwnersEqual w (atlasMapAtlas (expeditionAtlasMap e)) `seq` w
+
+{-@ observedExpeditionHom :: e:Expedition a v
+      -> {h:DataTransformationHom (YonedaPresheaf a) v |
+           NavigationPath h && h == navigationHom (expeditionNavigation e)} @-}
+observedExpeditionHom :: Expedition a v -> DataTransformationHom (YonedaPresheaf a) v
+observedExpeditionHom = expeditionHom
+
+{-@ observedExpeditionMap :: e:Expedition a v -> x:Yoneda a t
+      -> {y:v t | y == mapNavigation (expeditionNavigation e) x
+                && y == mapNavigationHom (expeditionHom e) x} @-}
+observedExpeditionMap :: Expedition a v -> Yoneda a t -> v t
+observedExpeditionMap = mapExpedition
+
+{-@ observedExpeditionDecoder :: e:Expedition a v -> y:v t
+      -> {out:Maybe (Yoneda a t) | out == navigationPreimage (expeditionNavigation e) y} @-}
+observedExpeditionDecoder :: Expedition a v -> v t -> Maybe (Yoneda a t)
+observedExpeditionDecoder = expeditionPreimage
+
+{-@ observedExpeditionRecovery :: e:Expedition a v -> x:Yoneda a t
+      -> {expeditionPreimage e (mapExpedition e x) == Just x} @-}
+observedExpeditionRecovery :: Expedition a v -> Yoneda a t -> ()
+observedExpeditionRecovery = expeditionLeftInverse
+"""
+
+EXPEDITION_PUBLIC_GUARDS = {
+    "expedition " + description: public_observation_guard(
+        EXPEDITION_PUBLIC_SOURCE, "observedExpedition" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires the actual representing owner", "",
+         "atlasWitnessOwner (navigationAtlas n) == atlasWitnessOwner (atlasMapAtlas m)", "True"),
+        ("retains the given Atlas map", "", "expeditionAtlasMap e == m", "expeditionAtlasMap e /= m"),
+        ("retains the given navigation", "", "expeditionNavigation e == n", "expeditionNavigation e /= n"),
+        ("requires a Yoneda path", "Direct", "NavigationPath h", "True"),
+        ("requires the component inverse", "Direct", "{back (mapNavigationHom h u) == Just u}", "()"),
+        ("constructs the exact navigation", "Direct", "== navigation (atlasMapAtlas m)", "/= navigation (atlasMapAtlas m)"),
+        ("constructs at the supplied map", "Direct", "expeditionAtlasMap e == m", "expeditionAtlasMap e /= m"),
+        ("constructs with the supplied hom", "Direct", "expeditionHom e == h", "expeditionHom e /= h"),
+        ("projects the navigation witness", "Owner", "w == navigationAtlas", "w /= navigationAtlas"),
+        ("projects the Atlas map witness", "Owner", "w == atlasMapAtlas", "w /= atlasMapAtlas"),
+        ("projects the underlying hom", "Hom", "h == navigationHom", "h /= navigationHom"),
+        ("projects a Yoneda path", "Hom", "NavigationPath h", "not (NavigationPath h)"),
+        ("uses the navigation action", "Map", "y == mapNavigation ", "y /= mapNavigation "),
+        ("uses the stored hom", "Map", "y == mapNavigationHom", "y /= mapNavigationHom"),
+        ("preserves unrestricted lookup", "Decoder", "out == navigationPreimage", "out /= navigationPreimage"),
+        ("recovers each input", "Recovery", "== Just x", "/= Just x"),
+    ]
+}
+
+
+NAVIGATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module NavigationPublicGuard where
+import Atlas (AtlasWitness)
+import DataTransformation
+import Navigation
+
+{-@ observedNavigation :: w:AtlasWitness a
+      -> h:{DataTransformationHom (YonedaPresheaf a) v | presheafCompatible h &&
+            (transformationIdentity h || presheafSource h == Just yoneda)}
+      -> back:(forall x. v x -> Maybe (Yoneda a x))
+      -> law:(forall x. u:Yoneda a x -> {back (mapNavigationHom h u) == Just u})
+      -> {n:Navigation a v | navigationAtlas n == w && navigationHom n == h} @-}
+observedNavigation :: AtlasWitness a -> DataTransformationHom (YonedaPresheaf a) v
+  -> (forall x. v x -> Maybe (Yoneda a x)) -> (forall x. Yoneda a x -> ()) -> Navigation a v
+observedNavigation = navigation
+
+{-@ observedNavigationPath :: n:Navigation a v
+      -> {h:DataTransformationHom (YonedaPresheaf a) v | presheafCompatible h &&
+            (transformationIdentity h || presheafSource h == Just yoneda)} @-}
+observedNavigationPath :: Navigation a v -> DataTransformationHom (YonedaPresheaf a) v
+observedNavigationPath = navigationHom
+
+{-@ observedNavigationMap :: n:Navigation a v -> u:Yoneda a x
+      -> {y:v x | y == mapDataTransformationHom (navigationHom n) u} @-}
+observedNavigationMap :: Navigation a v -> Yoneda a x -> v x
+observedNavigationMap = mapNavigation
+
+{-@ observedNavigationDecoder :: w:AtlasWitness a
+      -> h:{DataTransformationHom (YonedaPresheaf a) v | NavigationPath h}
+      -> back:(forall x. v x -> Maybe (Yoneda a x))
+      -> law:(forall x. u:Yoneda a x -> {back (mapNavigationHom h u) == Just u})
+      -> y:v z -> {out:Maybe (Yoneda a z) | out == back y} @-}
+observedNavigationDecoder :: AtlasWitness a -> DataTransformationHom (YonedaPresheaf a) v
+  -> (forall x. v x -> Maybe (Yoneda a x)) -> (forall x. Yoneda a x -> ())
+  -> v z -> Maybe (Yoneda a z)
+observedNavigationDecoder w h back law = navigationPreimage (navigation w h back law)
+
+{-@ observedNavigationRecovery :: n:Navigation a v -> u:Yoneda a x
+      -> {navigationPreimage n (mapNavigation n u) == Just u} @-}
+observedNavigationRecovery :: Navigation a v -> Yoneda a x -> ()
+observedNavigationRecovery = navigationLeftInverse
+
+{-@ observedNavigationInjection :: n:Navigation a v -> u:Yoneda a x
+      -> z:{Yoneda a x | mapNavigation n u == mapNavigation n z} -> {u == z} @-}
+observedNavigationInjection :: Navigation a v -> Yoneda a x -> Yoneda a x -> ()
+observedNavigationInjection n u z =
+  navigationLeftInverse n u `seq` navigationLeftInverse n z
+"""
+
+NAVIGATION_PUBLIC_GUARDS = {
+    "navigation " + description: public_observation_guard(
+        NAVIGATION_PUBLIC_SOURCE, "observedNavigation" + method, original, changed)
+    for description, method, original, changed in [
+        ("requires agreement of intermediate actions", "", "presheafCompatible h &&", ""),
+        ("requires a representable source", "", "(transformationIdentity h || presheafSource h == Just yoneda)", "True"),
+        ("requires recovery at every component", "", "{back (mapNavigationHom h u) == Just u}", "()"),
+        ("retains the representing Atlas", "", "navigationAtlas n == w", "navigationAtlas n /= w"),
+        ("retains the actual hom", "", "navigationHom n == h", "navigationHom n /= h"),
+        ("projects a compatible path", "Path", "presheafCompatible h &&", "not (presheafCompatible h) &&"),
+        ("projects the Yoneda source", "Path", "presheafSource h == Just yoneda", "presheafSource h /= Just yoneda"),
+        ("evaluates the stored hom", "Map", "y == mapDataTransformationHom", "y /= mapDataTransformationHom"),
+        ("uses the supplied decoder on every value", "Decoder", "out == back y", "out /= back y"),
+        ("recovers the original path", "Recovery", "== Just u", "/= Just u"),
+        ("cancels equal images", "Injection", "{u == z}", "{u /= z}"),
+        ("needs equal images to cancel", "Injection", "mapNavigation n u == mapNavigation n z", "True"),
+    ]
+}
+
+
 PRESHEAF_HOM_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -2600,6 +4869,297 @@ for side, source, target in (("left", "ls", "lt"), ("right", "rs", "rt")):
             CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedPairedArrow", equation, "True")
 
 
+def atlas_horizontal_sum_client():
+    """Check each structural arrow on every inhabited summand and both halves of each isomorphism."""
+    source = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
+module AtlasHorizontalSumPublicGuard where
+import AtlasConfederation
+import AtlasHorizontalSum
+import Data.Void (Void)
+
+{-@ observedMerge :: l:AtlasConfederation a i -> r:AtlasConfederation b j
+      -> {s:AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j) |
+           s == mergeAtlasConfederations l r &&
+           atlasConfederationPresentation s ==
+             mergeAtlasPresentations (atlasConfederationPresentation l) (atlasConfederationPresentation r)} @-}
+observedMerge :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j)
+observedMerge = atlasHorizontalSum
+
+{-@ observedHorizontal :: l:AtlasConfederation a i -> r:AtlasConfederation b j
+      -> {s:AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j) |
+           s == atlasHorizontalSum l r} @-}
+observedHorizontal :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation (MergedAtlasConfederationScope a b) (Either i j)
+observedHorizontal = horizontalLemma
+"""
+    # Apply the canonical pair observations to the actual exported bifunctor.
+    for name in ("observedPairedArrow", "observedPairedLeftStep", "observedPairedRightStep"):
+        source += public_observation(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, name).replace(
+            "mergeAtlasConfederationHoms", "atlasHorizontalSumHom")
+    cases = {
+        label.replace("canonical confederation", "Atlas horizontal sum"):
+            guard.replace("mergeAtlasConfederationHoms", "atlasHorizontalSumHom")
+        for label, guard in CONFEDERATION_CANONICAL_GUARDS.items()
+        if "mergeAtlasConfederationHoms" in guard
+    }
+    for name, old in (("Merge", "s == mergeAtlasConfederations"), ("Horizontal", "s == atlasHorizontalSum")):
+        cases[f"Atlas horizontal sum {name} keeps the original merge"] = public_observation_guard(
+            source, "observed" + name, old, old.replace("==", "/="))
+
+    @dataclass(frozen=True)
+    class Family:
+        scope: str
+        index: str
+        tags: dict
+        value: str
+
+        def merge(self, other):
+            return Family(
+                f"(MergedAtlasConfederationScope {self.scope} {other.scope})",
+                f"(Either {self.index} {other.index})",
+                {k: f"(Left {v})" for k, v in self.tags.items()}
+                | {k: f"(Right {v})" for k, v in other.tags.items()},
+                f"(atlasHorizontalSum {self.value} {other.value})")
+
+        def arrow(self, other):
+            return (f"AtlasConfederationHom (AtlasConfederationObject {self.scope} {self.index})"
+                    f" (AtlasConfederationObject {other.scope} {other.index})")
+
+    l = Family("a", "i", {"l": "tag"}, "l")
+    m = Family("b", "j", {"m": "tag"}, "m")
+    r = Family("c", "k", {"r": "tag"}, "r")
+    unit = Family("EmptyAtlasConfederationScope", "Void", {}, "emptyAtlasConfederation")
+    for kind, families, domain, codomain, forward, backward in (
+        ("Braider", {"l": l, "r": r}, l.merge(r), r.merge(l), "BraidAt l r", None),
+        ("Associator", {"l": l, "m": m, "r": r}, l.merge(m).merge(r), l.merge(m.merge(r)),
+         "AssociateAt l m r", "UnassociateAt l m r"),
+        ("LeftUnitor", {"l": l}, unit.merge(l), l, "LeftUnitAt l", "RightActionAt emptyAtlasConfederation l"),
+        ("RightUnitor", {"l": l}, l.merge(unit), l, "RightUnitAt l", "LeftActionAt l emptyAtlasConfederation"),
+    ):
+        args = " ".join(families)
+        inputs = {v: f"AtlasConfederation {f.scope} {f.index}" for v, f in families.items()}
+        spec = " -> ".join(f"{v}:{ty}" for v, ty in inputs.items())
+        signature = " -> ".join(inputs.values())
+        hom = f"atlas{kind}Hom {args}"
+        inv = "atlasBraiderHom r l" if kind == "Braider" else f"atlas{kind}Inv {args}"
+        pair = f"({domain.arrow(codomain)}, {codomain.arrow(domain)})"
+        name = f"observed{kind}Pair"
+        source += rf"""
+{{-@ {name} :: {spec} -> {{p:{pair} | fst p == {hom} && snd p == {inv}}} @-}}
+{name} :: {signature} -> {pair}
+{name} {args} = case atlas{kind} {args} of (f, g) -> (f, g)
+"""
+        for projection in ("fst", "snd"):
+            cases[f"Atlas horizontal sum {kind} retains {projection}"] = public_observation_guard(
+                source, name, f"{projection} p ==", f"{projection} p /=")
+        for side, start, end, predicate, call in (
+            ("Hom", domain, codomain, forward, hom), ("Inv", codomain, domain, backward, inv)
+        ):
+            if predicate is None:
+                continue  # The inverse is the same public braider on the reversed arguments.
+            for key, tag in start.tags.items():
+                index = families[key].index
+                next_tag = end.tags[key]
+                # Retagging is the identity at the occurrence in the actual source family.
+                path = f"identityAtlasConfederationComponentHom (atlasConfederationComponent {start.value} {tag})"
+                name = f"observed{kind}{side}{key.upper()}"
+                arrow = start.arrow(end)
+                source += rf"""
+{{-@ {name} :: {spec} -> tag:{index}
+      -> {{next:{end.index} | next == {next_tag}}}
+      -> {{path:AtlasConfederationComponentHom | path == {path}}}
+      -> {{h:{arrow} | {predicate} h {tag} next path}} @-}}
+{name} :: {signature} -> {index} -> {end.index} -> AtlasConfederationComponentHom -> {arrow}
+{name} {args} _ _ _ = {call}
+"""
+                for field, condition in (("tag", f"next == {next_tag}"), ("path", f"path == {path}")):
+                    branch = {"l": "left", "m": "middle", "r": "right"}[key]
+                    cases[f"Atlas horizontal sum {kind} {side} preserves {branch} {field}"] = public_observation_guard(
+                        source, name, condition, "True")
+    return source, cases
+
+
+ATLAS_HORIZONTAL_SUM_CLIENT = atlas_horizontal_sum_client()
+
+
+def atlas_federation_client():
+    """Check the constructors, the two rank branches and both ways to open the stored owners."""
+    source = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--etabeta" @-}
+module AtlasFederationPublicGuard where
+import Atlas (Atlas, AtlasOwner, atlasOwner, atlasFolio, atlasAcceptsDatum, atlasPageElements)
+import AtlasConfederation.Presentation
+import AtlasConfederation.Result (atlasMergePresentationResult)
+import AtlasFederation
+import Data.Void (Void)
+import Dominion (Dominion, rank)
+import EmptyAtlas (EmptyAtlasDatum, absurdEmptyDatum)
+import Folio (folioPageOrderType)
+import Numeric.Natural (Natural)
+import PageElements (pageElementDomain)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+import PageElements.Ownership
+
+{-@ observedOrder :: l:Atlas a s d o f -> r:Atlas b t e p g
+      -> n:{Natural | folioPageOrderType (atlasFolio l) n /= folioPageOrderType (atlasFolio r) n}
+      -> {c:CheckedAtlasSeparation | separationLeftOwner c == atlasOwner l
+          && separationRightOwner c == atlasOwner r && separationHint c == DifferentPageOrderTypes n} @-}
+observedOrder :: Atlas a s d o f -> Atlas b t e p g -> Natural -> CheckedAtlasSeparation
+observedOrder = differentPageOrderTypes
+
+{-@ observedCells :: l:Atlas a s d o f -> r:Atlas b t e p g
+      -> u:{OwnedPageElement s x | ownedPageElementDomain u == pageElementDomain (atlasPageElements l)}
+      -> v:{OwnedPageElement t y | ownedPageElementDomain v == pageElementDomain (atlasPageElements r)
+          && pageElementPage (ownedPageElement u) == pageElementPage (ownedPageElement v)
+          && pageElementPosition (ownedPageElement u) == pageElementPosition (ownedPageElement v)
+          && folioPageOrderType (atlasFolio l) (pageElementPage (ownedPageElement u)) ==
+             folioPageOrderType (atlasFolio r) (pageElementPage (ownedPageElement u))}
+      -> ({left:d x | atlasAcceptsDatum l (ownedPageElement u) left}
+          -> {right:e y | atlasAcceptsDatum r (ownedPageElement v) right}
+          -> {impossible:Void | False})
+      -> {c:CheckedAtlasSeparation | separationLeftOwner c == atlasOwner l
+          && separationRightOwner c == atlasOwner r
+          && separationHint c == SeparatedCorrespondingPageElements
+               (pageElementPage (ownedPageElement u)) (pageElementPosition (ownedPageElement u))} @-}
+observedCells :: Atlas a s d o f -> Atlas b t e p g -> OwnedPageElement s x -> OwnedPageElement t y
+  -> (d x -> e y -> Void) -> CheckedAtlasSeparation
+observedCells = separatedCorrespondingPageElements
+
+{-@ observedEmpty :: l:Atlas a s EmptyAtlasDatum () ()
+      -> u:{OwnedPageElement s x | FederationCell l u}
+      -> {c:CheckedAtlasSeparation | SeparationOwners c l l && CellHint c u} @-}
+observedEmpty :: Atlas a s EmptyAtlasDatum () () -> OwnedPageElement s x -> CheckedAtlasSeparation
+observedEmpty l u = separatedCorrespondingPageElements l l u u (\datum _ -> absurdEmptyDatum datum)
+
+{-@ observedCertificate :: c:CheckedAtlasSeparation
+      -> {h:AtlasFederationSeparation | h == separationHint c} @-}
+observedCertificate :: CheckedAtlasSeparation -> AtlasFederationSeparation
+observedCertificate c = withAtlasSeparation c
+  (\_ _ n -> DifferentPageOrderTypes n)
+  (\_ _ u _ _ -> SeparatedCorrespondingPageElements
+      (pageElementPage (ownedPageElement u)) (pageElementPosition (ownedPageElement u)))
+
+{-@ observedReopen :: c:CheckedAtlasSeparation
+      -> (forall a s d o f b t e p g.
+           l:Atlas a s d o f -> r:Atlas b t e p g
+           -> {n:Natural | DifferentOrders l r n} -> ())
+      -> (forall a s d o f b t e p g x y.
+           l:Atlas a s d o f -> r:{Atlas b t e p g |
+                atlasOwner l == separationLeftOwner c && atlasOwner r == separationRightOwner c}
+           -> u:{OwnedPageElement s x | FederationHit l u}
+           -> v:{OwnedPageElement t y | FederationHit r v}
+           -> ExcludesPair (d x) (e y) l r u v -> ())
+      -> () @-}
+observedReopen :: CheckedAtlasSeparation
+  -> (forall a s d o f b t e p g. Atlas a s d o f -> Atlas b t e p g -> Natural -> ())
+  -> (forall a s d o f b t e p g x y. Atlas a s d o f -> Atlas b t e p g
+      -> OwnedPageElement s x -> OwnedPageElement t y -> (d x -> e y -> Void) -> ())
+  -> ()
+observedReopen c orders cells = withAtlasSeparation c
+  (\l r n -> orders l r n)
+  (\l r u v exclude -> cells l r u v exclude)
+
+{-@ observedConstruction :: family:AtlasConfederation s i
+      -> check:(l:i -> r:{i | DistinctRanks family l r} -> {c:CheckedAtlasSeparation |
+           separationLeftOwner c == atlasConfederationComponentOwner (atlasConfederationComponent family l)
+        && separationRightOwner c == atlasConfederationComponentOwner (atlasConfederationComponent family r)})
+      -> {a:AtlasFederation s i | PacksFederation family check a && atlasFederationConfederation a == family} @-}
+observedConstruction :: AtlasConfederation s i -> (i -> i -> CheckedAtlasSeparation) -> AtlasFederation s i
+observedConstruction = atlasFederation
+
+{-@ observedIndex :: a:AtlasFederation s i -> {d:Dominion i |
+      d == atlasConfederationIndexDominion (atlasFederationConfederation a)} @-}
+observedIndex :: AtlasFederation s i -> Dominion i
+observedIndex = atlasFederationIndexDominion
+
+{-@ observedLeaf :: a:AtlasFederation s i -> tag:i -> {c:AtlasConfederationComponent |
+      c == atlasConfederationComponent (atlasFederationConfederation a) tag} @-}
+observedLeaf :: AtlasFederation s i -> i -> AtlasConfederationComponent
+observedLeaf = atlasFederationComponent
+
+{-@ observedTree :: a:AtlasFederation s i -> {t:AtlasMergePresentation i |
+      t == atlasConfederationPresentation (atlasFederationConfederation a)} @-}
+observedTree :: AtlasFederation s i -> AtlasMergePresentation i
+observedTree = atlasFederationPresentation
+"""
+    cases = {}
+
+    def reject(name, label, old, new):
+        cases["Atlas federation " + label] = public_observation_guard(source, "observed" + name, old, new)
+
+    reject("Order", "requires unequal orders", "n /= folioPageOrderType", "n == folioPageOrderType")
+    for name in ("Order", "Cells"):
+        for field in ("LeftOwner", "RightOwner", "Hint"):
+            term = f"separation{field} c =="
+            reject(name, f"{name} preserves {field}", term, term.replace("==", "/="))
+    for label, premise in (
+        ("left domain", "ownedPageElementDomain u == pageElementDomain (atlasPageElements l)"),
+        ("right domain", "ownedPageElementDomain v == pageElementDomain (atlasPageElements r)"),
+        ("page", "pageElementPage (ownedPageElement u) == pageElementPage (ownedPageElement v)"),
+        ("position", "pageElementPosition (ownedPageElement u) == pageElementPosition (ownedPageElement v)"),
+        ("equal orders", "folioPageOrderType (atlasFolio l) (pageElementPage (ownedPageElement u)) ==\n"
+                         "             folioPageOrderType (atlasFolio r) (pageElementPage (ownedPageElement u))"),
+        ("exclusion", "impossible:Void | False"),
+    ):
+        reject("Cells", "requires " + label, premise, "impossible:Void | True" if label == "exclusion" else "True")
+    for side, owner, cell in (("left", "l", "u"), ("right", "r", "v")):
+        reject("Cells", f"covers every accepted {side} datum",
+               f"atlasAcceptsDatum {owner} (ownedPageElement {cell}) {side}", "False")
+        reject("Construction", f"requires the {side} owner",
+               f"separation{side.title()}Owner c == atlasConfederationComponentOwner (atlasConfederationComponent family {owner})",
+               "True")
+    for name, field in (("Certificate", "h"), ("Index", "d"), ("Leaf", "c"), ("Tree", "t")):
+        reject(name, "preserves " + name, f"{field} == ", f"{field} /= ")
+    for label, fact in (
+        ("unequal orders", "DifferentOrders l r n"),
+        ("left owner", "atlasOwner l == separationLeftOwner c"),
+        ("right owner", "atlasOwner r == separationRightOwner c"),
+        ("left lookup", "FederationHit l u"),
+        ("right lookup", "FederationHit r v"),
+    ):
+        reject("Reopen", "recovers " + label, fact, f"not ({fact})")
+    for name, ty, expected in (("Evidence", "CheckedAtlasSeparation", "(check l r)"),
+                               ("Separation", "AtlasFederationSeparation", "(separationHint (check l r))")):
+        source += rf"""
+{{-@ ple observed{name} @-}}
+{{-@ observed{name} :: family:AtlasConfederation s i -> check:SeparationFor i family -> l:i -> r:i
+      -> {{v:Maybe {ty} |
+           (DistinctRanks family l r => v == Just {expected}) &&
+           (not (DistinctRanks family l r) => v == Nothing)}} @-}}
+observed{name} :: AtlasConfederation s i -> (i -> i -> CheckedAtlasSeparation) -> i -> i -> Maybe {ty}
+observed{name} family check l r = atlasFederation{name} (atlasFederation family check) l r
+"""
+        for branch, result in (("distinct", "Just"), ("equal", "Nothing")):
+            reject(name, f"{name} preserves the {branch} rank result", f"v == {result}", f"v /= {result}")
+    for name, action in (("Result", "withAtlasFederationResultingAtlas"), ("Forget", "forgetAtlasFederationTags")):
+        source += rf"""
+{{-@ observed{name} :: a:AtlasFederation s i
+      -> {{v:AtlasOwner | v == atlasConfederationComponentOwner
+           (atlasMergePresentationResult (atlasConfederationPresentation (atlasFederationConfederation a)))}} @-}}
+observed{name} :: AtlasFederation s i -> AtlasOwner
+observed{name} a = {action} a atlasOwner
+"""
+        reject(name, f"{name} opens the actual owner", "v == ", "v /= ")
+    return source, cases
+
+
+ATLAS_FEDERATION_CLIENT = atlas_federation_client()
+
+
 CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -2729,6 +5289,24 @@ observedPath = mapAtlasConfederationComponent
 observedFamilyCompose :: AtlasConfederationHom m t -> AtlasConfederationHom s m -> AtlasConfederationHom s t
 observedFamilyCompose = composeAtlasConfederationHoms
 
+{-@ observedFamilyLeft :: f:AtlasConfederationHom s t
+      -> {composeAtlasConfederationHoms identityAtlasConfederationHom f == f} @-}
+observedFamilyLeft :: AtlasConfederationHom s t -> ()
+observedFamilyLeft = atlasConfederationHomLeftIdentity
+
+{-@ observedFamilyRight :: f:AtlasConfederationHom s t
+      -> {composeAtlasConfederationHoms f identityAtlasConfederationHom == f} @-}
+observedFamilyRight :: AtlasConfederationHom s t -> ()
+observedFamilyRight = atlasConfederationHomRightIdentity
+
+{-@ observedFamilyAssoc :: h:AtlasConfederationHom c d -> g:AtlasConfederationHom b c
+      -> f:AtlasConfederationHom a b
+      -> {composeAtlasConfederationHoms h (composeAtlasConfederationHoms g f)
+          == composeAtlasConfederationHoms (composeAtlasConfederationHoms h g) f} @-}
+observedFamilyAssoc :: AtlasConfederationHom c d -> AtlasConfederationHom b c
+  -> AtlasConfederationHom a b -> ()
+observedFamilyAssoc = atlasConfederationHomAssociativity
+
 {-@ observedTarget :: w:AtlasConfederationWitness s -> a:AtlasConfederationHom s t
       -> {result:AtlasConfederationWitness t |
             (confederationTarget a == Nothing && atlasConfederationOwner result == atlasConfederationOwner w) || confederationTarget a == Just (atlasConfederationOwner result)} @-}
@@ -2772,6 +5350,9 @@ for label, observer, condition in (
     ("path source owner", "observedPath", "confederationSource a == Just (atlasConfederationOwner source)"),
     ("path source tag", "observedPath", "atlasConfederationComponentSource p == atlasConfederationWitnessComponent source tag"),
     ("path target tag", "observedPath", "atlasConfederationComponentTarget p == atlasConfederationWitnessComponent"),
+    ("left identity", "observedFamilyLeft", "== f"),
+    ("right identity", "observedFamilyRight", "== f"),
+    ("associativity", "observedFamilyAssoc", "== composeAtlasConfederationHoms"),
     ("composed source", "observedFamilyCompose", "confederationSource p =="),
     ("composed target", "observedFamilyCompose", "confederationTarget p =="),
     ("symbolic target", "observedTarget", "atlasConfederationOwner result == atlasConfederationOwner w"),
@@ -6697,6 +9278,42 @@ observedPacketImage :: CompleteAtlasMorphismAction sa ta ss ts sd td -> PageElem
   -> AtlasMorphismImage sa ta ss ts sd td object
 observedPacketImage = mapCompleteAtlasMorphismData
 
+{-@ observedPacketPrimitive :: packet:CompleteAtlasMorphismAction sa ta ss ts sd td
+      -> {selected:AtlasMorphism sa ta ss ts sd td | selected == completeMorphismPrimitive packet} @-}
+observedPacketPrimitive :: CompleteAtlasMorphismAction sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+observedPacketPrimitive packet =
+  withCompleteAtlasMorphismAction packet (\action _ _ -> atlasMorphism action)
+
+{-@ observedFirstPrimitive :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {selected:AtlasMorphism sa ma ss ms sd md | selected == completeMorphismPrimitive first} @-}
+observedFirstPrimitive :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> AtlasMorphism sa ma ss ms sd md
+observedFirstPrimitive second first =
+  withCompleteCompositeActions second first $ \secondAction firstAction _ _ _ ->
+    atlasMorphism firstAction
+
+{-@ observedSecondPrimitive :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {selected:AtlasMorphism ma ta ms ts md td | selected == completeMorphismPrimitive second} @-}
+observedSecondPrimitive :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> AtlasMorphism ma ta ms ts md td
+observedSecondPrimitive second first =
+  withCompleteCompositeActions second first $ \secondAction firstAction _ _ _ ->
+    atlasMorphism secondAction
+
+{-@ observedComposedPrimitive :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {selected:AtlasMorphism sa ta ss ts sd td | selected == completeMorphismPrimitive (composeCompleteAtlasMorphismActions second first)} @-}
+observedComposedPrimitive :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> AtlasMorphism sa ta ss ts sd td
+observedComposedPrimitive second first =
+  withCompleteCompositeActions second first $ \secondAction firstAction _ _ _ ->
+    atlasMorphism (composeAtlasMorphismActions secondAction firstAction)
+
 {-@ observedPacketElimination :: packet:CompleteAtlasMorphismAction sa ta ss ts sd td
       -> source:{PageElement ss object | atlasWitnessElementValid (atlasMorphismSourceWitness (completeMorphismSyntax packet)) source}
       -> {image:AtlasMorphismImage sa ta ss ts sd td object | image == mapCompleteAtlasMorphismData packet source} @-}
@@ -6849,6 +9466,16 @@ observedCompositeResult second first _ callback =
 """
 
 COMPLETE_IMAGE_PUBLIC_GUARDS = {
+    'complete image selection retains the packet primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedPacketPrimitive', 'selected ==', 'selected /='),
+    'complete image selection retains the first primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedFirstPrimitive', 'selected ==', 'selected /='),
+    'complete image selection retains the second primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedSecondPrimitive', 'selected ==', 'selected /='),
+    'complete image selection retains the composed primitive': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedComposedPrimitive', 'selected ==', 'selected /='),
+    'complete image selection requires the middle owner': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedComposedPrimitive', 'morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)', 'True'),
     'complete image composite retains its exact packet': public_observation_guard(
         COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositePacket', 'packet == composeCompleteAtlasMorphismActions', 'packet /= composeCompleteAtlasMorphismActions'),
     'complete image composite packet requires matching owners': public_observation_guard(
@@ -7061,6 +9688,26 @@ COMPLETE_ACTION_PUBLIC_SOURCE = r"""
 module CompleteActionPublicGuard where
 import Atlas
 import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
+import Atlas.Morphism.Complete (completeAtlasMorphismAction, completeMorphismPrimitive)
+
+{-@ observedSelectedAction :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
+      -> {selected:AtlasMorphism sa ta ss ts sd td |
+           selected == completeMorphismPrimitive (completeAtlasMorphismAction morphism)} @-}
+observedSelectedAction :: AtlasMorphism sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+observedSelectedAction morphism =
+  withAtlasMorphismAction morphism (\action _ -> atlasMorphism action)
+
+{-@ observedDistinctActions :: other:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible other}
+      -> actual:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible actual
+          && morphismSourceOwner other == morphismSourceOwner actual
+          && morphismTargetOwner other == morphismTargetOwner actual
+          && mapAtlasMorphismObject other == mapAtlasMorphismObject actual}
+      -> {selected:AtlasMorphism sa ta ss ts sd td |
+           selected == completeMorphismPrimitive (completeAtlasMorphismAction actual)} @-}
+observedDistinctActions :: AtlasMorphism sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+  -> AtlasMorphism sa ta ss ts sd td
+observedDistinctActions _ actual =
+  withAtlasMorphismAction actual (\action _ -> atlasMorphism action)
 
 {-@ observedSourceOwner :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
       -> {owner:AtlasOwner | owner == morphismSourceOwner morphism} @-}
@@ -7114,6 +9761,12 @@ def complete_action_guard(name, old, new):
 
 
 COMPLETE_ACTION_PUBLIC_GUARDS = {
+    "complete evaluation retains the entire selected primitive": complete_action_guard(
+        "observedSelectedAction", "selected ==", "selected /="),
+    "complete action selection requires compatible owners": complete_action_guard(
+        "observedSelectedAction", "MorphismCompatible morphism", "True"),
+    "complete actions can differ despite matching owners and object maps": complete_action_guard(
+        "observedDistinctActions", "completeAtlasMorphismAction actual", "completeAtlasMorphismAction other"),
     "complete object evaluation requires owner compatibility": complete_action_guard(
         "observedObject", "MorphismCompatible morphism", "True"),
     "complete object evaluation retains the actual map": complete_action_guard(
@@ -7166,6 +9819,7 @@ import DomanialInsertion.Core (DomanialInsertion (..), composeInsertions)
       -> {result:AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
            atlasMorphismSource result == atlasMorphismSource first
            && atlasMorphismTarget result == atlasMorphismTarget second
+           && atlasMorphismObjectMapWitness result == atlasObjectMap
            && mapAtlasMorphismActionObject result == compositeActionObject second first
            && mapAtlasMorphismActionComponent result == compositeActionComponent second first} @-}
 observedCompositeAction
@@ -7354,6 +10008,8 @@ COMPOSITE_ACTION_PUBLIC_GUARDS = {
     "complete composite action requires the actual middle owner": composite_action_guard(
         "observedCompositeAction",
         "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "complete composite action retains its map witness": composite_action_guard(
+        "observedCompositeAction", "== atlasObjectMap", "/= atlasObjectMap"),
     "complete composite action retains its source owner": composite_action_guard(
         "observedCompositeAction", "atlasMorphismSource result == atlasMorphismSource first",
         "atlasMorphismSource result /= atlasMorphismSource first"),
@@ -17248,6 +19904,24 @@ observedFunctor :: AtlasWitness source -> AtlasWitness target -> AtlasTransversa
 observedFunctor = charterFunctorHom
 """
 
+def charter_decoder_guards(source, operation, label):
+    """Weaken the supplied decoder and its left-inverse law independently."""
+    return {
+        f'{label} requires certified inverse results': public_observation_guard(
+            source, operation,
+            'backward:CharterWitnessBackward (AtlasObjectAtlasScope source)\n'
+            '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness',
+            'backward:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
+            '           -> AtlasObjectCellData source cell -> Maybe (ChartedCellData source cell))'),
+        f'{label} requires the supplied inverse law': public_observation_guard(
+            source, operation,
+            'leftInverse:CharterWitnessLeftInverse (AtlasObjectAtlasScope source)\n'
+            '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness backward',
+            'leftInverse:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
+            '           -> ChartedCellData source cell -> ())'),
+    }
+
+
 CHARTER_MAP_WITNESS_PUBLIC_GUARDS = {
     'charted map witness retains the complete raw construction': public_observation_guard(
         CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
@@ -17279,18 +19953,7 @@ CHARTER_MAP_WITNESS_PUBLIC_GUARDS = {
     'charted map witness requires agreeing input owners': public_observation_guard(
         CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
         'CharterWitnessOwned sourceWitness targetWitness arrow', 'True'),
-    'charted map witness requires certified inverse results': public_observation_guard(
-        CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
-        'backward:CharterWitnessBackward (AtlasObjectAtlasScope source)\n'
-        '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness',
-        'backward:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
-        '           -> AtlasObjectCellData source cell -> Maybe (ChartedCellData source cell))'),
-    'charted map witness requires the supplied inverse law': public_observation_guard(
-        CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap',
-        'leftInverse:CharterWitnessLeftInverse (AtlasObjectAtlasScope source)\n'
-        '           (AtlasObjectPaginationScope source) (AtlasObjectCellData source) sourceWitness backward',
-        'leftInverse:(forall cell. PageElement (AtlasObjectPaginationScope source) cell\n'
-        '           -> ChartedCellData source cell -> ())'),
+    **charter_decoder_guards(CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedMap', 'charted map witness'),
     'charted map witness functor retains the complete arrow': public_observation_guard(
         CHARTER_MAP_WITNESS_PUBLIC_SOURCE, 'observedFunctor',
         'result == chartMap sourceWitness targetWitness arrow backward leftInverse',
@@ -23247,6 +25910,7 @@ CHARTER_ADJUNCTION_PUBLIC_GUARDS = {
              "leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())"),
         )
     },
+    **charter_decoder_guards(CHARTER_ADJUNCTION_PUBLIC_SOURCE, 'observedFunctor', 'charter adjunction functor'),
 }
 
 CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE = r"""
@@ -25104,7 +27768,13 @@ observedPageElementSamePagePosition = pageElementSamePagePosition
            == chainIndexPosition index}
       -> {result:SomePageElement scope | somePageElementTraceValid category result
            && Trace.somePageElementPage result == folioLength (pageElementsFolio category) - 1
-           && Trace.somePageElementPosition result == chainIndexPosition index} @-}
+           && Trace.somePageElementPosition result == chainIndexPosition index
+           && (folioLength (pageElementsFolio category) == 1 =>
+                Trace.somePageElementCell result == Trace.PageElementCell (originChain (pageElementsFolio category))
+                  (originValue (pageElementsFolio category)))
+           && (folioLength (pageElementsFolio category) /= 1 =>
+                Trace.somePageElementCell result == Trace.PageElementCell (lastChain (pageElementsFolio category))
+                  (chainObjectAt index))} @-}
 observedLastPageElement :: PageElements scope origin final -> ChainIndex final -> SomePageElement scope
 observedLastPageElement = lastPageElement
 
@@ -25314,6 +27984,12 @@ PAGE_PUBLIC_GUARDS.update({
     "final region indexing requires a final-page occurrence": public_observation_guard(
         PAGE_PUBLIC_SOURCE, "observedFinalPageElementIndex",
         " && Trace.pageElementPage occurrence == folioLength (pageElementsFolio category) - 1", ""),
+    "page public singleton last cell retains the origin value": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedLastPageElement",
+        "== Trace.PageElementCell (originChain", "/= Trace.PageElementCell (originChain"),
+    "page public last cell retains the final chain and value": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedLastPageElement",
+        "== Trace.PageElementCell (lastChain", "/= Trace.PageElementCell (lastChain"),
     "public final page lookup retains the requested chain position": public_observation_guard(
         PAGE_PUBLIC_SOURCE, "observedLastPageElement",
         "Trace.somePageElementPosition result ==", "Trace.somePageElementPosition result /="),
@@ -28625,7 +31301,10 @@ module PrimitiveMorphismPublicGuard where
 import Atlas (Atlas, atlasAcceptsDatum, atlasCoherenceIdempotent, atlasPageElements,
               mapAtlasData, normalizeAtlasElement)
 import Atlas.Morphism
-import qualified PageElements as Elements (pageElementTraceValid)
+import qualified PageElements as Elements (pageElementDomain, pageElementTraceValid)
+import PageElements (pageElementIndex)
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain,
+                              ownedPageElementLookup, pageElementLookupResult)
 import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage, insertionLeftInverse)
 import PageElements.Structure
   ( PageElement (..), PageElementArrow, SomePageElement (..), arrowSource, arrowTarget
@@ -28799,6 +31478,7 @@ observedIdentityRelated owner source target =
       -> {action:AtlasMorphismAction IdentityAtlasObjectMap a a s s d d o f o f |
            atlasMorphismSource action == owner
            && atlasMorphismTarget action == owner
+           && atlasMorphismObjectMapWitness action == identityAtlasObjectMap
            && mapAtlasMorphismActionObject action == identityAtlasMorphismObject owner
            && mapAtlasMorphismActionComponent action == identityAtlasMorphismComponent owner} @-}
 observedIdentityAction :: Atlas a s d o f
@@ -28814,6 +31494,33 @@ observedIdentityAction = identityAtlasMorphismAction
 observedIdentityComponent :: Atlas a s d o f -> PageElement s object
   -> DomanialInsertion (d object) (d (AtlasMappedObject IdentityAtlasObjectMap object))
 observedIdentityComponent = identityAtlasMorphismComponent
+
+{-@ opaque-reflect pageElementIndex @-}
+{-@ predicate NativeAt A X =
+      pageElementLookupResult (pageElementIndex (atlasPageElements A)
+        (pageElementPage X) (pageElementPosition X)) == Just (SomePageElement X) @-}
+{-@ observedNative :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> x:{OwnedPageElement ss object |
+            ownedPageElementDomain x == Elements.pageElementDomain (atlasPageElements (atlasMorphismSource action))}
+      -> y:{OwnedPageElement ts (AtlasMappedObject m object) |
+            ownedPageElementDomain y == Elements.pageElementDomain (atlasPageElements (atlasMorphismTarget action))
+            && ownedPageElement y == mapAtlasMorphismActionObject action (ownedPageElement x)}
+      -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject m object) |
+            ownedInsertionSourceOwner packet == atlasMorphismSource action
+            && ownedInsertionTargetOwner packet == atlasMorphismTarget action
+            && ownedInsertionSource packet == ownedPageElement x
+            && ownedInsertionTarget packet == mapAtlasMorphismActionObject action (ownedPageElement x)
+            && NativeAt (atlasMorphismSource action) (ownedInsertionSource packet)
+            && NativeAt (atlasMorphismTarget action) (ownedInsertionTarget packet)
+            && ownedInsertionMapping packet == mapAtlasMorphismActionComponent action (ownedPageElement x)} @-}
+observedNative :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> OwnedPageElement ss object -> OwnedPageElement ts (AtlasMappedObject m object)
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject m object)
+observedNative action x y =
+  ownedPageElementLookup (atlasPageElements (atlasMorphismSource action)) x `seq`
+  ownedPageElementLookup (atlasPageElements (atlasMorphismTarget action)) y `seq`
+  ownedAtlasInsertion (atlasMorphismSource action) (atlasMorphismTarget action)
+    (ownedPageElement x) (ownedPageElement y) (mapAtlasMorphismActionComponent action (ownedPageElement x))
 
 {-@ observedPacket :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
       -> source:PageElement ss source -> target:PageElement ts target
@@ -29123,6 +31830,8 @@ PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
 })
 
 PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
+    "complete identity action retains its map witness": public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedIdentityAction", "== identityAtlasObjectMap", "/= identityAtlasObjectMap"),
     "complete identity action retains its source owner": public_observation_guard(
         PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedIdentityAction", "atlasMorphismSource action == owner", "atlasMorphismSource action /= owner"),
     "complete identity action retains its target owner": public_observation_guard(
@@ -29137,6 +31846,23 @@ PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
         PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedIdentityComponent", "atlasAcceptsDatum owner (identityAtlasMorphismObject owner source) datum",
         "not (atlasAcceptsDatum owner (identityAtlasMorphismObject owner source) datum)"),
 })
+for field in ("SourceOwner", "TargetOwner", "Source", "Target", "Mapping"):
+    key = f"ownedInsertion{field} packet"
+    PRIMITIVE_MORPHISM_PUBLIC_GUARDS[f"primitive native retains {field}"] = public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative", key + " ==", key + " /=", delegate_postcondition=True)
+for side, selected in (("Source", "x"), ("Target", "y")):
+    owner = f"(atlasMorphism{side} action)"
+    hit = f"NativeAt {owner} (ownedInsertion{side} packet)"
+    PRIMITIVE_MORPHISM_PUBLIC_GUARDS[f"primitive native retains the {side.lower()} lookup"] = public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative", hit, f"not ({hit})", delegate_postcondition=True)
+    PRIMITIVE_MORPHISM_PUBLIC_GUARDS[f"primitive native requires the {side.lower()} domain"] = public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative",
+        f"ownedPageElementDomain {selected} == Elements.pageElementDomain (atlasPageElements {owner})", "True")
+PRIMITIVE_MORPHISM_PUBLIC_GUARDS["primitive native requires the mapped payload"] = public_observation_guard(
+    PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNative",
+    "ownedPageElement y == mapAtlasMorphismActionObject action (ownedPageElement x)",
+    " && ".join(f"{f} (ownedPageElement y) == {f} (mapAtlasMorphismActionObject action (ownedPageElement x))"
+                for f in ("pageElementPage", "pageElementPosition", "pageElementTrace")))
 PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
     f"owned insertion {label}": public_observation_guard(
         PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedPacket", field + " ==", field + " /=")
@@ -30693,75 +33419,131 @@ proofGuard = observedCoverage
 }
 
 
-RANKED_COMPONENT_PUBLIC_SOURCE = r"""
+def dominion_component_observations(*, ranked):
+    """Test the raw decoder and its transported equation at the selected origin."""
+    if ranked:
+        kind, owner = "Ranked", "RankedDominionAtlas ownerScope value"
+        scope = "(RankedDominionPaginationScope value)"
+    else:
+        kind, owner = "Chained", "ChainedDominionAtlas ownerScope scope value"
+        scope = "scope"
+    prefix = kind.lower()
+    return rf"""
+{{-@ observedComponentDecoded :: insertion:DomanialInsertion source value
+      -> datum:{kind}DominionCellData value object
+      -> {{result:Maybe source | result == preimage insertion (cellValue datum)}} @-}}
+observedComponentDecoded :: DomanialInsertion source value -> {kind}DominionCellData value object -> Maybe source
+observedComponentDecoded = {prefix}ComponentBackward
+
+{{-@ observedComponentRoundTrip :: owner:{owner}
+      -> insertion:DomanialInsertion source value
+      -> target:{{PageElement {scope} object |
+           cellTraceValid ({prefix}DominionAtlas owner) target
+           && SomePageElement target == originPageElement (atlasPageElements ({prefix}DominionAtlas owner))}}
+      -> value:source
+      -> {{{prefix}ComponentBackward insertion
+           (coalitionElementAt ({prefix}DominionAtlas owner) target ({prefix}CoalitionForward owner insertion value))
+           == Just value}} @-}}
+observedComponentRoundTrip :: {owner} -> DomanialInsertion source value
+  -> PageElement {scope} object -> source -> ()
+observedComponentRoundTrip = {prefix}ComponentLeftInverse
+"""
+
+
+def dominion_component_guards(source, prefix):
+    label = prefix + " component inverse "
+    origin = f"\n           && SomePageElement target == originPageElement (atlasPageElements ({prefix}DominionAtlas owner))"
+    return {
+        label + "retains raw datum decoding": public_observation_guard(
+            source, "observedComponentDecoded", "result == preimage", "result /= preimage",
+            delegate_postcondition=True),
+        label + "retains its transported round trip": public_observation_guard(
+            source, "observedComponentRoundTrip", "== Just value", "/= Just value", delegate_postcondition=True),
+        label + "requires the owning origin": public_observation_guard(
+            source, "observedComponentRoundTrip", origin, ""),
+    }
+
+
+def dominion_traversal_observations(*, ranked):
+    """Observe both public constructors in their exported argument order."""
+    if ranked:
+        name, scope, pagination = "Ranked", "", "(RankedDominionPaginationScope b)"
+        argument_order = "source target insertion"
+    else:
+        name, scope, pagination = "Chained", " scope", "scope"
+        argument_order = "target insertion source"
+    prefix = name.lower()
+    owner = f"{name}DominionAtlas t{scope} b"
+    obj = f"{name}DominionAtlasObject t{scope} b"
+    raw = f"CoalitionData t {pagination} ({name}DominionCellData b)"
+    constructor = f"{prefix}DominionInsertionTraversal {argument_order}"
+    return rf"""
+{{-@ observed{name}Assembly :: source:DominionAtlas s a -> target:{owner}
+      -> insertion:DomanialInsertion a b -> other:DomanialInsertion a b
+      -> {{result:StableAtlasTransversal (DominionAtlasObject s a) ({obj}) |
+           stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas source))
+           && stableCoalitionTargetOwner result == Just (atlasOwner ({prefix}DominionAtlas target))
+           && DominionTraversal source ({prefix}DominionAtlas target)
+                ({prefix}CoalitionInsertion target insertion) ({prefix}ComponentBackward insertion)
+                ({prefix}ComponentLeftInverse target insertion) result}} @-}}
+observed{name}Assembly :: DominionAtlas s a -> {owner}
+  -> DomanialInsertion a b -> DomanialInsertion a b
+  -> StableAtlasTransversal (DominionAtlasObject s a) ({obj})
+observed{name}Assembly source target insertion _ = {constructor}
+
+{{-@ observed{name}Lookup :: source:DominionAtlas s a -> target:{owner}
+      -> insertion:DomanialInsertion a b -> raw:{raw}
+      -> {{result:Maybe (CoalitionData s (DominionPaginationScope a) (DominionCellData a)) |
+           result == coalitionInsertionPreimage source ({prefix}CoalitionInsertion target insertion) raw}} @-}}
+observed{name}Lookup :: DominionAtlas s a -> {owner} -> DomanialInsertion a b
+  -> {raw} -> Maybe (CoalitionData s (DominionPaginationScope a) (DominionCellData a))
+observed{name}Lookup source target insertion raw = stableCoalitionRawPreimage ({constructor}) raw
+"""
+DOMINION_TRAVERSAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
-module RankedComponentPublicGuard where
-import Atlas (atlasPageElements)
-import AtlasExtent (cellTraceValid)
-import Coalition.Element (coalitionElementAt)
-import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (PageElement, originPageElement)
-import PageElements.Structure (SomePageElement (..))
-import RankedDominionAtlas.Coalition
-import RankedDominionAtlas.Owner
-import RankedDominionAtlas.Data (RankedDominionCellData, cellValue)
+{-@ LIQUID "--ple-local" @-}
+module DominionTraversalPublicGuard where
+
+import Atlas (atlasOwner)
+import Coalition.Element.Data (CoalitionData)
+import DomanialInclusion.Coalition (coalitionInsertionPreimage)
+import DomanialInclusion.Data (DominionCellData)
+import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas)
+import DomanialInsertion (DomanialInsertion)
+import RankedDominionAtlas
+import RankedDominionAtlas.Coalition (rankedCoalitionInsertion, rankedComponentBackward, rankedComponentLeftInverse)
 import RankedDominionAtlas.Pagination (RankedDominionPaginationScope)
+import ChainedDominionAtlas
+import ChainedDominionAtlas.Coalition (chainedCoalitionInsertion, chainedComponentBackward, chainedComponentLeftInverse)
+-- The public StableAtlasTransversal facade re-exports these observers unchanged.
+import StableAtlasTransversal.Core
+  (StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionRawPreimage)
+""" + dominion_traversal_observations(ranked=True) + dominion_traversal_observations(ranked=False)
 
-{-@ observedComponentDecoded :: insertion:DomanialInsertion source value
-      -> datum:RankedDominionCellData value object
-      -> {result:Maybe source | result == preimage insertion (cellValue datum)} @-}
-observedComponentDecoded :: DomanialInsertion source value -> RankedDominionCellData value object -> Maybe source
-observedComponentDecoded = rankedComponentBackward
 
-{-@ observedComponentRoundTrip :: owner:RankedDominionAtlas ownerScope value
-      -> insertion:DomanialInsertion source value
-      -> target:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) target
-           && SomePageElement target == originPageElement (atlasPageElements (rankedDominionAtlas owner))}
-      -> value:source
-      -> {rankedComponentBackward insertion
-           (coalitionElementAt (rankedDominionAtlas owner) target (rankedCoalitionForward owner insertion value))
-           == Just value} @-}
-observedComponentRoundTrip :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value
-  -> PageElement (RankedDominionPaginationScope value) object -> source -> ()
-observedComponentRoundTrip = rankedComponentLeftInverse
-"""
-RANKED_COMPONENT_PUBLIC_GUARDS = {
-    "ranked component inverse retains raw datum decoding": r"""
-{-@ proofGuard :: insertion:DomanialInsertion source value
-      -> datum:RankedDominionCellData value object
-      -> {result:Maybe source | result /= preimage insertion (cellValue datum)} @-}
-proofGuard :: DomanialInsertion source value -> RankedDominionCellData value object -> Maybe source
-proofGuard = observedComponentDecoded
-""",
-    "ranked component inverse retains its transported round trip": r"""
-{-@ proofGuard :: owner:RankedDominionAtlas ownerScope value
-      -> insertion:DomanialInsertion source value
-      -> target:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) target
-           && SomePageElement target == originPageElement (atlasPageElements (rankedDominionAtlas owner))}
-      -> value:source
-      -> {rankedComponentBackward insertion
-           (coalitionElementAt (rankedDominionAtlas owner) target (rankedCoalitionForward owner insertion value))
-           /= Just value} @-}
-proofGuard :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value
-  -> PageElement (RankedDominionPaginationScope value) object -> source -> ()
-proofGuard = observedComponentRoundTrip
-""",
-    "ranked component inverse requires the owning origin": r"""
-{-@ proofGuard :: owner:RankedDominionAtlas ownerScope value
-      -> DomanialInsertion source value
-      -> target:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) target}
-      -> source -> () @-}
-proofGuard :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value
-  -> PageElement (RankedDominionPaginationScope value) object -> source -> ()
-proofGuard = rankedComponentLeftInverse
-""",
-}
+def dominion_traversal_guards(name):
+    source = DOMINION_TRAVERSAL_PUBLIC_SOURCE
+    prefix = name.lower()
+    cases = {
+        f"{prefix} traversal {label}": public_observation_guard(source, f"observed{name}Assembly", old, new)
+        for label, old, new in (
+            ("retains its source", "stableCoalitionSourceOwner result ==", "stableCoalitionSourceOwner result /="),
+            ("retains its target", "stableCoalitionTargetOwner result ==", "stableCoalitionTargetOwner result /="),
+            ("retains the coalition insertion", "CoalitionInsertion target insertion", "CoalitionInsertion target other"),
+            ("retains the component decoder", "ComponentBackward insertion", "ComponentBackward other"),
+        )
+    }
+    cases[f"{prefix} traversal uses the supplied inverse on every raw coalition"] = public_observation_guard(
+        source, f"observed{name}Lookup", "result == coalitionInsertionPreimage", "result /= coalitionInsertionPreimage")
+    return cases
+
+
+DOMINION_TRAVERSAL_PUBLIC_GUARDS = dominion_traversal_guards("Ranked") | dominion_traversal_guards("Chained")
+
 
 RANKED_COALITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -30771,13 +33553,15 @@ RANKED_COALITION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module RankedCoalitionPublicGuard where
 import Atlas (atlasPageElements)
-import Coalition.Element (CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementRank)
+import AtlasExtent (cellTraceValid)
+import Coalition.Element (CoalitionData, coalitionElementAt, coalitionElementValid, coalitionElementSource, coalitionElementRank)
 import Dominion (rank, unrank)
 import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (originPageElement)
+import PageElements (PageElement, originPageElement)
+import PageElements.Structure (SomePageElement (..))
 import RankedDominionAtlas.Coalition
 import RankedDominionAtlas.Owner
-import RankedDominionAtlas.Data (RankedDominionCellData)
+import RankedDominionAtlas.Data (RankedDominionCellData, cellValue)
 import RankedDominionAtlas.Pagination (RankedDominionPaginationScope)
 
 {-@ observedElement :: owner:RankedDominionAtlas ownerScope value -> value:value
@@ -30811,8 +33595,9 @@ observedMissing = rankedCoalitionBackward
       -> {rankedCoalitionBackward owner insertion (rankedCoalitionForward owner insertion value) == Just value} @-}
 observedRoundTrip :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value -> source -> ()
 observedRoundTrip owner insertion value = insertionLeftInverse (rankedCoalitionInsertion owner insertion) value
-"""
+""" + dominion_component_observations(ranked=True)
 RANKED_COALITION_PUBLIC_GUARDS = {
+    **dominion_component_guards(RANKED_COALITION_PUBLIC_SOURCE, "ranked"),
     "ranked coalition caches the original Dominion rank": r"""
 {-@ proofGuard :: owner:RankedDominionAtlas ownerScope value -> value:value
       -> {element:CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value) |
@@ -30872,14 +33657,17 @@ CHAINED_COALITION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module ChainedCoalitionPublicGuard where
 import Atlas (atlasPageElements)
+import AtlasExtent (cellTraceValid)
 import ChainedDominionAtlas.Owner (ChainedDominionAtlas, chainedDominionAtlas)
 import ChainedDominionAtlas.Coalition
   ( chainedDominionCoalitionElement, chainedCoalitionValue, chainedCoalitionReconstruct
-  , chainedCoalitionInsertion, chainedCoalitionForward, chainedCoalitionBackward )
-import ChainedDominionAtlas.Data (ChainedDominionCellData)
-import Coalition.Element (CoalitionData, coalitionElementValid, coalitionElementSource)
+  , chainedCoalitionInsertion, chainedCoalitionForward, chainedCoalitionBackward
+  , chainedComponentBackward, chainedComponentLeftInverse )
+import ChainedDominionAtlas.Data (ChainedDominionCellData, cellValue)
+import Coalition.Element (CoalitionData, coalitionElementAt, coalitionElementValid, coalitionElementSource)
 import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (originPageElement)
+import PageElements (PageElement, originPageElement)
+import PageElements.Structure (SomePageElement (..))
 
 {-@ observedCoalition :: owner:ChainedDominionAtlas ownerScope scope value -> value:value
       -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
@@ -30936,7 +33724,7 @@ observedRoundTrip :: ChainedDominionAtlas ownerScope scope value -> DomanialInse
 observedRoundTrip owner insertion value =
   case chainedCoalitionInsertion owner insertion of
     DomanialInsertion forward backward leftInverse -> leftInverse value `seq` backward (forward value)
-"""
+""" + dominion_component_observations(ranked=False)
 CHAINED_COALITION_PUBLIC_GUARDS = {
     f"chained coalition {description}": public_observation_guard(
         CHAINED_COALITION_PUBLIC_SOURCE, name, old, new)
@@ -30963,7 +33751,7 @@ CHAINED_COALITION_PUBLIC_GUARDS = {
          "result == preimage insertion", "result /= preimage insertion"),
         ("insertion preserves its left inverse", "observedRoundTrip", "result == Just", "result /= Just"),
     )
-}
+} | dominion_component_guards(CHAINED_COALITION_PUBLIC_SOURCE, "chained")
 
 CHAINED_CANONICAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -31263,16 +34051,29 @@ proofGuard = observedCell
 
 ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--ple-local" @-}
 {-@ LIQUID "--higherorder" @-}
 module AtlasOwnedElementPublicGuard where
-import Atlas (Atlas, atlasPageElements, normalizeAtlasElement)
+import Atlas (Atlas, atlasOriginCell, atlasPageCell, atlasPageElements, normalizeAtlasElement)
 import Atlas.Ownership
-import PageElements (PageElementDomain, pageElementDomain, pageElementTraceValid)
-import PageElements.Ownership (OwnedPageElement, ownedPageElementDomain, ownedPageElement)
-import PageElements.Structure (PageElement (..), PageElementCell)
+import AtlasExtent (withAtlasCellTrace)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements
+  ( PageElementIndex, pageElementIndexPage, pageElementIndexPosition, pageElementIndexOrigin
+  , pageElementIndexTrace, pageElement, pageElementsFolio, folioTraceLookup, traceLookupPresent
+  , PageElementDomain, pageElementDomain, pageElementTraceValid, pageElementIndex, originPageElement )
+import PageElements.Ownership
+  ( OwnedPageElement, ownedPageElementDomain, ownedPageElement, withOriginPageElement
+  , pageElementLookupResult, ownedPageElementLookup )
+import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell,
+                               somePageElementCell, somePageElementTrace)
+import PageElements.TraceChain (pageTraceContains, traceHead)
+{-@ opaque-reflect pageElement @-}
+{-@ opaque-reflect pageElementIndex @-}
 
 {-@ observedRaw :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
@@ -31301,67 +34102,135 @@ observedDomain owner source = ownedPageElementDomain (normalizeAtlasOwnedElement
 rawCell :: PageElement s object -> PageElementCell
 rawCell (PageElement _ _ _ cell) = cell
 
+{-@ ple observedCell @-}
 {-@ observedCell :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
            ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
       -> {cell:PageElementCell | cell == rawCell (ownedPageElement source)} @-}
 observedCell :: Atlas a s d o f -> OwnedPageElement s object -> PageElementCell
 observedCell owner source = rawCell (observedNormalize owner source)
+
+-- The supplied candidate has the right page, position and trace. The
+-- native lookup must still recover the owned input, including its cell.
+{-@ observedLookup :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> candidate:{PageElement s other |
+           pageElementPage candidate == pageElementPage (ownedPageElement source)
+           && pageElementPosition candidate == pageElementPosition (ownedPageElement source)
+           && pageElementTrace candidate == pageElementTrace (ownedPageElement source)}
+      -> {result:PageElement s object | result == ownedPageElement source
+           && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+                (pageElementPage candidate) (pageElementPosition candidate)) == Just (SomePageElement result)} @-}
+observedLookup :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s other -> PageElement s object
+observedLookup owner source _ = ownedPageElementLookup (atlasPageElements owner) source `seq`
+  atlasOwnedElement owner source
+
+{-@ observedNormalizedLookup :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object | result == normalizeAtlasElement owner (ownedPageElement source)
+           && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+                (pageElementPage result) (pageElementPosition result)) == Just (SomePageElement result)} @-}
+observedNormalizedLookup :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+observedNormalizedLookup owner source =
+  let normalized = normalizeAtlasOwnedElement owner source
+  in observedLookup owner normalized (ownedPageElement normalized)
+
+{-@ observedOrigin :: owner:Atlas a s d o f
+      -> {result:SomePageElement s | result == originPageElement (atlasPageElements owner)} @-}
+observedOrigin :: Atlas a s d o f -> SomePageElement s
+observedOrigin owner = withOriginPageElement (atlasPageElements owner) $ \source ->
+  SomePageElement (observedLookup owner source (ownedPageElement source))
+
+{-@ observedAtlasOrigin :: owner:Atlas a s d o f
+      -> {result:SomePageElement s | result == originPageElement (atlasPageElements owner)} @-}
+observedAtlasOrigin :: Atlas a s d o f -> SomePageElement s
+observedAtlasOrigin = atlasOriginCell
+
+{-@ observedIndex :: owner:Atlas a s d o f
+      -> index:{PageElementIndex s |
+            pageElementIndex (atlasPageElements owner)
+              (pageElementIndexPage index) (pageElementIndexPosition index) == Just index
+         && pageElementIndexOrigin index == originPageElement (atlasPageElements owner)
+         && folioTraceLookup (pageElementsFolio (atlasPageElements owner))
+              (pageElementIndexPage index) (pageElementIndexPosition index) == Just (pageElementIndexTrace index)}
+      -> {v:SomePageElement s |
+            v == pageElement index
+         && somePageElementCell v == somePageElementCell (pageElement index)
+         && somePageElementTrace v == pageElementIndexTrace index
+         && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+              (pageElementIndexPage index) (pageElementIndexPosition index)) == Just v} @-}
+observedIndex :: Atlas a s d o f -> PageElementIndex s -> SomePageElement s
+observedIndex owner index = atlasPageCell owner index
+
+{-@ ple observedNative @-}
+{-@ observedNative :: owner:Atlas a s d o f -> page:Natural -> position:Ordinal
+      -> {v:Maybe (SomePageElement s) |
+           v == pageElementLookupResult (pageElementIndex (atlasPageElements owner) page position)} @-}
+observedNative :: Atlas a s d o f -> Natural -> Ordinal -> Maybe (SomePageElement s)
+observedNative owner page position = case pageElementIndex (atlasPageElements owner) page position of
+  Nothing -> Nothing
+  Just index -> Just (atlasPageCell owner index)
+
+{-@ observedTrace :: owner:Atlas a s d o f -> page:Natural
+      -> positions:{[Ordinal] | pageTraceContains (pageElementsFolio (atlasPageElements owner)) page positions}
+      -> (forall x. source:{PageElement s x |
+            pageElementLookupResult (pageElementIndex (atlasPageElements owner) page (traceHead positions))
+              == Just (SomePageElement source)
+         && pageElementPage source == page && pageElementPosition source == traceHead positions
+         && pageElementTrace source == positions} -> result)
+      -> {v:Maybe result | traceLookupPresent v} @-}
+observedTrace :: Atlas a s d o f -> Natural -> [Ordinal] -> (forall x. PageElement s x -> result) -> Maybe result
+observedTrace owner page positions use = withAtlasCellTrace owner page positions (\source -> use source)
 """
 
 ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS = {
-    "Atlas owned-element observation requires its actual domain": r"""
-{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard owner source = observedRaw owner source
-""",
-    "Atlas owned-element observation retains the complete raw source": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {result:PageElement s object | result /= ownedPageElement source} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard = observedRaw
-""",
-    "Atlas owned-element observation is valid at the actual owner": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {result:PageElement s object | not (pageElementTraceValid (atlasPageElements owner) result)} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard = observedRaw
-""",
-    "Atlas owned-element normalization requires its actual domain": r"""
-{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard owner source = observedNormalize owner source
-""",
-    "Atlas owned-element normalization retains the complete normalized source": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {result:PageElement s object |
-           result /= normalizeAtlasElement owner (ownedPageElement source)} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
-proofGuard = observedNormalize
-""",
-    "Atlas owned-element normalization retains the actual domain": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {domain:PageElementDomain s | domain /= ownedPageElementDomain source} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElementDomain s
-proofGuard = observedDomain
-""",
-    "Atlas owned-element normalization retains the original cell": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
-      -> {cell:PageElementCell | cell /= rawCell (ownedPageElement source)} @-}
-proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElementCell
-proofGuard = observedCell
-""",
+    "Atlas owned-element " + claim: public_observation_guard(
+        ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observed" + method, original, changed,
+        delegate_postcondition=True)
+    for claim, method, original, changed in (
+        ("observation retains the complete raw source", "Raw", "result == ownedPageElement", "result /= ownedPageElement"),
+        ("observation is valid at the actual owner", "Raw", "pageElementTraceValid (atlasPageElements owner) result",
+         "not (pageElementTraceValid (atlasPageElements owner) result)"),
+        ("normalization retains the complete normalized source", "Normalize", "result ==", "result /="),
+        ("normalization retains the actual domain", "Domain", "domain ==", "domain /="),
+        ("normalization retains the original cell", "Cell", "cell ==", "cell /="),
+        ("lookup recovers the complete original", "Lookup", "== Just", "/= Just"),
+        ("lookup excludes a replacement with the same trace", "Lookup",
+         "Just (SomePageElement result)", "Just (SomePageElement candidate)"),
+        ("lookup recovers the normalized occurrence", "NormalizedLookup", "== Just", "/= Just"),
+        ("lookup recovers the owning origin", "Origin", "== originPageElement", "/= originPageElement"),
+        ("native index retains the whole record", "Index", "v == pageElement index", "v /= pageElement index"),
+        ("native index retains the payload", "Index", "somePageElementCell v ==", "somePageElementCell v /="),
+        ("native index retains the trace", "Index", "somePageElementTrace v ==", "somePageElementTrace v /="),
+        ("native index matches the actual lookup", "Index", "== Just v", "/= Just v"),
+        ("native lookup handles both outcomes", "Native", "v == pageElementLookupResult", "v /= pageElementLookupResult"),
+        ("lookup agrees with the Atlas origin", "AtlasOrigin", "== originPageElement", "/= originPageElement"),
+    )
 }
+# Weaken input obligations only on direct calls into the owning API.
+for claim, method in (
+    ("observation requires its actual domain", "Raw"),
+    ("normalization requires its actual domain", "Normalize"),
+    ("lookup requires the actual domain", "Lookup"),
+    ("lookup requires the normalization domain", "NormalizedLookup"),
+):
+    ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element " + claim] = public_observation_guard(
+        ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observed" + method,
+        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)", "True")
+
+# A matching origin and trace leave the actual native hit unconstrained.
+ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element native index requires its actual lookup"] = public_observation_guard(
+    ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observedIndex",
+    "pageElementIndex (atlasPageElements owner)\n"
+    "              (pageElementIndexPage index) (pageElementIndexPosition index) == Just index", "True")
+for field, fact in (("occurrence", "== Just (SomePageElement source)"),
+                    ("page", "pageElementPage source == page"),
+                    ("position", "pageElementPosition source == traceHead positions"),
+                    ("trace", "pageElementTrace source == positions")):
+    ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS["Atlas owned-element trace retains the " + field] = public_observation_guard(
+        ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, "observedTrace", fact, fact.replace("==", "/="))
 
 OWNING_TRANSPOSAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -31642,12 +34511,15 @@ proofGuard = observedNormalize
 
 
 def guard_module(source):
-    match = re.search(r"^module\s+([\w.]+)", source, re.M)
+    match = liquid.MODULE_DECLARATION.search(source)
     return match[1] if match else "fixture"
 
 
 def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run=False, build_dir=None,
-        fresh=False, clients=()):
+        fresh=False, clients=(), typecheck=False):
+    client_sources = []
+    if typecheck:
+        interface_dir = None
     requested = set(clients)
     unmatched = requested.copy()
     focused = bool(requested or pattern)
@@ -31662,28 +34534,29 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
     reused = 0
     if interface_dir is not None:
         interface_dir = Path(interface_dir).resolve()
-    lock = nullcontext() if dry_run else liquid.compiler_lock()
+    lock = nullcontext() if dry_run or typecheck else liquid.compiler_lock()
     with lock, tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
-        plan, library = liquid.library_plan(build)
-        if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
-            raise SystemExit("Build the library with -fliquid before checking proof guards")
-        temporary = Path(directory)
-        target = temporary / "LiquidInternal.hs"
-        command = ["cabal", f"--project-file={project}"]
-        if build_dir:
-            command.append("--builddir=" + str(build))
-        command += ["exec", "-fliquid", "--", "ghc",
-                   "-v0", "-c", "-fno-code", "-fforce-recomp", "-DDATRA_LIQUID",
-                   "-hide-all-packages",
-                   "-this-unit-id", library["id"],
-                   "-i" + str(Path(library["dist-dir"]) / "build")]
-        if interface_dir is not None:
-            # Prefer freshly checked public refinements over Cabal's interfaces.
-            command.insert(-1, "-i" + str(interface_dir))
-        for dependency in library["depends"]:
-            command.extend(["-package-id", dependency])
+        if not typecheck:
+            plan, library = liquid.library_plan(build)
+            if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
+                raise SystemExit("Build the library with -fliquid before checking proof guards")
+            temporary = Path(directory)
+            target = temporary / "LiquidInternal.hs"
+            command = ["cabal", f"--project-file={project}"]
+            if build_dir:
+                command.append("--builddir=" + str(build))
+            command += ["exec", "-fliquid", "--", "ghc",
+                       "-v0", "-c", "-fno-code", "-fforce-recomp", "-DDATRA_LIQUID",
+                       "-hide-all-packages",
+                       "-this-unit-id", library["id"],
+                       "-i" + str(Path(library["dist-dir"]) / "build")]
+            if interface_dir is not None:
+                # Prefer freshly checked public refinements over Cabal's interfaces.
+                command.insert(-1, "-i" + str(interface_dir))
+            for dependency in library["depends"]:
+                command.extend(["-package-id", dependency])
 
-        planning_modules = liquid.source_modules() if dry_run and focused else None
+        planning_modules = liquid.source_modules() if dry_run and focused and not typecheck else None
         selected_modules = set()
 
         def include_source(source):
@@ -31703,8 +34576,11 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             return config, planning_modules if planning_modules is not None else liquid.source_modules()
 
         def check_group(source, guards):
+            nonlocal checked
             name = guard_module(source)
             if requested and name not in requested:
+                return
+            if typecheck and not public_client(source):
                 return
             selected = [(description, guard) for description, guard in guards.items()
                         if not pattern or re.search(pattern, description)]
@@ -31714,7 +34590,13 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                             f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"', source)
             checks = list(guard_checks(source, guard_batches(source, selected, batch_size)))
             unmatched.discard(name)
-            run_checks(name, source, checks, len(selected))
+            if typecheck:
+                # Include one positive client even when all cases are isolated.
+                client_sources.append(source)
+                client_sources.extend(check.source for check in checks if check.spans)
+                checked += len(selected)
+            else:
+                run_checks(name, source, checks, len(selected))
 
         def run_checks(name, source, checks, case_count):
             nonlocal checked, compiler_calls, reused
@@ -31764,6 +34646,21 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
         check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
         check_group(PAGINATION_PUBLIC_SOURCE, PAGINATION_PUBLIC_GUARDS)
+        check_group(ATLAS_FACADE_PUBLIC_SOURCE, ATLAS_FACADE_PUBLIC_GUARDS)
+        check_group(DATA_TRANSVERSAL_PUBLIC_SOURCE, DATA_TRANSVERSAL_PUBLIC_GUARDS)
+        check_group(KAN_REPRESENTATIVE_PUBLIC_SOURCE, KAN_REPRESENTATIVE_PUBLIC_GUARDS)
+        check_group(STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS)
+        check_group(CONFEDERAL_PRESHEAF_SOURCE, CONFEDERAL_PRESHEAF_GUARDS)
+        check_group(DAY_PUBLIC_SOURCE, DAY_PUBLIC_GUARDS)
+        check_group(SINGLETON_PUBLIC_SOURCE, SINGLETON_PUBLIC_GUARDS)
+        check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
+        check_group(STABLE_EFFECT_PUBLIC_SOURCE,
+                    STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | STABLE_MONAD_PUBLIC_GUARDS | STABLE_KLEISLI_PUBLIC_GUARDS)
+        check_group(STABLE_FUBINI_PUBLIC_SOURCE, STABLE_FUBINI_PUBLIC_GUARDS)
+        check_group(STABLE_PROGRAM_PUBLIC_SOURCE, STABLE_PROGRAM_PUBLIC_GUARDS)
+        check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
+        check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
+        check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -31889,6 +34786,8 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             check_group(*confederation_fold_client(pattern))
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
+        check_group(*ATLAS_HORIZONTAL_SUM_CLIENT)
+        check_group(*ATLAS_FEDERATION_CLIENT)
         check_group(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, CONFEDERATION_CANONICAL_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
         check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)
@@ -31997,9 +34896,9 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHAINED_COVERAGE_PUBLIC_SOURCE, CHAINED_COVERAGE_PUBLIC_GUARDS)
         check_group(RANKED_COVERAGE_PUBLIC_SOURCE, RANKED_COVERAGE_PUBLIC_GUARDS)
         check_group(TWO_PAGE_COVERAGE_PUBLIC_SOURCE, TWO_PAGE_COVERAGE_PUBLIC_GUARDS)
+        check_group(DOMINION_TRAVERSAL_PUBLIC_SOURCE, DOMINION_TRAVERSAL_PUBLIC_GUARDS)
         check_group(CHAINED_COALITION_PUBLIC_SOURCE, CHAINED_COALITION_PUBLIC_GUARDS)
         check_group(RANKED_COALITION_PUBLIC_SOURCE, RANKED_COALITION_PUBLIC_GUARDS)
-        check_group(RANKED_COMPONENT_PUBLIC_SOURCE, RANKED_COMPONENT_PUBLIC_GUARDS)
         check_group(DOMINC_COMPONENT_PUBLIC_SOURCE, DOMINC_COMPONENT_PUBLIC_GUARDS)
         check_group(DOMINC_DATA_PUBLIC_SOURCE, DOMINC_DATA_PUBLIC_GUARDS)
         check_group(DOMINC_TRANSPORT_PUBLIC_SOURCE, DOMINC_TRANSPORT_PUBLIC_GUARDS)
@@ -32216,7 +35115,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "proofGuard presentation = withAtlasPresentation presentation (\\value -> value)\n",
              ("Couldn't match type", "withAtlasPresentation")),
         ]
-        for source_path, description, guard, diagnostics in typing_guards:
+        for source_path, description, guard, diagnostics in (() if typecheck else typing_guards):
             if pattern and not re.search(pattern, description):
                 continue
             source = type_guard_source(
@@ -32232,6 +35131,9 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             run_checks("isolated type guard: " + description, check.source, [check], 1)
     if checked == 0 or unmatched:
         raise SystemExit(f"No proof guards matched filter: {sorted(unmatched) if unmatched else pattern!r}")
+    if typecheck:
+        print(f"GHC typecheck for {checked} public refinement cases and their baselines", flush=True)
+        return liquid.check([], typecheck_clients=client_sources, build_dir=build_dir, dry_run=dry_run)
     if planning_modules is not None:
         roots = guard_roots(planning_modules, selected_modules)
         if roots:
@@ -32245,6 +35147,8 @@ if __name__ == "__main__":
     parser.add_argument("--client", action="append", default=[], metavar="MODULE",
                         help="Select an exact Haskell module name, repeat for multiple clients")
     parser.add_argument("--filter", help="Run only guard descriptions matching this regular expression")
+    parser.add_argument("--typecheck", action="store_true",
+                        help="GHC only, for public client baselines and their refinement mutations")
     parser.add_argument("--interface-dir", type=Path,
                         help="Prefer interfaces from a focused LiquidHaskell check")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
@@ -32254,4 +35158,4 @@ if __name__ == "__main__":
     parser.add_argument("--build-dir", help="Use the Cabal plan and packages from an isolated toolchain build")
     arguments = parser.parse_args()
     run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run, arguments.build_dir,
-        arguments.fresh, arguments.client)
+        arguments.fresh, arguments.client, typecheck=arguments.typecheck)

@@ -30,9 +30,9 @@ import AtlasMerge
   )
 import Data.Kind (Type)
 import HorizontalSum
-  ( HorizontalSumValue (..)
+  ( HorizontalSumGenerator (..), Survey (..)
   , HorizontalSumValues
-  , horizontalSumValue
+  , horizontalSumGenerator, horizontalSumGenerators, presentHorizontalSum
   )
 import HorizontalSum.Syntax ((|+|))
 import OrderedAtlasTransposal (OrderedAtlasTransposal)
@@ -56,7 +56,7 @@ data ExpansionOperatorValues (left :: Type) (right :: Type)
 type role ExpansionOperatorValue nominal nominal nominal
 newtype ExpansionOperatorValue left right object =
   ExpansionOperatorValue
-    (HorizontalSumValue left right object)
+    (HorizontalSumGenerator left right object)
 
 type instance
   StableConfederalDataValue
@@ -80,7 +80,7 @@ expansionValue
          (Either leftIndex rightIndex))
 expansionValue left right leftValue rightValue =
   ExpansionOperatorValue
-    (horizontalSumValue left right leftValue rightValue)
+    (horizontalSumGenerator left right leftValue rightValue)
 
 -- | Form an explicitly grouped binary expansion. Reindexing remains the Day
 -- convolution action; the grouping distinction appears in its Atlas
@@ -92,7 +92,7 @@ expansionOperator
 expansionOperator left right =
   wrapStableConfederalData summed unwrap ExpansionOperatorValue
   where
-    summed = left |+| right
+    summed = horizontalSumGenerators left right
     unwrap (ExpansionOperatorValue value) = value
 
 -- | Forget the explicit grouping presentation to its horizontal sum.
@@ -106,9 +106,7 @@ expansionToHorizontalSum left right =
   forgetStableConfederalDataWrapper
     (expansionOperator left right)
     (left |+| right)
-    unwrap
-  where
-    unwrap (ExpansionOperatorValue value) = value
+    (\(ExpansionOperatorValue value) -> presentHorizontalSum value)
 
 -- | Evaluate the grouped geometry. Sequential operands are first evaluated
 -- to their flattened Atlases and then each whole result is treated as one
@@ -150,7 +148,7 @@ withExpansionOrderedTransposals
   -> result
 withExpansionOrderedTransposals
     (ExpansionOperatorValue
-      (HorizontalSumValue left right _ leftValue rightValue))
+      (HorizontalSumGenerator (Survey left right _ leftValue rightValue)))
     useExpansion =
   withSequentialPresentationAtlas left leftValue $ \leftAtlas ->
     withSequentialPresentationAtlas right rightValue $ \rightAtlas ->
