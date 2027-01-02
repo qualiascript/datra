@@ -1,4 +1,4 @@
-.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan typecheck-proof-guards prepare-liquid-toolchain preprint-full
+.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan typecheck-proof-guards prepare-liquid-dependencies prepare-liquid-toolchain preprint-full
 
 ifneq ($(wildcard .elan/bin/lake),)
 LAKE ?= $(CURDIR)/.elan/bin/lake
@@ -27,10 +27,14 @@ verify-formal:
 verify-fixtures:
 	python3 scripts/check_fixtures.py
 
-# Preparation is explicit for focused checks and never part of a plan target.
-prepare-liquid-toolchain:
+# The checker's custom Setup rejects GHCRTS. Its pinned packages have their
+# own compiler limits. Keep the caller's limits for the Datra library.
+prepare-liquid-dependencies:
 	python3 scripts/prepare_liquid_toolchain.py
-	$(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --only-dependencies
+	env -u GHCRTS $(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --only-dependencies
+
+# Focused checks need a configured library. A full build configures its own.
+prepare-liquid-toolchain: prepare-liquid-dependencies
 	$(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --offline --only-configure
 
 verify-proof-guards verify-proof-guards-plan typecheck-proof-guards:

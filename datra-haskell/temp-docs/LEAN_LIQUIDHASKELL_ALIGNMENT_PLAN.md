@@ -4977,6 +4977,17 @@ alone cannot establish ownership of an arbitrary payload.
   application's Git index. Both rebuilt interfaces must omit enclosing Git
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
+- Use `make prepare-liquid-toolchain` for a standalone focused setup.
+  `make -C datra-haskell verify-liquid` prepares the dependencies and
+  configures Datra once as part of the full library build. The checker's
+  custom `Setup` rejects compiler runtime options. The dependency step
+  clears `GHCRTS` and uses the pinned packages' own compiler limits.
+  The library build keeps the caller's settings.
+- [Compress the LiquidHaskell interface](../../scripts/liquid-toolchain/zlib-interfaces.patch)
+  before GHC expands each annotation into a list of bytes. The compressed
+  payload includes the complete specification, dependencies and name table.
+  Both readers decompress it before decoding. The plugin fingerprints the
+  format and its options so GHC rechecks modules when the format changes.
 - Finish a module's full proof/interface export before checking downstream public
   clients. The default batch of 16 independent public cases schedules 852
   compiler calls across 4,073 guards. Batches of 48 schedule 762 calls

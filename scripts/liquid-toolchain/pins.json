@@ -173,6 +173,7 @@
     "vector-stream": "0.1.0.1",
     "void": "0.7.4",
     "witherable": "0.5",
-    "wl-pprint-annotated": "0.1.0.2"
+    "wl-pprint-annotated": "0.1.0.2",
+    "zlib": "0.7.1.1"
   }
 }

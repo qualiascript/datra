@@ -1,0 +1,34 @@
+--- a/liquidhaskell-boot.cabal
++++ b/liquidhaskell-boot.cabal
+@@ -161,2 +161,3 @@
+                     , extra
++                    , zlib
+   default-language:   Haskell98
+--- a/src/Language/Haskell/Liquid/GHC/Plugin.hs
++++ b/src/Language/Haskell/Liquid/GHC/Plugin.hs
+@@ -19,2 +19,3 @@
+ import           Liquid.GHC.API         as GHC hiding (Type)
++import           GHC.Driver.Plugins (flagRecompile)
+ import qualified Text.PrettyPrint.HughesPJ               as PJ
+@@ -110,3 +111,4 @@
+   , typeCheckResultAction = typecheckPlugin
+-  , pluginRecompile       = purePlugin
++  -- Recheck existing modules when the LiquidLib annotation format changes.
++  , pluginRecompile       = flagRecompile . ("liquid-lib-zlib-1" :)
+   }
+--- a/src/Language/Haskell/Liquid/GHC/Plugin/Serialisation.hs
++++ b/src/Language/Haskell/Liquid/GHC/Plugin/Serialisation.hs
+@@ -16,2 +16,3 @@
+ import qualified Data.Binary                             as B
++import qualified Codec.Compression.Zlib                  as Zlib
+ import qualified Data.Binary.Builder                     as Builder
+@@ -104 +105,3 @@
+-      return $ Builder.toLazyByteString $ B.execPut (B.put lib1) <> Builder.fromByteString bs
++      -- GHC keeps annotations as [Word8] for every module in the home package.
++      -- Compress the complete payload before unpacking it into that list.
++      return $ Zlib.compress $ Builder.toLazyByteString $ B.execPut (B.put lib1) <> Builder.fromByteString bs
+@@ -107,3 +110,3 @@
+ decodeLiquidLib nameCache bs0 = do
+-    case B.decodeOrFail bs0 of
++    case B.decodeOrFail (Zlib.decompress bs0) of
+       Left (_, _, err) -> error $ "decodeLiquidLib: decodeOrFail: " ++ err
