@@ -1554,7 +1554,14 @@ depth 6. It also occurs in the functor identity proof at depths 5
 and 7 and in the composition proofs at depths 8–10. All pass their
 complete module checks.
 
-In the pinned checker,
+`Assume Overwrites Specifications` can also occur without an explicit
+`opaque-reflect`.
+`Bare.Measure.makeOpaqueReflMeasures` introduces opaque measures for free
+symbols in reflected equations that have no logical definition. For example,
+the reflected `yoneda` stores `yonedaIdentity` and `yonedaComposition`, and
+`yonedaNatural` stores `yonedaNaturalityForAction`. For these helpers,
+`Bare.addReflSigs` keeps the declared assertions and adds generated
+signatures. `Bare.Check.checkDupIntersect` warns about the overlap.
 `Bare.Axiom.strengthenSpecWithMeasure` strengthens the original assertion,
 `Constraint.Template.varTemplate'` selects the asserted body check, and
 `extender` exports the strengthened type. Full checks and public rejection
