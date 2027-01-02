@@ -15,12 +15,21 @@ module StableConfederalDataMonoidal
   , mapStableConfederalDataArrow
   , stableConfederalEndofunctorIdentity
   , stableConfederalEndofunctorComposition
+  , StableConfederalDataMonad
+  , stableConfederalDataMonad
   , CommutativeStableConfederalDataMonad
   , commutativeStableConfederalDataMonad
+  , mapMonadObject
   , stableConfederalReturn
+  , stableConfederalReturnNatural
   , stableConfederalFmap
+  , stableConfederalFmapIdentity
+  , stableConfederalFmapComposition
   , stableConfederalJoin
+  , stableConfederalJoinNatural
   , stableConfederalBind
+  , stableConfederalBindBetween
+  , stableConfederalBindEvaluate
   , stableConfederalFubini
   , stableConfederalMonadLeftIdentity
   , stableConfederalMonadRightIdentity

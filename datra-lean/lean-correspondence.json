@@ -15922,14 +15922,14 @@
     {
       "id": "STACONFDA-MONAD-PURE-NATURAL",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalReturn",
+      "haskell_declaration": "stableConfederalReturnNatural",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "pure_natural"
     },
     {
       "id": "STACONFDA-MONAD-JOIN-NATURAL",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalJoin",
+      "haskell_declaration": "stableConfederalJoinNatural",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
       "lean_declaration": "join_natural"
     },
@@ -15964,7 +15964,7 @@
     {
       "id": "STACONFDA-MONAD-EVALUATE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
-      "haskell_declaration": "stableConfederalBind",
+      "haskell_declaration": "stableConfederalBindEvaluate",
       "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal",
       "lean_declaration": "bind_evaluate"
     },
@@ -19500,22 +19500,45 @@
       "module": "StableConfederalDataMonoidal.Internal",
       "types": [
         "StableConfederalDataEndofunctor",
+        "StableConfederalDataMonad",
         "CommutativeStableConfederalDataMonad"
       ],
       "reflected": [
         "stableConfederalDataEndofunctor",
         "mapStableConfederalDataObject",
         "mapStableConfederalDataArrow",
+        "stableConfederalDataMonad",
+        "monadTarget",
+        "commutativeStableConfederalDataMonad",
+        "mapMonadObject",
+        "stableConfederalReturn",
         "stableConfederalFmap",
-        "mapMonadObject"
+        "stableConfederalJoin",
+        "stableConfederalBind",
+        "stableConfederalFubini"
       ],
       "refinements": [
         "stableConfederalDataEndofunctor",
         "mapStableConfederalDataArrow",
         "stableConfederalEndofunctorIdentity",
         "stableConfederalEndofunctorComposition",
+        "stableConfederalDataMonad",
+        "commutativeStableConfederalDataMonad",
+        "stableConfederalReturn",
         "stableConfederalFmap",
-        "stableConfederalBind"
+        "stableConfederalJoin",
+        "stableConfederalFmapIdentity",
+        "stableConfederalFmapComposition",
+        "stableConfederalReturnNatural",
+        "stableConfederalJoinNatural",
+        "stableConfederalMonadLeftIdentity",
+        "stableConfederalMonadRightIdentity",
+        "stableConfederalMonadAssociativity",
+        "stableConfederalBind",
+        "stableConfederalBindEvaluate",
+        "composedBetween",
+        "stableConfederalBindBetween",
+        "stableConfederalFubini"
       ],
       "lean_target": "Datra.Executable.StableConfederalDataMonoidal",
       "coverage": "partial",
@@ -19523,9 +19546,22 @@
       "embeddings": [],
       "predicates": [
         "PreservesConfederalIdentity",
-        "PreservesConfederalComposition"
+        "PreservesConfederalComposition",
+        "ConfederalInto"
       ],
-      "refinement_aliases": []
+      "refinement_aliases": [
+        "ConfederalUnit",
+        "ConfederalJoin",
+        "ConfederalUnitNatural",
+        "ConfederalJoinNatural",
+        "ConfederalLeftUnit",
+        "ConfederalRightUnit",
+        "ConfederalAssociativity",
+        "ConfederalFubini"
+      ],
+      "measures": [
+        "selectedMonad"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs",

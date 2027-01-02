@@ -544,8 +544,8 @@ inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
 All 290 inventoried modules have executable models. Of these, 287 are
-aligned and three are partial. The commutative monad needs checks on
-its stored laws. Both Kleisli modules need proof coverage.
+aligned and three are partial. The commutative monad needs Fubini
+coherence and public checks. Both Kleisli modules need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
@@ -1921,7 +1921,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 | Presheaves, navigations and expeditions | `DataTransversal`, `StableDataTransversal` and `StableConfederalData.Presheaf` check identity, composition, naturality and the actual intermediate action. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps require that owner for each navigation into the stored presheaf. | Attach equations to the retained actions and exact owners. `Native.cover_navigation` gives representative coverage for the actual forgotten presheaf. |
 | Stable Kan extension | [`universal` and `extensionIso`](#stable-lookups-and-the-kan-extension) identify the quotient and arrow action with `StaDaTrav.extendToDaTra`. The native test follows both presentations through a nonidentity lookup. | `withLeftKanExtensionValue` requires a `KanObserver` whose law covers both symbolic composition and presheaf composition. Apply this criterion at the chosen observation when forgetting singleton reports. |
 | Day convolution and its unit | [`Model.comparison`](#day-lookup-and-monadic-sequencing) carries tensor coherence to the quotient of the two reports. `Native.factors_iff` characterizes the operations that descend to this quotient. | Require both lookup laws on public consumers and verify the stored actions against `observe_map`. `leftUnit_observe` and `rightUnit_observe` check the two unitors against the represented empty family. |
-| Commutative monads and Kleisli execution | [`Effect.interchange` and `eval_compose`](#day-lookup-and-monadic-sequencing) check Fubini compatibility and sequencing for a lawful effect. `CommutativeStableConfederalDataMonad` still accepts bare `()` law callbacks. | Check naturality, monad laws and Fubini coherence for the stored Haskell operations. Check composition and execution using this same package. |
+| Commutative monads and Kleisli execution | [`Effect.interchange` and `eval_compose`](#day-lookup-and-monadic-sequencing) check Fubini compatibility and sequencing for a lawful effect. `StableConfederalDataMonad` checks the five laws of unit and join. | Check Fubini coherence for the stored comparison. Check composition and execution using this same package. |
 
 The decisive regression inputs are small: a one-tag family paired with an empty
 presentation; an arrow supplied for the wrong selected tag; a composite whose
@@ -2251,8 +2251,39 @@ are natural in presheaf arrows. Its Fubini operation is a lax braided
 monoidal structure on the same endofunctor, and both unit and join
 must be monoidal for that structure. `interchange` proves that combining
 independent computations commutes with sequencing. The identity package
-realizes these equations. The Haskell law fields still accept arbitrary
-unit-returning callbacks.
+realizes these equations.
+
+The Haskell [endofunctor and monad](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs)
+check the operations used at every input report. `BetweenConfederalActions`
+uses the two stored actions of a concrete arrow. A symbolic identity
+requires equality of the actions supplied for its endpoints. A functor
+maps those endpoints with its own object action. The identity and
+composition callbacks compare results on the same transformed report.
+
+`stableConfederalDataMonad` takes that endofunctor, the unit, join and
+five proofs. The two naturality squares use the actual source, target
+and arrow. Left identity inserts a unit at the transformed object. Right
+identity maps the original unit. Associativity compares both ways of
+collapsing a report with three layers. The identity effect uses the
+underlying composition law for its arrow map and removes one wrapper
+for each multiplication.
+
+`stableConfederalBind` takes a computation into the transformed middle
+object. Its continuation starts at the middle action and ends at the
+transformed target. `stableConfederalBindBetween` additionally checks
+the original source when the caller supplies it. The proof uses
+`composedBetween` twice, so a symbolic identity can occur at either
+composition. `stableConfederalBindEvaluate` applies the component law
+twice to obtain the computation, mapped continuation and final join
+in that order.
+
+`commutativeStableConfederalDataMonad` takes the checked monad and a
+comparison on horizontal sums. Its source is the sum of transformed
+actions. Its target is the transform of the original sum. The projection
+`selectedMonad` lets LiquidHaskell compare both endpoints without
+expanding the encoding of either survey. The internal module checks
+144 constraints. Public law rejection checks and the comparison's
+coherence laws remain to be verified.
 
 [The Kleisli wrapper](../../datra-lean/Executable/StableConfederalDataKleisli.lean)
 keeps the base arrow into the transformed target. For the selected effect,
@@ -4787,8 +4818,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 843
-  compiler calls across 3,996 guards. A batch size of eight schedules 1,060 calls.
+  clients. The default batch of 16 independent public cases schedules 846
+  compiler calls across 4,021 guards. A batch size of eight schedules 1,065 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -5207,6 +5238,11 @@ make -C datra-haskell verify-liquid-focused MODULES=DataTransformationMap MAX_CH
 make verify-proof-guards GUARD_BATCH_SIZE=19 \
   GUARD_CLIENTS='NavigationPublicGuard ExpeditionPublicGuard DataTransformationMapPublicGuard' \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataMonoidal
+make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataMonoidal MAX_CHECKS=4
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
+  GUARD_CLIENTS=StableMonadPublicGuard \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasMapFederation
 make -C datra-haskell verify-liquid-focused MODULES=AtlasMapFederation MAX_CHECKS=4
 GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
@@ -5307,7 +5343,7 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Require `CommutativeStableConfederalDataMonad` to check the endofunctor and monad laws, naturality of unit and join, Fubini coherence and compatibility of Fubini with both unit and join. Tie each equation to the stored operations. |
+| [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Check naturality, the two unit diagrams, associativity and braiding of the Fubini comparison. Check compatibility with the selected unit and join, derive interchange and verify the public client. |
 | [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public wrapper and composition against `eval_compose`. Check both identities and associativity with the selected monad, actual intermediate action and retained target. |
 | [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Large | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
 
@@ -5322,9 +5358,9 @@ The two chains share the checked confederal presheaf interface.
 | Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses the checked forgotten action and the Lean arrow construction. |
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
 
-Start with the endofunctor contracts and the Kleisli wrapper round trip.
-Use the checked endpoints and component equations to tackle bind before
-the monoidal coherence diagrams. Reassess the cheapest unblocked step
+Use the checked bind equation for the Kleisli wrapper, composition and
+syntax. These proofs can proceed independently of the Fubini coherence
+diagrams. Reassess the cheapest unblocked step
 after each check. Run one compiler at a time.
 
 ### Singleton restriction

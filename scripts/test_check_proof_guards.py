@@ -620,7 +620,7 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("proofGuard = composeDataTransversalHoms", middle)
 
     def test_endofunctor_checks_report_laws_and_order_on_the_same_family(self):
-        source = guards.STABLE_ENDOFUNCTOR_PUBLIC_SOURCE
+        source = guards.STABLE_MONAD_PUBLIC_SOURCE
         cases = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 9))
         self.assertEqual(len(batch.spans), 9)
@@ -635,6 +635,24 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("composeStableConfederalDataHoms f g", order)
         self.assertIn("stableConfederalEndofunctorComposition k d d d g f p", order)
         self.assertIn("k e e identityStableConfederalDataHom", cases["stable endofunctor uses the supplied action"])
+
+    def test_monad_checks_both_maps_five_laws_and_the_bind_actions(self):
+        source = guards.STABLE_MONAD_PUBLIC_SOURCE
+        cases = guards.STABLE_MONAD_PUBLIC_GUARDS
+        both = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | cases
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(both.items()), 32))
+        self.assertEqual(len(batch.spans), 25)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        for label, omitted in (("natural unit", "UnitNatural"), ("natural join", "JoinNatural"),
+                               ("left unit", "LeftUnit"), ("right unit", "RightUnit"),
+                               ("associative join", "Associativity")):
+            case = cases["stable monad requires " + label]
+            self.assertNotIn("Confederal" + omitted, case)
+            self.assertIn("stableConfederalDataMonad k unit join eta mu left right assoc", case)
+        self.assertIn("mapMonadObject m other", cases["stable monad compares the transformed inputs"])
+        self.assertIn("horizontalSum other r", cases["stable monad transforms the actual sum"])
+        self.assertIn("ConfederalInto (mapMonadObject k m) f", cases["stable monad retains the original source"])
+        self.assertIn("stableConfederalJoin k u", cases["stable monad evaluates bind at the supplied report"])
 
     def test_map_federation_checks_both_navigation_endpoints_and_the_selected_map(self):
         source = guards.ATLAS_MAP_FEDERATION_PUBLIC_SOURCE

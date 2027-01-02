@@ -1726,13 +1726,16 @@ identityStableConfederalMonad
        IdentityStableConfederalValues
 identityStableConfederalMonad =
   commutativeStableConfederalDataMonad
-    identityStableConfederalEndofunctor
-    identityStableConfederalUnit
-    identityStableConfederalMultiplication
+    (stableConfederalDataMonad
+      identityStableConfederalEndofunctor
+      identityStableConfederalUnit
+      identityStableConfederalMultiplication
+      (\_ _ _ _ -> ())
+      (\_ _ _ (IdentityStableConfederalValue (IdentityStableConfederalValue _)) -> ())
+      (\_ (IdentityStableConfederalValue _) -> ())
+      (\_ (IdentityStableConfederalValue _) -> ())
+      (\_ (IdentityStableConfederalValue (IdentityStableConfederalValue (IdentityStableConfederalValue _))) -> ()))
     identityStableConfederalFubini
-    (const ())
-    (const ())
-    (const ())
     (\_ _ -> ())
 
 incrementIdentityStableConfederalKleisli
@@ -4444,32 +4447,29 @@ testRestrictedDataTransformations = do
         stableConfederalDataHomNaturality
           summedHom identityAtlasConfederationHom summedValue `seq`
             pure ()
-  stableConfederalEndofunctorIdentity
-      identityStableConfederalEndofunctor
-      testStableConfederalData
-      (IdentityStableConfederalValue input) `seq`
-    stableConfederalEndofunctorComposition
-      identityStableConfederalEndofunctor
-      testStableConfederalData
-      testStableConfederalData
-      testStableConfederalData
-      doubleStableConfederalData
-      incrementStableConfederalData
-      (IdentityStableConfederalValue input) `seq`
-        stableConfederalMonadLeftIdentity
-          identityStableConfederalMonad
-          testStableConfederalData `seq`
-            stableConfederalMonadRightIdentity
-              identityStableConfederalMonad
-              testStableConfederalData `seq`
-                stableConfederalMonadAssociativity
-                  identityStableConfederalMonad
-                  testStableConfederalData `seq`
-                    stableConfederalMonadCommutativity
-                      identityStableConfederalMonad
-                      testStableConfederalData
-                      testStableConfederalData `seq`
-                        pure ()
+  let action = testStableConfederalData
+      effect = identityStableConfederalMonad
+      report = IdentityStableConfederalValue input
+      nested = IdentityStableConfederalValue report
+      first = stableConfederalKleisliArrow incrementIdentityStableConfederalKleisli
+      next = composeStableConfederalDataHoms (stableConfederalReturn effect action) doubleStableConfederalData
+  stableConfederalEndofunctorIdentity identityStableConfederalEndofunctor action report `seq`
+    stableConfederalEndofunctorComposition identityStableConfederalEndofunctor
+      action action action doubleStableConfederalData incrementStableConfederalData report `seq` pure ()
+  stableConfederalFmapIdentity effect action report `seq`
+    stableConfederalFmapComposition effect action action action
+      doubleStableConfederalData incrementStableConfederalData report `seq` pure ()
+  stableConfederalReturnNatural effect action action incrementStableConfederalData input `seq`
+    stableConfederalJoinNatural effect action action incrementStableConfederalData nested `seq` pure ()
+  stableConfederalMonadLeftIdentity effect action report `seq`
+    stableConfederalMonadRightIdentity effect action report `seq`
+    stableConfederalMonadAssociativity effect action (IdentityStableConfederalValue nested) `seq`
+    stableConfederalMonadCommutativity effect action action `seq` pure ()
+  stableConfederalBindBetween effect action action action first next `seq`
+    stableConfederalBindEvaluate effect action action first next input `seq` pure ()
+  assert "bind applies the continuation under the effect and then joins at its target"
+    (identityStableConfederalNatural
+       (mapStableConfederalDataHom (stableConfederalBind effect action action first next) input) == 60)
   assert "restricted data presheaves act contravariantly"
     ( mapDataTransversal
         testDataTransversal identityAtlasTransversal input == input
@@ -4485,12 +4485,11 @@ testRestrictedDataTransformations = do
       && identityHorizontalSumComponents identityFubiniValue == (11, 17)
     )
 
-  let report = IdentityStableConfederalValue input
-      observeMapped arrow = identityStableConfederalNatural
+  let observeMapped arrow = identityStableConfederalNatural
         (mapStableConfederalDataHom (wrapArrow arrow) report)
-      observeTwice first second = identityStableConfederalNatural
-        (mapStableConfederalDataHom (wrapArrow second)
-          (mapStableConfederalDataHom (wrapArrow first) report))
+      observeTwice before after = identityStableConfederalNatural
+        (mapStableConfederalDataHom (wrapArrow after)
+          (mapStableConfederalDataHom (wrapArrow before) report))
   assert "the identity effect preserves both composition orders and symbolic units"
     (observeMapped identityStableConfederalDataHom == 29
       && observeMapped confederalForward == 60

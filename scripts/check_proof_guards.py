@@ -3029,14 +3029,14 @@ proofGuard l r = horizontalSumObserver l r (\p -> p) (\_ -> ())
 }
 
 
-STABLE_ENDOFUNCTOR_PUBLIC_SOURCE = r"""
+STABLE_MONAD_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple-local" @-}
-module StableEndofunctorPublicGuard where
+module StableMonadPublicGuard where
 import StableConfederalDataMonoidal
 import StableConfederalData.Presheaf
 
@@ -3092,12 +3092,108 @@ observedIdentity k d _ p = stableConfederalEndofunctorIdentity k d p
 observedOrder :: StableConfederalDataEndofunctor t -> StableConfederalData a
   -> StableConfederalDataHom a a -> StableConfederalDataHom a a -> StableConfederalDataValue (t a) x -> ()
 observedOrder k d g f p = stableConfederalEndofunctorComposition k d d d g f p
+
+{-@ observedMonad :: k:StableConfederalDataEndofunctor t
+      -> unit:ConfederalUnit t k -> join:ConfederalJoin t k
+      -> ConfederalUnitNatural t k unit
+      -> ConfederalJoinNatural t k join
+      -> ConfederalLeftUnit t k unit join
+      -> ConfederalRightUnit t k unit join
+      -> ConfederalAssociativity t k join
+      -> StableConfederalDataMonad t @-}
+observedMonad :: StableConfederalDataEndofunctor t
+  -> (forall a. StableConfederalData a -> StableConfederalDataHom a (t a))
+  -> (forall a. StableConfederalData a -> StableConfederalDataHom (t (t a)) (t a))
+  -> (forall a b x. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ())
+  -> (forall a b x. StableConfederalData a -> StableConfederalData b
+      -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ())
+  -> (forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())
+  -> (forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())
+  -> (forall a x. StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ())
+  -> StableConfederalDataMonad t
+observedMonad k unit join eta mu left right assoc =
+  stableConfederalDataMonad k unit join eta mu left right assoc
+
+{-@ observedBind :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataHom a (t b) | ConfederalInto (mapMonadObject k m) f}
+      -> g:{StableConfederalDataHom b (t c) | BetweenConfederalActions m (mapMonadObject k u) g}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalDataHom (stableConfederalBind k m u f g) p ==
+          mapStableConfederalDataHom (stableConfederalJoin k u)
+            (mapStableConfederalDataHom (stableConfederalFmap k m (mapMonadObject k u) g)
+              (mapStableConfederalDataHom f p))} @-}
+observedBind :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataHom a (t b) -> StableConfederalDataHom b (t c)
+  -> StableConfederalDataValue a x -> ()
+observedBind = stableConfederalBindEvaluate
+
+{-@ observedBindObjects :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> m:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataHom a (t b) | BetweenConfederalActions s (mapMonadObject k m) f}
+      -> g:{StableConfederalDataHom b (t c) | BetweenConfederalActions m (mapMonadObject k u) g}
+      -> {BetweenConfederalActions s (mapMonadObject k u) (stableConfederalBind k m u f g)} @-}
+observedBindObjects :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataHom a (t b) -> StableConfederalDataHom b (t c) -> ()
+observedBindObjects = stableConfederalBindBetween
+
+{-@ observedCompare :: m:CommutativeStableConfederalDataMonad t
+      -> other:StableConfederalData a -> l:StableConfederalData a -> r:StableConfederalData b
+      -> {h:StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b)) |
+          BetweenConfederalActions (horizontalSum (mapMonadObject m l) (mapMonadObject m r))
+                                   (mapMonadObject m (horizontalSum l r)) h} @-}
+observedCompare :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
+observedCompare m _ l r = stableConfederalFubini m l r
+
+{-@ observedAssociativity :: m:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData a -> p:StableConfederalDataValue (t (t (t a))) x
+      -> {mapStableConfederalDataHom (stableConfederalJoin m d)
+            (mapStableConfederalDataHom (stableConfederalFmap m
+              (mapMonadObject m (mapMonadObject m d))
+              (mapMonadObject m d) (stableConfederalJoin m d)) p) ==
+          mapStableConfederalDataHom (stableConfederalJoin m d)
+            (mapStableConfederalDataHom (stableConfederalJoin m (mapMonadObject m d)) p)} @-}
+observedAssociativity :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ()
+observedAssociativity = stableConfederalMonadAssociativity
+
+{-@ observedUnitNatural :: m:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> d:StableConfederalData b
+      -> f:{StableConfederalDataHom a b | BetweenConfederalActions s d f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalDataHom (stableConfederalReturn m d) (mapStableConfederalDataHom f p) ==
+          mapStableConfederalDataHom (stableConfederalFmap m s d f)
+            (mapStableConfederalDataHom (stableConfederalReturn m s) p)} @-}
+observedUnitNatural :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ()
+observedUnitNatural = stableConfederalReturnNatural
+
+{-@ observedJoinNatural :: m:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> d:StableConfederalData b
+      -> f:{StableConfederalDataHom a b | BetweenConfederalActions s d f}
+      -> p:StableConfederalDataValue (t (t a)) x
+      -> {mapStableConfederalDataHom (stableConfederalJoin m d)
+            (mapStableConfederalDataHom (stableConfederalFmap m
+              (mapMonadObject m s) (mapMonadObject m d)
+              (stableConfederalFmap m s d f)) p) ==
+          mapStableConfederalDataHom (stableConfederalFmap m s d f)
+            (mapStableConfederalDataHom (stableConfederalJoin m s) p)} @-}
+observedJoinNatural :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b
+  -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ()
+observedJoinNatural = stableConfederalJoinNatural
 """
 
 
 STABLE_ENDOFUNCTOR_PUBLIC_GUARDS = {
     "stable endofunctor " + label: public_observation_guard(
-        STABLE_ENDOFUNCTOR_PUBLIC_SOURCE, "observed" + name, old, new)
+        STABLE_MONAD_PUBLIC_SOURCE, "observed" + name, old, new)
     for label, name, old, new in [
         ("requires the mapped endpoints", "Build", "BetweenConfederalActions (obj s) (obj u) h", "True"),
         ("requires identity", "Build", "PreservesConfederalIdentity arr d p", "True"),
@@ -3108,6 +3204,38 @@ STABLE_ENDOFUNCTOR_PUBLIC_GUARDS = {
         ("requires the first arrow", "Order", "BetweenConfederalActions d d f", "True"),
         ("requires the second arrow", "Order", "BetweenConfederalActions d d g", "True"),
         ("preserves order", "Order", "composeStableConfederalDataHoms g f", "composeStableConfederalDataHoms f g"),
+    ]
+}
+
+
+STABLE_MONAD_PUBLIC_GUARDS = {
+    "stable monad " + label: public_observation_guard(
+        STABLE_MONAD_PUBLIC_SOURCE, "observed" + name, old, new)
+    for label, name, old, new in [
+        ("requires unit endpoints", "Monad", "ConfederalUnit t k",
+         "(forall a. StableConfederalData a -> StableConfederalDataHom a (t a))"),
+        ("requires join endpoints", "Monad", "ConfederalJoin t k",
+         "(forall a. StableConfederalData a -> StableConfederalDataHom (t (t a)) (t a))"),
+        ("requires natural unit", "Monad", "ConfederalUnitNatural t k unit",
+         "(forall a b x. StableConfederalData a -> StableConfederalData b -> StableConfederalDataHom a b -> StableConfederalDataValue a x -> ())"),
+        ("requires natural join", "Monad", "ConfederalJoinNatural t k join",
+         "(forall a b x. StableConfederalData a -> StableConfederalData b -> StableConfederalDataHom a b -> StableConfederalDataValue (t (t a)) x -> ())"),
+        ("requires left unit", "Monad", "ConfederalLeftUnit t k unit join",
+         "(forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())"),
+        ("requires right unit", "Monad", "ConfederalRightUnit t k unit join",
+         "(forall a x. StableConfederalData a -> StableConfederalDataValue (t a) x -> ())"),
+        ("requires associative join", "Monad", "ConfederalAssociativity t k join",
+         "(forall a x. StableConfederalData a -> StableConfederalDataValue (t (t (t a))) x -> ())"),
+        ("requires the first target", "Bind", "ConfederalInto (mapMonadObject k m) f", "True"),
+        ("requires the continuation endpoints", "Bind", "BetweenConfederalActions m (mapMonadObject k u) g", "True"),
+        ("evaluates bind at the supplied report", "Bind", "p ==", "p /="),
+        ("retains the original source", "BindObjects", "BetweenConfederalActions s (mapMonadObject k m) f",
+         "ConfederalInto (mapMonadObject k m) f"),
+        ("compares the transformed inputs", "Compare", "(mapMonadObject m l)", "(mapMonadObject m other)"),
+        ("transforms the actual sum", "Compare", "(horizontalSum l r)", "(horizontalSum other r)"),
+        ("joins the same three layers", "Associativity", "p) ==", "p) /="),
+        ("uses naturality of unit", "UnitNatural", "p) ==", "p) /="),
+        ("uses naturality of join", "JoinNatural", "p) ==", "p) /="),
     ]
 }
 
@@ -33978,7 +34106,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(DAY_PUBLIC_SOURCE, DAY_PUBLIC_GUARDS)
         check_group(SINGLETON_PUBLIC_SOURCE, SINGLETON_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
-        check_group(STABLE_ENDOFUNCTOR_PUBLIC_SOURCE, STABLE_ENDOFUNCTOR_PUBLIC_GUARDS)
+        check_group(STABLE_MONAD_PUBLIC_SOURCE, STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | STABLE_MONAD_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)
