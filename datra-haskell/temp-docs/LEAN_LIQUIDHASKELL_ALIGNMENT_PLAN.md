@@ -545,13 +545,14 @@ once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
 All 290 inventoried modules have executable models. Of these, 287 are
 aligned and three are partial. The commutative monad needs Fubini
-coherence and public checks. Both Kleisli modules need proof coverage.
+coherence and public checks. Kleisli arrows need public checks. Program
+syntax still needs implementation contracts.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,272 distinct qualified Lean names in the
-manifest and checks the axioms of 1,939 declarations. Its selection covers
+manifest and checks the axioms of 1,941 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -567,9 +568,9 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,939 roots and 657 other name checks. The
-shared run with 45 individual Atlas and federation checks takes 13.3 seconds
-including four seconds of cooling.
+Both modes select the same 1,941 roots and 657 other name checks. The
+shared run with 61 individual monad, Kleisli and syntax checks takes
+10.4 seconds including 2.5 seconds of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -2245,13 +2246,19 @@ survey when the other report satisfies `Observation.along`.
 The inverse unitor, the paired lookup and the two separate report lookups
 all recover the second copy's tag.
 
-[The effect package](../../datra-lean/Executable/StableConfederalDataMonoidal.lean)
-requires a monad with the specified object action. Its unit and join
-are natural in presheaf arrows. Its Fubini operation is a lax braided
-monoidal structure on the same endofunctor, and both unit and join
-must be monoidal for that structure. `interchange` proves that combining
-independent computations commutes with sequencing. The identity package
-realizes these equations.
+The [monad construction](../../datra-lean/Executable/StableConfederalDataMonoidal.lean)
+takes the identity and composition equations at individual reports.
+`report_ext` uses faithfulness of the two forgetful functors and
+extensionality at every family to recover equality of arrows.
+`MonadPackage.ofReports` builds the unit and join from the two
+naturality squares, both unit equations and associativity. The
+Kleisli category and program syntax use this package alone.
+
+`Effect` extends that package with a lax braided monoidal structure
+on the same endofunctor. The unit and join must both be monoidal for
+that structure. `Effect.interchange` proves that combining independent
+computations commutes with sequencing. The identity package realizes
+these equations.
 
 The Haskell [endofunctor and monad](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs)
 check the operations used at every input report. `BetweenConfederalActions`
@@ -2285,11 +2292,28 @@ expanding the encoding of either survey. The internal module checks
 144 constraints. Public law rejection checks and the comparison's
 coherence laws remain to be verified.
 
-[The Kleisli wrapper](../../datra-lean/Executable/StableConfederalDataKleisli.lean)
-keeps the base arrow into the transformed target. For the selected effect,
-`realize` identifies it with a hom in Mathlib's Kleisli category.
-`eval_compose` checks the order at each report. Apply the first component,
-then the mapped continuation and finally join.
+The [Kleisli wrapper](../../datra-lean/Executable/StableConfederalDataKleisli.lean)
+retains the base arrow into the transformed target. For the selected
+monad, `realize` identifies it with a hom in Mathlib's Kleisli category.
+`eval_compose` checks the order at each report. Apply the first
+component, then the mapped continuation and finally join.
+
+The [Haskell wrapper](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs)
+checks `stableConfederalKleisliArrow` of the wrapped arrow and evaluates
+that very arrow on the original report. `KleisliInto` checks the first
+target. `KleisliBetween` checks the continuation at both actions.
+`stableConfederalKleisliBetween` retains the original source when given.
+The identity on the left uses the monad's right unit. The identity on
+the right uses naturality of return and the monad's left unit.
+For associativity, `mappedBind` moves the final continuation through
+join by naturality. It uses associativity of join at the final action
+and twice uses preservation of composition by the selected endofunctor.
+The public law compares the two resulting reports. It permits different
+arrow trees with equal components.
+
+LiquidHaskell checks 128 constraints in the internal module. The
+Kleisli client exercises the two middle endpoints, wrong order,
+substitution of another join and both parenthesizations.
 [Program syntax](../../datra-lean/Executable/StableConfederalDataKleisli/Syntax.lean)
 retains the intermediate target. Both builders receive the same effect.
 The comparison with the canonical functor into the Kleisli category
@@ -4818,8 +4842,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 846
-  compiler calls across 4,021 guards. A batch size of eight schedules 1,065 calls.
+  clients. The default batch of 16 independent public cases schedules 848
+  compiler calls across 4,036 guards. A batch size of eight schedules 1,068 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -5238,6 +5262,11 @@ make -C datra-haskell verify-liquid-focused MODULES=DataTransformationMap MAX_CH
 make verify-proof-guards GUARD_BATCH_SIZE=19 \
   GUARD_CLIENTS='NavigationPublicGuard ExpeditionPublicGuard DataTransformationMapPublicGuard' \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataKleisli
+make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataKleisli MAX_CHECKS=4
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
+  GUARD_CLIENTS=StableKleisliPublicGuard \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataMonoidal
 make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataMonoidal MAX_CHECKS=4
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
@@ -5344,7 +5373,7 @@ The work code describes the obligation independently of its effort.
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Check naturality, the two unit diagrams, associativity and braiding of the Fubini comparison. Check compatibility with the selected unit and join, derive interchange and verify the public client. |
-| [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public wrapper and composition against `eval_compose`. Check both identities and associativity with the selected monad, actual intermediate action and retained target. |
+| [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public client against the checked wrapper, both identities, associativity, the actual middle action and the chosen join. |
 | [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Large | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
 
 ## DataTransformations implementation plans

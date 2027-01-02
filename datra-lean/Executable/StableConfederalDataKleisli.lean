@@ -24,7 +24,7 @@ theorem unwrap (f : X ⟶ T Y) : (wrap (T := T) (Y := Y) f).arrow = f := rfl
 def apply (f : Hom T X Y) {S : StableAtlasFamily} (x : Report X S) : Report (T Y) S :=
   evaluate f.arrow x
 
-variable (m : Effect T)
+variable (m : MonadPackage T)
 
 def object (X : Model) : CategoryTheory.Kleisli m.monad := X
 
@@ -33,7 +33,7 @@ category of the particular monad supplied by the caller. -/
 def realize : Hom T X Y ≃
     ((object m X) ⟶ (object m Y)) := by
   cases m with
-  | mk M same _ _ _ =>
+  | mk M same =>
     subst T
     exact ⟨fun f => f.arrow, fun f => ⟨f⟩, fun _ => rfl, fun _ => rfl⟩
 
@@ -90,7 +90,7 @@ theorem eval_compose (g : Hom T Y Z) (f : Hom T X Y)
 
 theorem eval_identity (f : Hom id X Y) (g : Hom id Y Z)
     {S : StableAtlasFamily} (x : Report X S) :
-    apply (bind Effect.identity f g) x = apply g (apply f x) := rfl
+    apply (bind Effect.identity.toMonadPackage f g) x = apply g (apply f x) := rfl
 
 end
 end Datra.Executable.StableConfederalDataKleisli

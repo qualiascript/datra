@@ -15888,77 +15888,77 @@
       "id": "STACONFDA-MONAD-FUNCTOR-IDENTITY",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalEndofunctorIdentity",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "fmap_identity"
     },
     {
       "id": "STACONFDA-MONAD-FUNCTOR-COMP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalEndofunctorComposition",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "fmap_comp"
     },
     {
       "id": "STACONFDA-MONAD-PURE",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalReturn",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "pure"
     },
     {
       "id": "STACONFDA-MONAD-FMAP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalFmap",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "fmap"
     },
     {
       "id": "STACONFDA-MONAD-JOIN",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalJoin",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "join"
     },
     {
       "id": "STACONFDA-MONAD-PURE-NATURAL",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalReturnNatural",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "pure_natural"
     },
     {
       "id": "STACONFDA-MONAD-JOIN-NATURAL",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalJoinNatural",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "join_natural"
     },
     {
       "id": "STACONFDA-MONAD-LEFT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalMonadLeftIdentity",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "left_identity"
     },
     {
       "id": "STACONFDA-MONAD-RIGHT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalMonadRightIdentity",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "right_identity"
     },
     {
       "id": "STACONFDA-MONAD-ASSOC",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalMonadAssociativity",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "associativity"
     },
     {
       "id": "STACONFDA-MONAD-BIND",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs",
       "haskell_declaration": "stableConfederalBind",
-      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.Effect",
+      "lean_namespace": "Datra.Executable.StableConfederalDataMonoidal.MonadPackage",
       "lean_declaration": "bind"
     },
     {
@@ -16062,35 +16062,35 @@
     {
       "id": "STACONFDA-KLEISLI-LEFT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs",
-      "haskell_declaration": "composeStableConfederalKleisliHoms",
+      "haskell_declaration": "stableConfederalKleisliLeftIdentity",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli",
       "lean_declaration": "left_identity"
     },
     {
       "id": "STACONFDA-KLEISLI-RIGHT",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs",
-      "haskell_declaration": "composeStableConfederalKleisliHoms",
+      "haskell_declaration": "stableConfederalKleisliRightIdentity",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli",
       "lean_declaration": "right_identity"
     },
     {
       "id": "STACONFDA-KLEISLI-ASSOC",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs",
-      "haskell_declaration": "composeStableConfederalKleisliHoms",
+      "haskell_declaration": "stableConfederalKleisliAssociativity",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli",
       "lean_declaration": "associative"
     },
     {
       "id": "STACONFDA-KLEISLI-EVAL-RETURN",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs",
-      "haskell_declaration": "stableConfederalKleisliReturn",
+      "haskell_declaration": "stableConfederalKleisliEvaluateReturn",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli",
       "lean_declaration": "eval_return"
     },
     {
       "id": "STACONFDA-KLEISLI-EVAL-COMP",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs",
-      "haskell_declaration": "composeStableConfederalKleisliHoms",
+      "haskell_declaration": "stableConfederalKleisliEvaluateCompose",
       "lean_namespace": "Datra.Executable.StableConfederalDataKleisli",
       "lean_declaration": "eval_compose"
     },
@@ -19469,14 +19469,39 @@
       "types": [
         "StableConfederalDataKleisliHom"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "stableConfederalKleisliHom",
+        "mapStableConfederalKleisliHom",
+        "stableConfederalKleisliReturn",
+        "composeStableConfederalKleisliHoms",
+        "stableConfederalKleisliBind"
+      ],
+      "refinements": [
+        "stableConfederalKleisliHom",
+        "mapStableConfederalKleisliHom",
+        "stableConfederalKleisliReturn",
+        "stableConfederalKleisliEvaluateReturn",
+        "composeStableConfederalKleisliHoms",
+        "stableConfederalKleisliBind",
+        "stableConfederalKleisliBetween",
+        "stableConfederalKleisliEvaluateCompose",
+        "stableConfederalKleisliLeftIdentity",
+        "stableConfederalKleisliRightIdentity",
+        "mappedBind",
+        "stableConfederalKleisliAssociativity"
+      ],
       "lean_target": "Datra.Executable.StableConfederalDataKleisli",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "KleisliInto",
+        "KleisliBetween"
+      ],
+      "refinement_aliases": [],
+      "measures": [
+        "stableConfederalKleisliArrow"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs",
@@ -26250,6 +26275,8 @@
       "Datra.Executable.HorizontalSum.Model.monoidal",
       "Datra.Executable.StableConfederalDataMonoidal.Effect.identity",
       "Datra.Executable.StableConfederalDataMonoidal.evaluate",
+      "Datra.Executable.StableConfederalDataMonoidal.report_ext",
+      "Datra.Executable.StableConfederalDataMonoidal.MonadPackage.ofReports",
       "Datra.Executable.StableConfederalDataKleisli.realize",
       "Datra.Executable.StableConfederalDataKleisli.ret",
       "Datra.Executable.StableConfederalDataKleisli.compose",

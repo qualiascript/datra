@@ -10,7 +10,7 @@ noncomputable section
 /-- ProgramResult stores the target and a builder. The target indexes
 the result of that very builder, including in the middle of a chain. -/
 inductive Program (T : Model → Model) (X : Model) : Model → Type 4 where
-  | mk (target : Model) (build : Effect T → Hom T X target) : Program T X target
+  | mk (target : Model) (build : MonadPackage T → Hom T X target) : Program T X target
 
 variable {T : Model → Model} {W X Y Z : Model}
 
@@ -20,7 +20,7 @@ def target : {Y : Model} → Program T X Y → Model
 -- ALIGN: STACONFDA-PROGRAM-TARGET.
 theorem target_eq (p : Program T X Y) : target p = Y := by cases p; rfl
 
-def run (m : Effect T) : Program T X Y → Hom T X Y
+def run (m : MonadPackage T) : Program T X Y → Hom T X Y
   | .mk _ build => build m
 
 theorem ext {p q : Program T X Y} (h : ∀ m, run m p = run m q) : p = q := by
@@ -45,7 +45,7 @@ def sequence : {Y Z : Model} → Program T X Y → Program T Y Z → Program T X
 theorem target_sequence (p : Program T X Y) (q : Program T Y Z) :
     target (sequence p q) = target q := by cases p; cases q; rfl
 
-variable (m : Effect T)
+variable (m : MonadPackage T)
 
 -- ALIGN: STACONFDA-PROGRAM-STEP.
 theorem run_step (a : Hom T X Y) : run m (step Y a) = a := rfl
@@ -77,7 +77,7 @@ theorem lift_agrees (a : X ⟶ Y) :
     realize m (run m (lift Y a)) =
       (CategoryTheory.Kleisli.Adjunction.toKleisli m.monad).map a := by
   cases m with
-  | mk M same _ _ _ =>
+  | mk M same =>
     subst T
     rfl
 

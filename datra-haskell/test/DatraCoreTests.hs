@@ -1808,6 +1808,29 @@ testStableConfederalKleisliSyntax = do
           (mapStableConfederalKleisliHom
             (Kleisli.run identityStableConfederalMonad program)
             (TestRestrictedDataValue 29 :: TestRestrictedDataValue ()))
+  let effect = identityStableConfederalMonad
+      sample = TestRestrictedDataValue 29 :: TestRestrictedDataValue ()
+      incrementK = incrementIdentityStableConfederalKleisli
+      doubleK = stableConfederalKleisliHom
+        (composeStableConfederalDataHoms (stableConfederalReturn effect object) doubleStableConfederalData)
+      wrapK = stableConfederalKleisliHom
+        (composeStableConfederalDataHoms (stableConfederalReturn effect wrapped) (identityStableConfederalUnit object))
+      finishK = stableConfederalKleisliHom (identityStableConfederalArrow object object doubleStableConfederalData)
+      runArrow h = identityStableConfederalNatural (mapStableConfederalKleisliHom h sample)
+      leftPath = composeStableConfederalKleisliHoms effect wrapped object finishK
+        (composeStableConfederalKleisliHoms effect object wrapped wrapK incrementK)
+      rightPath = composeStableConfederalKleisliHoms effect object object
+        (composeStableConfederalKleisliHoms effect wrapped object finishK wrapK) incrementK
+  stableConfederalKleisliEvaluateReturn effect object sample `seq`
+    stableConfederalKleisliEvaluateCompose effect object object doubleK incrementK sample `seq`
+    stableConfederalKleisliBetween effect object object wrapped wrapK incrementK `seq` pure ()
+  stableConfederalKleisliLeftIdentity effect object incrementK sample `seq`
+    stableConfederalKleisliRightIdentity effect object object incrementK sample `seq`
+    stableConfederalKleisliAssociativity effect object wrapped object finishK wrapK incrementK sample `seq` pure ()
+  assert "Kleisli composition preserves its intermediate action and evaluation order"
+    (runArrow leftPath == 60 && runArrow rightPath == 60
+      && runArrow (stableConfederalKleisliBind effect object object doubleK incrementK) == 59
+      && runArrow (stableConfederalKleisliHom (stableConfederalKleisliArrow incrementK)) == 30)
   assert "Kleisli syntax return is the identity"
     (evaluate identityProgram == 29)
   assert "Kleisli syntax introduces an existing Kleisli arrow"

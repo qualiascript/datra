@@ -654,6 +654,24 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("ConfederalInto (mapMonadObject k m) f", cases["stable monad retains the original source"])
         self.assertIn("stableConfederalJoin k u", cases["stable monad evaluates bind at the supplied report"])
 
+    def test_kleisli_checks_the_middle_join_order_and_both_associations(self):
+        source = guards.STABLE_KLEISLI_PUBLIC_SOURCE
+        cases = guards.STABLE_KLEISLI_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 15)
+        self.assertIn("import StableConfederalDataKleisli\n", baseline.source)
+        self.assertNotIn("StableConfederalDataKleisli.Internal", source)
+        self.assertIn("stableConfederalFmap k other", cases["stable Kleisli maps at the actual middle"])
+        join = cases["stable Kleisli uses the selected join"]
+        self.assertIn("mapStableConfederalDataHom extra", join)
+        self.assertNotIn("stableConfederalJoin k u", join)
+        self.assertIn("stableConfederalKleisliEvaluateCompose k m u g f p", join)
+        order = cases["stable Kleisli distinguishes the two orders"]
+        self.assertIn("composeStableConfederalKleisliHoms k d d f g", order)
+        self.assertIn("stableConfederalKleisliBind k d d f g", order)
+        self.assertIn("KleisliInto k u g", cases["stable Kleisli requires the continuation source"])
+        self.assertIn("KleisliInto k m f", cases["stable Kleisli retains the original source"])
+
     def test_map_federation_checks_both_navigation_endpoints_and_the_selected_map(self):
         source = guards.ATLAS_MAP_FEDERATION_PUBLIC_SOURCE
         cases = guards.ATLAS_MAP_FEDERATION_PUBLIC_GUARDS

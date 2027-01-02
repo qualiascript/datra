@@ -3240,6 +3240,167 @@ STABLE_MONAD_PUBLIC_GUARDS = {
 }
 
 
+STABLE_KLEISLI_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module StableKleisliPublicGuard where
+import StableConfederalData.Presheaf
+import StableConfederalDataMonoidal
+import StableConfederalDataKleisli
+
+{-@ observedWrap :: f:StableConfederalDataHom a (t b)
+      -> {h:StableConfederalDataKleisliHom t a b | stableConfederalKleisliArrow h == f} @-}
+observedWrap :: StableConfederalDataHom a (t b) -> StableConfederalDataKleisliHom t a b
+observedWrap = stableConfederalKleisliHom
+
+{-@ observedApply :: h:StableConfederalDataKleisliHom t a b -> p:StableConfederalDataValue a x
+      -> {q:StableConfederalDataValue (t b) x | q == mapStableConfederalDataHom (stableConfederalKleisliArrow h) p} @-}
+observedApply :: StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataValue a x -> StableConfederalDataValue (t b) x
+observedApply = mapStableConfederalKleisliHom
+
+{-@ observedReturn :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> {h:StableConfederalDataKleisliHom t a a | KleisliBetween k d d h &&
+            stableConfederalKleisliArrow h == stableConfederalReturn k d} @-}
+observedReturn :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a
+observedReturn = stableConfederalKleisliReturn
+
+{-@ observedCompose :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> {h:StableConfederalDataKleisliHom t a c | KleisliInto k u h &&
+            stableConfederalKleisliArrow h ==
+              stableConfederalBind k m u (stableConfederalKleisliArrow f) (stableConfederalKleisliArrow g)} @-}
+observedCompose :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t b c -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataKleisliHom t a c
+observedCompose = composeStableConfederalKleisliHoms
+
+{-@ observedBind :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> {h:StableConfederalDataKleisliHom t a c | KleisliInto k u h &&
+            h == composeStableConfederalKleisliHoms k m u g f} @-}
+observedBind :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t a b -> StableConfederalDataKleisliHom t b c
+  -> StableConfederalDataKleisliHom t a c
+observedBind = stableConfederalKleisliBind
+
+{-@ observedBetween :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliBetween k s m f}
+      -> {KleisliBetween k s u (composeStableConfederalKleisliHoms k m u g f)} @-}
+observedBetween :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t b c -> StableConfederalDataKleisliHom t a b -> ()
+observedBetween = stableConfederalKleisliBetween
+
+{-@ observedReturnAt :: k:CommutativeStableConfederalDataMonad t
+      -> d:StableConfederalData a -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom (stableConfederalKleisliReturn k d) p ==
+            mapStableConfederalDataHom (stableConfederalReturn k d) p} @-}
+observedReturnAt :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalDataValue a x -> ()
+observedReturnAt = stableConfederalKleisliEvaluateReturn
+
+{-@ observedComposeAt :: k:CommutativeStableConfederalDataMonad t
+      -> other:StableConfederalData b -> extra:StableConfederalDataHom (t (t c)) (t c)
+      -> m:StableConfederalData b -> u:StableConfederalData c
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom (composeStableConfederalKleisliHoms k m u g f) p ==
+            mapStableConfederalDataHom (stableConfederalJoin k u)
+              (mapStableConfederalDataHom
+                (stableConfederalFmap k m (mapMonadObject k u) (stableConfederalKleisliArrow g))
+                (mapStableConfederalKleisliHom f p))} @-}
+observedComposeAt :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalDataHom (t (t c)) (t c)
+  -> StableConfederalData b -> StableConfederalData c
+  -> StableConfederalDataKleisliHom t b c -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataValue a x -> ()
+observedComposeAt k _ _ m u g f p = stableConfederalKleisliEvaluateCompose k m u g f p
+
+{-@ observedLeft :: k:CommutativeStableConfederalDataMonad t
+      -> u:StableConfederalData b -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k u f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom
+            (composeStableConfederalKleisliHoms k u u (stableConfederalKleisliReturn k u) f) p ==
+          mapStableConfederalKleisliHom f p} @-}
+observedLeft :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalDataKleisliHom t a b -> StableConfederalDataValue a x -> ()
+observedLeft = stableConfederalKleisliLeftIdentity
+
+{-@ observedRight :: k:CommutativeStableConfederalDataMonad t
+      -> s:StableConfederalData a -> u:StableConfederalData b
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliBetween k s u f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom
+            (composeStableConfederalKleisliHoms k s u f (stableConfederalKleisliReturn k s)) p ==
+          mapStableConfederalKleisliHom f p} @-}
+observedRight :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData a -> StableConfederalData b -> StableConfederalDataKleisliHom t a b
+  -> StableConfederalDataValue a x -> ()
+observedRight = stableConfederalKleisliRightIdentity
+
+{-@ observedAssoc :: k:CommutativeStableConfederalDataMonad t
+      -> m:StableConfederalData b -> u:StableConfederalData c -> v:StableConfederalData d
+      -> h:{StableConfederalDataKleisliHom t c d | KleisliBetween k u v h}
+      -> g:{StableConfederalDataKleisliHom t b c | KleisliBetween k m u g}
+      -> f:{StableConfederalDataKleisliHom t a b | KleisliInto k m f}
+      -> p:StableConfederalDataValue a x
+      -> {mapStableConfederalKleisliHom
+           (composeStableConfederalKleisliHoms k u v h (composeStableConfederalKleisliHoms k m u g f)) p ==
+          mapStableConfederalKleisliHom
+           (composeStableConfederalKleisliHoms k m v (composeStableConfederalKleisliHoms k u v h g) f) p} @-}
+observedAssoc :: CommutativeStableConfederalDataMonad t
+  -> StableConfederalData b -> StableConfederalData c -> StableConfederalData d
+  -> StableConfederalDataKleisliHom t c d -> StableConfederalDataKleisliHom t b c
+  -> StableConfederalDataKleisliHom t a b -> StableConfederalDataValue a x -> ()
+observedAssoc = stableConfederalKleisliAssociativity
+
+{-@ observedOrder :: k:CommutativeStableConfederalDataMonad t -> d:StableConfederalData a
+      -> f:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d f}
+      -> g:{StableConfederalDataKleisliHom t a a | KleisliBetween k d d g}
+      -> {h:StableConfederalDataKleisliHom t a a | h == composeStableConfederalKleisliHoms k d d g f} @-}
+observedOrder :: CommutativeStableConfederalDataMonad t -> StableConfederalData a
+  -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a -> StableConfederalDataKleisliHom t a a
+observedOrder k d f g = stableConfederalKleisliBind k d d f g
+"""
+
+
+STABLE_KLEISLI_PUBLIC_GUARDS = {
+    "stable Kleisli " + label: public_observation_guard(
+        STABLE_KLEISLI_PUBLIC_SOURCE, "observed" + name, old, new)
+    for label, name, old, new in [
+        ("retains the base arrow", "Wrap", "== f", "/= f"),
+        ("applies the retained arrow", "Apply", "q ==", "q /="),
+        ("uses the selected unit", "Return", "== stableConfederalReturn", "/= stableConfederalReturn"),
+        ("requires the intermediate target", "Compose", "KleisliInto k m f", "True"),
+        ("requires the continuation source", "Compose", "KleisliBetween k m u g", "KleisliInto k u g"),
+        ("retains the underlying bind", "Compose", "stableConfederalKleisliArrow h ==", "stableConfederalKleisliArrow h /="),
+        ("retains the original source", "Between", "KleisliBetween k s m f", "KleisliInto k m f"),
+        ("uses categorical order", "Bind", "h == compose", "h /= compose"),
+        ("distinguishes the two orders", "Order", "k d d g f", "k d d f g"),
+        ("evaluates the unit", "ReturnAt", "p ==", "p /="),
+        ("maps at the actual middle", "ComposeAt", "stableConfederalFmap k m", "stableConfederalFmap k other"),
+        ("uses the selected join", "ComposeAt", "(stableConfederalJoin k u)", "extra"),
+        ("has a left unit", "Left", "p ==", "p /="),
+        ("has a right unit", "Right", "p ==", "p /="),
+        ("composes associatively", "Assoc", "p ==", "p /="),
+    ]
+}
+
+
 ATLAS_MAP_FEDERATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -34107,6 +34268,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(SINGLETON_PUBLIC_SOURCE, SINGLETON_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(STABLE_MONAD_PUBLIC_SOURCE, STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | STABLE_MONAD_PUBLIC_GUARDS)
+        check_group(STABLE_KLEISLI_PUBLIC_SOURCE, STABLE_KLEISLI_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_FEDERATION_PUBLIC_SOURCE, ATLAS_MAP_FEDERATION_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

@@ -10,35 +10,78 @@ noncomputable section
 
 attribute [local instance] Model.symmetric
 
-/-- The second operation takes its actual source and target objects. -/
+variable {T : Model → Model} {X Y Z : Model}
+
+/-- Evaluate at one stable Atlas family using the original report. -/
+abbrev Report (X : Model) (S : StableAtlasFamily) :=
+  (StaConfDaInc.obj (Model.view.obj X)).obj (Opposite.op S)
+
+def evaluate (f : X ⟶ Y) {S : StableAtlasFamily} (x : Report X S) : Report Y S :=
+  (StaConfDaInc.map (Model.view.map f)).app _ x
+
+/-- A natural transformation is determined by its value on every report. -/
+theorem report_ext {f g : X ⟶ Y}
+    (h : ∀ (S : StableAtlasFamily) (x : Report X S), evaluate f x = evaluate g x) : f = g := by
+  apply Model.view.map_injective
+  apply StaConfDaInc.map_injective
+  apply NatTrans.ext
+  funext S
+  exact ConcreteCategory.hom_ext _ _ (h S.unop)
+
+/-- The arrow action preserves identity and composition at each input. -/
 -- ALIGN: STACONFDA-MONAD-FUNCTOR.
 def endofunctor (obj : Model → Model)
     (arrow : ∀ {X Y}, (X ⟶ Y) → (obj X ⟶ obj Y))
-    (identity : ∀ X, arrow (𝟙 X) = 𝟙 (obj X))
-    (composition : ∀ {X Y Z} (g : Y ⟶ Z) (f : X ⟶ Y),
-      arrow (f ≫ g) = arrow f ≫ arrow g) : Model ⥤ Model where
+    (identity : ∀ X S (p : Report (obj X) S), evaluate (arrow (𝟙 X)) p = p)
+    (composition : ∀ {X Y Z} (g : Y ⟶ Z) (f : X ⟶ Y) S (p : Report (obj X) S),
+      evaluate (arrow (f ≫ g)) p = evaluate (arrow g) (evaluate (arrow f) p)) : Model ⥤ Model where
   obj := obj
   map := arrow
-  map_id := identity
-  map_comp f g := composition g f
+  map_id X := report_ext (identity X)
+  map_comp f g := report_ext (composition g f)
 
-/-- Multiple packages may share an object action. Each run chooses its
-entire monad, including the arrow action, unit, multiplication and Fubini
-map. Monoidality ties both natural transformations to that same map. -/
-structure Effect (T : Model → Model) where
+/-- Sequencing needs only the monad at the chosen object action. -/
+structure MonadPackage (T : Model → Model) where
   monad : CategoryTheory.Monad Model
   object_eq : monad.obj = T
+
+/-- Construct the monad from the five pointwise laws checked on the
+stored unit, multiplication and arrow action. -/
+def MonadPackage.ofReports (F : Model ⥤ Model)
+    (unit : ∀ X, X ⟶ F.obj X)
+    (join : ∀ X, F.obj (F.obj X) ⟶ F.obj X)
+    (unitNatural : ∀ {X Y} (f : X ⟶ Y) S (p : Report X S),
+      evaluate (unit Y) (evaluate f p) = evaluate (F.map f) (evaluate (unit X) p))
+    (joinNatural : ∀ {X Y} (f : X ⟶ Y) S (p : Report (F.obj (F.obj X)) S),
+      evaluate (join Y) (evaluate (F.map (F.map f)) p) =
+        evaluate (F.map f) (evaluate (join X) p))
+    (left : ∀ X S (p : Report (F.obj X) S),
+      evaluate (join X) (evaluate (unit (F.obj X)) p) = p)
+    (right : ∀ X S (p : Report (F.obj X) S),
+      evaluate (join X) (evaluate (F.map (unit X)) p) = p)
+    (assoc : ∀ X S (p : Report (F.obj (F.obj (F.obj X))) S),
+      evaluate (join X) (evaluate (F.map (join X)) p) =
+        evaluate (join X) (evaluate (join (F.obj X)) p)) : MonadPackage F.obj where
+  monad := {
+    toFunctor := F
+    η := { app := unit, naturality := fun _ _ f => report_ext (unitNatural f) }
+    μ := { app := join, naturality := fun _ _ f => report_ext (joinNatural f) }
+    left_unit := fun X => report_ext (left X)
+    right_unit := fun X => report_ext (right X)
+    assoc := fun X => report_ext (assoc X) }
+  object_eq := rfl
+
+/-- The comparison and its monoidal unit and multiplication share this monad. -/
+structure Effect (T : Model → Model) extends MonadPackage T where
   fubini : monad.toFunctor.LaxBraided
   unit : letI := fubini
          monad.η.IsMonoidal
   multiplication : letI := fubini
                    monad.μ.IsMonoidal
 
-variable {T : Model → Model} {X Y Z : Model}
+namespace MonadPackage
 
-namespace Effect
-
-variable (m : Effect T)
+variable (m : MonadPackage T)
 
 -- ALIGN: STACONFDA-MONAD-PURE.
 def pure (X : Model) : X ⟶ m.monad.obj X := m.monad.η.app X
@@ -83,6 +126,12 @@ theorem associativity (X : Model) :
 def bind (compute : X ⟶ m.monad.obj Y) (next : Y ⟶ m.monad.obj Z) :
     X ⟶ m.monad.obj Z :=
   compute ≫ m.fmap next ≫ m.join Z
+
+end MonadPackage
+
+namespace Effect
+
+variable (m : Effect T)
 
 -- ALIGN: STACONFDA-MONAD-FUBINI.
 def combine (X Y : Model) :
@@ -134,7 +183,7 @@ theorem interchange {X' Y' Z' : Model}
     (a : Y ⟶ m.monad.obj Z) (b : Y' ⟶ m.monad.obj Z') :
     m.bind ((f ⊗ₘ g) ≫ m.combine Y Y') ((a ⊗ₘ b) ≫ m.combine Z Z') =
       (m.bind f a ⊗ₘ m.bind g b) ≫ m.combine Z Z' := by
-  simp only [bind, fmap_comp, Category.assoc]
+  simp only [MonadPackage.bind, MonadPackage.fmap_comp, Category.assoc]
   rw [← m.combine_natural_assoc, ← m.combine_join,
     tensorHom_comp_tensorHom_assoc, tensorHom_comp_tensorHom_assoc]
   simp only [Category.assoc]
@@ -150,15 +199,8 @@ def identity : Effect id where
 
 end Effect
 
-/-- Evaluate at one stable Atlas family using the original report. -/
-abbrev Report (X : Model) (S : StableAtlasFamily) :=
-  (StaConfDaInc.obj (Model.view.obj X)).obj (Opposite.op S)
-
-def evaluate (f : X ⟶ Y) {S : StableAtlasFamily} (x : Report X S) : Report Y S :=
-  (StaConfDaInc.map (Model.view.map f)).app _ x
-
 -- ALIGN: STACONFDA-MONAD-EVALUATE.
-theorem bind_evaluate (m : Effect T) (compute : X ⟶ m.monad.obj Y)
+theorem bind_evaluate (m : MonadPackage T) (compute : X ⟶ m.monad.obj Y)
     (next : Y ⟶ m.monad.obj Z) {S : StableAtlasFamily} (x : Report X S) :
     evaluate (m.bind compute next) x =
       evaluate (m.join Z) (evaluate (m.fmap next) (evaluate compute x)) := rfl
