@@ -551,7 +551,7 @@ current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,272 distinct qualified Lean names in the
-manifest and checks the axioms of 1,958 declarations. Its selection covers
+manifest and checks the axioms of 2,005 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -567,9 +567,9 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,958 roots and 657 other name checks. The
-shared run with 78 individual checks for Day convolution, the monad,
-Kleisli arrows and program syntax takes 14 seconds including 5.5 seconds
+Both modes select the same 2,005 roots and 657 other name checks. The
+shared run with 125 individual checks for Day convolution, the monad,
+Kleisli arrows and program syntax takes 20.9 seconds including 8.5 seconds
 of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
@@ -2300,6 +2300,23 @@ the commutative monad from those equations. `Effect.reports` recovers
 them for every such monad. The comparison at the tensor unit is return
 at the empty family. Its compatibility with multiplication follows
 from the monad right unit law.
+
+[ReportBasis](../../datra-lean/Executable/StableConfederalDataMonoidal/ReportBasis.lean)
+proves that each of the seven equations is equivalent to a test on
+generators. `Family.tensor` moves both component restrictions into
+the survey using the Day quotient relation. Thus a pair of generating
+reports suffices even for nested sums and nonidentity surveys.
+The empty family needs only its identity path.
+
+For example, take maps `l : X ⊗ Y → D` and `r : Y ⊗ X → D` whose
+results on every pair agree after pulling the second back along the
+Atlas braider. `braid_iff` requires the same equality after combining
+computations and mapping `l` and `r` through the monad. The forward
+direction uses naturality and the functor laws. For the converse take
+`D = Y ⊗ X`, the braider for `l` and the identity for `r`.
+`structural_iff` justifies the same argument for both unitors and
+the associator. This keeps the compared reports at the same office
+without requiring syntactic equality of two raw presentations.
 
 [Exchanging two reports](../../datra-lean/Executable/HorizontalSum/Native.lean)
 postcomposes their survey with the Atlas braider. `Raw.exchange_reindex`
@@ -5524,24 +5541,24 @@ equivalence on presented navigations.
    `mapMonadObject monad target`, then joining at the target.
 3. Require `stableConfederalFubini` to take the horizontal sum of the
    two transformed actions into the transform of their horizontal sum.
-   Use `horizontalSumHom` for naturality, `combine_pure` and
-   `combine_join`. In the join diagram compare combining after both
-   multiplications with combining the nested inputs, mapping the
-   original comparison and joining at the sum.
-4. Lift the [Atlas structure maps](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/AtlasHorizontalSum.hs)
-   to surveys. To exchange the offices, compose the path with
-   `atlasBraiderHom` and swap the reports. To move parentheses right,
-   follow the outer path with the inner left survey paired with the
-   right identity. Apply `atlasAssociatorHom` and give the new inner
-   pair the identity survey. For the two unit laws, use `emptyPath`
-   on the unit side before applying `atlasLeftUnitorHom` or
-   `atlasRightUnitorHom`. The unit comparison comes from return at
-   `emptyMap`.
-5. Check each map on reindexing and on both lookup moves. Use the
-   [interpretation of the four Atlas maps](../../datra-lean/Executable/Atlas/HorizontalSum.lean)
-   and `Model.comparison` for the Day diagrams. Check equality after
-   balanced observation, independently of generator choice. Combine
-   naturality and the join diagram to derive `Effect.interchange`.
+   On two input reports at their own offices, use `horizontalSumValue`
+   for the identity survey. Check naturality with `horizontalSumHom`.
+   Check return on this pair and compare joining each input first
+   with combining the nested inputs, mapping the original comparison
+   and joining at the sum.
+4. Check the four [structural equations](../../datra-lean/Executable/StableConfederalDataMonoidal/ReportBasis.lean)
+   with two transformations into a common action. Require agreement on
+   every generating input after reindexing the right result by the
+   corresponding [Atlas arrow](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/AtlasHorizontalSum.hs).
+   Use `atlasBraiderHom` for the exchanged pair and `atlasAssociatorHom`
+   for the right-associated triple. Use `atlasLeftUnitorHom` and
+   `atlasRightUnitorHom` with the identity path at the empty family.
+   The unit comparison is return at `emptyMap`.
+5. Require the lifted transformations to agree after combining the
+   computations at the same offices and restricting along the same
+   structural arrow. Use `ReportBasis.structural_iff` to recover the
+   full equation. Derive `Effect.interchange` from naturality and the
+   join diagram.
 6. Give the identity effect genuine witnesses for the strengthened
    constructors. Migrate `identityStableConfederalEndofunctor` and
    `identityStableConfederalMonad` together with their callers. Keep the
