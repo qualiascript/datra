@@ -71,15 +71,16 @@ retains each component and its identity path in both directions.
 Federation separation checks the two selected owners and retains the
 certificate for every pair of distinct ranks. All twelve `AtlasSequence`
 modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has thirteen aligned and three partial modules.
+`DataTransformations` has fourteen aligned and two partial modules.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) checks
 the observer at its selected action. The [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
 checks both singleton equations and both lookup paths at that action.
 The [Atlas map federation](#atlas-map-federation) covers every semantic navigation at its actual owner.
 The [Day tensor, monad and Kleisli models](#day-lookup-and-monadic-sequencing)
 verify the equations for lawful actions. The Day client checks the stored
-actions and the public eliminator. Check the laws of the selected monad
-and the two Kleisli interfaces before closure.
+actions and the public eliminator. The Kleisli client checks the arrow
+laws for the selected monad. Finish the program syntax and the coherence
+of the Fubini comparison.
 
 The owning coalition factory and Domanial producer have full proof and
 public observation checks. The combined hom boundary passes all 1,319
@@ -543,10 +544,9 @@ The inventory check passes with 2,311 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 290 inventoried modules have executable models. Of these, 287 are
-aligned and three are partial. The commutative monad needs Fubini
-coherence and public checks. Kleisli arrows need public checks. Program
-syntax still needs implementation contracts.
+All 290 inventoried modules have executable models. Of these, 288 are
+aligned and two are partial. Program syntax needs package and target
+checks. The commutative monad needs Fubini coherence.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
@@ -2289,8 +2289,8 @@ comparison on horizontal sums. Its source is the sum of transformed
 actions. Its target is the transform of the original sum. The projection
 `selectedMonad` lets LiquidHaskell compare both endpoints without
 expanding the encoding of either survey. The internal module checks
-144 constraints. Public law rejection checks and the comparison's
-coherence laws remain to be verified.
+144 constraints. The unit and join laws and both endpoints of the
+comparison pass the public checks. The Fubini diagrams remain open.
 
 The [Kleisli wrapper](../../datra-lean/Executable/StableConfederalDataKleisli.lean)
 retains the base arrow into the transformed target. For the selected
@@ -2311,9 +2311,21 @@ and twice uses preservation of composition by the selected endofunctor.
 The public law compares the two resulting reports. It permits different
 arrow trees with equal components.
 
-LiquidHaskell checks 128 constraints in the internal module. The
-Kleisli client exercises the two middle endpoints, wrong order,
-substitution of another join and both parenthesizations.
+LiquidHaskell checks 128 constraints in the internal module. The public
+module reuses the worker and all other dependencies. A fresh plan reuses
+116 of 116 entries. `StableEffectPublicGuard` checks these arrows alongside
+the monad with a batch size of 48. The positive baseline passes and
+all 40 false laws fail at their own locations. These comprise nine
+endofunctor, sixteen monad and fifteen Kleisli cases. The two compiler
+calls take 560 seconds including 211 seconds of cooling. Cached replay
+takes 0.3 seconds with zero compiler calls.
+
+Check evaluation with a separate equation on the input report.
+`observedKleisliApply` states the equality as a proposition and the guard
+requires its negation to fail. In the small diagnostic, attaching the
+negation directly to the result of type `StableConfederalDataValue (t b) x`
+allowed even `False` to pass. A type-family result alone is insufficient
+evidence for that law.
 [Program syntax](../../datra-lean/Executable/StableConfederalDataKleisli/Syntax.lean)
 retains the intermediate target. Both builders receive the same effect.
 The comparison with the canonical functor into the Kleisli category
@@ -4842,8 +4854,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 848
-  compiler calls across 4,036 guards. A batch size of eight schedules 1,068 calls.
+  clients. The default batch of 16 independent public cases schedules 847
+  compiler calls across 4,036 guards. A batch size of eight schedules 1,066 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -5264,13 +5276,8 @@ make verify-proof-guards GUARD_BATCH_SIZE=19 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataKleisli
 make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataKleisli MAX_CHECKS=4
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
-  GUARD_CLIENTS=StableKleisliPublicGuard \
-  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES=StableConfederalDataMonoidal
-make -C datra-haskell verify-liquid-focused MODULES=StableConfederalDataMonoidal MAX_CHECKS=4
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=32 \
-  GUARD_CLIENTS=StableMonadPublicGuard \
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards GUARD_BATCH_SIZE=48 \
+  GUARD_CLIENTS=StableEffectPublicGuard \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasMapFederation
 make -C datra-haskell verify-liquid-focused MODULES=AtlasMapFederation MAX_CHECKS=4
@@ -5372,9 +5379,8 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
+| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Medium | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Check naturality, the two unit diagrams, associativity and braiding of the Fubini comparison. Check compatibility with the selected unit and join, derive interchange and verify the public client. |
-| [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P | Large | Verify the public client against the checked wrapper, both identities, associativity, the actual middle action and the chosen join. |
-| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Large | Check the public run, return, lift and sequence equations. Require both builders to use the same lawful package and retain the actual intermediate target in `ProgramResult`. |
 
 ## DataTransformations implementation plans
 
@@ -5387,10 +5393,10 @@ The two chains share the checked confederal presheaf interface.
 | Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses the checked forgotten action and the Lean arrow construction. |
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
 
-Use the checked bind equation for the Kleisli wrapper, composition and
-syntax. These proofs can proceed independently of the Fubini coherence
-diagrams. Reassess the cheapest unblocked step
-after each check. Run one compiler at a time.
+Use the checked Kleisli operations in the syntax module first. Its focused
+plan reuses 116 of 117 entries. Program proofs can proceed independently
+of the Fubini diagrams. Reassess the cheapest unblocked step after each
+check. Run one compiler at a time.
 
 ### Singleton restriction
 
@@ -5468,13 +5474,25 @@ equivalence on presented navigations.
    `mapMonadObject monad target`, then joining at the target.
 3. Require `stableConfederalFubini` to take the horizontal sum of the
    two transformed actions into the transform of their horizontal sum.
-   Use `horizontalSumHom` and the checked Day observers to compare
-   results across a change of survey. Transport reassociation, unitors
-   and symmetry through `Model.comparison`. Verify naturality, both
-   unit diagrams, associativity, braiding, `combine_pure` and
-   `combine_join`. Derive `Effect.interchange` from these equations.
-   Keep equality on observed Day values independent of generator choice.
-4. Give the identity effect genuine witnesses for the strengthened
+   Use `horizontalSumHom` for naturality, `combine_pure` and
+   `combine_join`. In the join diagram compare combining after both
+   multiplications with combining the nested inputs, mapping the
+   original comparison and joining at the sum.
+4. Lift the [Atlas structure maps](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/AtlasHorizontalSum.hs)
+   to surveys. To exchange the offices, compose the path with
+   `atlasBraiderHom` and swap the reports. To move parentheses right,
+   follow the outer path with the inner left survey paired with the
+   right identity. Apply `atlasAssociatorHom` and give the new inner
+   pair the identity survey. For the two unit laws, use `emptyPath`
+   on the unit side before applying `atlasLeftUnitorHom` or
+   `atlasRightUnitorHom`. The unit comparison comes from return at
+   `emptyMap`.
+5. Check each map on reindexing and on both lookup moves. Use the
+   [interpretation of the four Atlas maps](../../datra-lean/Executable/Atlas/HorizontalSum.lean)
+   and `Model.comparison` for the Day diagrams. Check equality after
+   balanced observation, independently of generator choice. Combine
+   naturality and the join diagram to derive `Effect.interchange`.
+6. Give the identity effect genuine witnesses for the strengthened
    constructors. Migrate `identityStableConfederalEndofunctor` and
    `identityStableConfederalMonad` together with their callers. Keep the
    proof parameters out of ordinary evaluation.

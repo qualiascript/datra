@@ -619,8 +619,17 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("dataTransversalCompatible f", middle)
         self.assertIn("proofGuard = composeDataTransversalHoms", middle)
 
+    def test_effect_clients_reuse_the_same_baseline(self):
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
+        cases = (guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | guards.STABLE_MONAD_PUBLIC_GUARDS
+                 | guards.STABLE_KLEISLI_PUBLIC_GUARDS)
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 48))
+        self.assertEqual(len(batch.spans), 40)
+        self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
+        self.assertIn("import StableConfederalDataKleisli\n", baseline.source)
+
     def test_endofunctor_checks_report_laws_and_order_on_the_same_family(self):
-        source = guards.STABLE_MONAD_PUBLIC_SOURCE
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
         cases = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 9))
         self.assertEqual(len(batch.spans), 9)
@@ -637,7 +646,7 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("k e e identityStableConfederalDataHom", cases["stable endofunctor uses the supplied action"])
 
     def test_monad_checks_both_maps_five_laws_and_the_bind_actions(self):
-        source = guards.STABLE_MONAD_PUBLIC_SOURCE
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
         cases = guards.STABLE_MONAD_PUBLIC_GUARDS
         both = guards.STABLE_ENDOFUNCTOR_PUBLIC_GUARDS | cases
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(both.items()), 32))
@@ -655,12 +664,15 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("stableConfederalJoin k u", cases["stable monad evaluates bind at the supplied report"])
 
     def test_kleisli_checks_the_middle_join_order_and_both_associations(self):
-        source = guards.STABLE_KLEISLI_PUBLIC_SOURCE
+        source = guards.STABLE_EFFECT_PUBLIC_SOURCE
         cases = guards.STABLE_KLEISLI_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
         self.assertEqual(len(batch.spans), 15)
         self.assertIn("import StableConfederalDataKleisli\n", baseline.source)
         self.assertNotIn("StableConfederalDataKleisli.Internal", source)
+        apply = cases["stable Kleisli applies the retained arrow"]
+        self.assertIn("mapStableConfederalKleisliHom h p /= mapStableConfederalDataHom", apply)
+        self.assertIn("proofGuard = observedKleisliApply", apply)
         self.assertIn("stableConfederalFmap k other", cases["stable Kleisli maps at the actual middle"])
         join = cases["stable Kleisli uses the selected join"]
         self.assertIn("mapStableConfederalDataHom extra", join)

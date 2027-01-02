@@ -19491,7 +19491,7 @@
         "stableConfederalKleisliAssociativity"
       ],
       "lean_target": "Datra.Executable.StableConfederalDataKleisli",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
