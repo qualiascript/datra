@@ -19647,7 +19647,7 @@
         "stableConfederalInterchange"
       ],
       "lean_target": "Datra.Executable.StableConfederalDataMonoidal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "ReportAt",
         "DayComparison",
@@ -19680,7 +19680,14 @@
         "FubiniLeftUnit",
         "FubiniRightUnit",
         "FubiniAssoc",
-        "FubiniBraid"
+        "FubiniBraid",
+        "ConfederalFubiniNatural",
+        "ConfederalFubiniPure",
+        "ConfederalFubiniJoin",
+        "ConfederalFubiniLeftUnit",
+        "ConfederalFubiniRightUnit",
+        "ConfederalFubiniAssoc",
+        "ConfederalFubiniBraid"
       ],
       "measures": [
         "selectedMonad"

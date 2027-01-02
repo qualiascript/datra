@@ -3458,23 +3458,22 @@ type DayBraid t = forall a b d s i o j.
   -> AtlasConfederation o j -> ReportAt (t b) o j -> ()
 
 {-@ observedDayBuild :: base:StableConfederalDataMonad t
-      -> c:ConfederalFubini t base
-      -> FubiniNatural t (mapStableConfederalDataArrow (monadAction base)) c
-      -> FubiniPure (monadUnitAt base) c
-      -> FubiniJoin t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
-           (monadJoinAt base) c
-      -> FubiniLeftUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
-           (monadUnitAt base) c
-      -> FubiniRightUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
-           (monadUnitAt base) c
-      -> FubiniAssoc t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
-      -> FubiniBraid t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
+      -> other:StableConfederalDataMonad t
+      -> c:ConfederalFubini t base -> extra:ConfederalFubini t base
+      -> ConfederalFubiniNatural t base c
+      -> ConfederalFubiniPure base c
+      -> ConfederalFubiniJoin t base c
+      -> ConfederalFubiniLeftUnit t base c
+      -> ConfederalFubiniRightUnit t base c
+      -> ConfederalFubiniAssoc t base c
+      -> ConfederalFubiniBraid t base c
       -> CommutativeStableConfederalDataMonad t @-}
-observedDayBuild :: StableConfederalDataMonad t -> DayComparison t
+observedDayBuild :: StableConfederalDataMonad t -> StableConfederalDataMonad t
+  -> DayComparison t -> DayComparison t
   -> DayNatural t -> DayPure -> DayJoin t
   -> DayLeftUnit t -> DayRightUnit t -> DayAssoc t -> DayBraid t
   -> CommutativeStableConfederalDataMonad t
-observedDayBuild base c natural unit join leftUnit rightUnit assoc braid =
+observedDayBuild base _ c _ natural unit join leftUnit rightUnit assoc braid =
   commutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid
 
 {-@ observedDayNatural :: k:CommutativeStableConfederalDataMonad t
@@ -3656,16 +3655,20 @@ def stable_fubini_guards():
     def mutate(label, name, old, new):
         cases["stable Fubini " + label] = public_observation_guard(source, "observedDay" + name, old, new)
 
-    mutate("requires both comparison endpoints", "Build", "c:ConfederalFubini t base", "c:DayComparison t")
-    build = public_observation(source, "observedDayBuild").split("\n      -> ")
-    for name, label in (("Natural", "naturality"), ("Pure", "return"), ("Join", "join"),
-                        ("LeftUnit", "left unit"), ("RightUnit", "right unit"),
-                        ("Assoc", "associativity"), ("Braid", "symmetry")):
-        # Keep the same rank and carrier when dropping the proof requirement.
-        required, = (part for part in build if part.startswith("Fubini" + name + " "))
-        mutate("requires " + label, "Build", required, "Day" + name + ("" if name == "Pure" else " t"))
-        # The last equality is the conclusion. Preserve the hypothesis about the two maps.
+    mutate("requires both comparison endpoints", "Build", "c:ConfederalFubini t base", "c:ConfederalFubini t other")
+    mutate("uses the selected monad", "Build", "ConfederalFubiniJoin t base c", "ConfederalFubiniJoin t other c")
+    mutate("uses the selected comparison", "Build", "ConfederalFubiniBraid t base c", "ConfederalFubiniBraid t base extra")
+    call = "commutativeStableConfederalDataMonad base c natural unit join leftUnit rightUnit assoc braid"
+    for name, label, argument in (("Natural", "naturality", "natural"), ("Pure", "return", "unit"),
+                                  ("Join", "join", "join"), ("LeftUnit", "left unit", "leftUnit"),
+                                  ("RightUnit", "right unit", "rightUnit"), ("Assoc", "associativity", "assoc"),
+                                  ("Braid", "symmetry", "braid")):
+        # Pass a proof that ignores every input, keeping the working rank-n signature intact.
         law = public_observation(source, "observedDay" + name)
+        args = law.split("observedDay" + name + " k ", 1)[1].split(" =", 1)[0].split()
+        empty_proof = "(\\" + "_ " * len(args) + "-> ())"
+        mutate("requires " + label, "Build", call, call.replace(" " + argument, " " + empty_proof))
+        # The last equality is the conclusion. Preserve the hypothesis about the two maps.
         conclusion = law.rsplit(" ==\n", 1)[0].splitlines()[-1] + " ==\n"
         mutate("checks " + label, name, conclusion, conclusion.replace(" ==", " /="))
         if "-> agree:" in law:

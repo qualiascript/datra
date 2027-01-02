@@ -1,4 +1,4 @@
-# Lean–LiquidHaskell alignment: remaining work
+# Lean–LiquidHaskell alignment
 
 This is the canonical implementation plan. The objective is correspondence between
 Datra's actual Haskell operations, checked LiquidHaskell contracts, executable Lean
@@ -24,7 +24,12 @@ local. Do not push.
 
 ## Audit and immediate priority
 
-Choose the easiest complete change across **all open modules**. Use the
+All 290 DatraCore modules meet their module-level criteria. The remaining
+work is [integration validation](#closure-criteria). Refresh the affected
+Kleisli checks, verify the complete library with the pinned checker, and
+run the public proof guards and cross-language fixtures.
+
+For any reopened modules, choose the easiest complete change across areas. Use the
 [remaining module audit](#remaining-module-audit) in order, skipping a row
 only when a prerequisite is still missing or a closer inspection changes
 the estimate. Judge the work from the implementation, the Lean model,
@@ -71,7 +76,7 @@ retains each component and its identity path in both directions.
 Federation separation checks the two selected owners and retains the
 certificate for every pair of distinct ranks. All twelve `AtlasSequence`
 modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has fifteen aligned modules and one partial module.
+All sixteen `DataTransformations` modules are aligned.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) checks
 the observer at its selected action. The [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
 checks both singleton equations and both lookup paths at that action.
@@ -80,8 +85,9 @@ The [Day tensor, monad and Kleisli models](#day-lookup-and-monadic-sequencing)
 verify the equations for lawful actions. The Day client checks the stored
 actions and the public eliminator. The Kleisli client checks the arrow
 laws for the selected monad. The [program client](#program-syntax) checks
-the middle action and execution order. The seven Fubini laws and
-interchange pass in the worker. Public Fubini verification remains open.
+the middle action and execution order. The Fubini client checks
+construction of a lawful package, the seven comparison laws and
+interchange through the public module.
 
 The owning coalition factory and Domanial producer have full proof and
 public observation checks. The combined hom boundary passes all 1,319
@@ -545,10 +551,9 @@ The inventory check passes with 2,315 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 290 inventoried modules have executable models. Of these, 289 are
-aligned. The [remaining module](#remaining-module-audit) needs the
-public client checks for its Fubini laws. Use the focused planner
-for the current fingerprints.
+All 290 inventoried modules have executable models and pass their
+module-level audit. Use the focused planner to identify which checks
+need to run again after changes to shared dependencies.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,276 distinct qualified Lean names in the
@@ -1923,7 +1928,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 | Presheaves, navigations and expeditions | `DataTransversal`, `StableDataTransversal` and `StableConfederalData.Presheaf` check identity, composition, naturality and the actual intermediate action. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps require that owner for each navigation into the stored presheaf. | Attach equations to the retained actions and exact owners. `Native.cover_navigation` gives representative coverage for the actual forgotten presheaf. |
 | Stable Kan extension | [`universal` and `extensionIso`](#stable-lookups-and-the-kan-extension) identify the quotient and arrow action with `StaDaTrav.extendToDaTra`. The native test follows both presentations through a nonidentity lookup. | `withLeftKanExtensionValue` requires a `KanObserver` whose law covers both symbolic composition and presheaf composition. Apply this criterion at the chosen observation when forgetting singleton reports. |
 | Day convolution and its unit | [`Model.comparison`](#day-lookup-and-monadic-sequencing) carries tensor coherence to the quotient of the two reports. `Native.factors_iff` characterizes the operations that descend to this quotient. | Require both lookup laws on public consumers and verify the stored actions against `observe_map`. `leftUnit_observe` and `rightUnit_observe` check the two unitors against the represented empty family. |
-| Commutative monads and Kleisli execution | [`Effect.interchange` and `eval_compose`](#day-lookup-and-monadic-sequencing) check Fubini compatibility and sequencing for a lawful effect. `StableConfederalDataMonad` checks the five laws of unit and join. | Check Fubini coherence for the stored comparison. Check composition and execution using this same package. |
+| Commutative monads and Kleisli execution | [`Effect.interchange` and `eval_compose`](#day-lookup-and-monadic-sequencing) check Fubini compatibility and sequencing for a lawful effect. `StableConfederalDataMonad` checks the five laws of unit and join. | The public constructors check Fubini coherence for the stored comparison. The Kleisli and program clients use the selected package throughout. |
 
 The decisive regression inputs are small: a one-tag family paired with an empty
 presentation; an arrow supplied for the wrong selected tag; a composite whose
@@ -2304,10 +2309,25 @@ to separate the tensor of continuations from their comparison.
 individual inputs. `stableConfederalFubiniJoin` then gives separate
 multiplications at both targets. `ReportBasis.interchange_iff` identifies
 this pointwise statement with the equation for the two whole arrows.
-LiquidHaskell checks 289 constraints in the worker. The check reuses
-114 dependencies and takes 327 seconds including 131 seconds of cooling.
-GHC typechecks the public Fubini client and 24 negative cases in three
-seconds. Their refinement checks remain open.
+LiquidHaskell checks 289 constraints in the worker. The worker and
+public export take 439 seconds together, including 45 seconds of
+cooling. A repeat plan reuses all 116 modules. The constructor accepts
+`ConfederalFubiniNatural`, `ConfederalFubiniPure`, `ConfederalFubiniJoin`,
+`ConfederalFubiniLeftUnit`, `ConfederalFubiniRightUnit`,
+`ConfederalFubiniAssoc` and `ConfederalFubiniBraid`. Each law refers
+to the supplied monad and comparison. The aliases keep the component
+selectors private.
+
+`StableFubiniPublicGuard` constructs the package from a checked monad,
+a comparison and witnesses for all seven laws. It obtains all seven
+equations and interchange through the public module. GHC typechecks
+the client and its 26 negative cases in 3.9 seconds. LiquidHaskell accepts
+the client and rejects each mutation at its own proof site. These include
+an empty proof for each law, a comparison with different endpoints, a
+join law for another monad, a symmetry law for another comparison and
+missing agreement between the two observations. The baseline takes
+213.5 seconds and the rejection batch takes 272.4 seconds. An unchanged
+rerun takes 0.4 seconds with no compiler calls.
 
 In [Lean](../../datra-lean/Executable/StableConfederalDataMonoidal.lean),
 `Effect.ComparisonLaws` checks seven equations on reports. These are
@@ -2363,8 +2383,8 @@ The public law compares the two resulting reports. It permits different
 arrow trees with equal components.
 
 LiquidHaskell checks 128 constraints in the internal module. The public
-module reuses the worker and all other dependencies. A fresh plan reuses
-116 of 116 entries. `StableEffectPublicGuard` checks these arrows alongside
+module imports this worker. Its dependency closure has 118 modules.
+`StableEffectPublicGuard` checks these arrows alongside
 the monad with a batch size of 48. The positive baseline passes and
 all 40 false laws fail at their own locations. These comprise nine
 endofunctor, sixteen monad and fifteen Kleisli cases. The two compiler
@@ -2403,8 +2423,8 @@ the source of the inner composite before reassociating. For
 remaining bind starts with return, so naturality of the unit and the
 left unit of the monad give the desired equality.
 
-LiquidHaskell checks 281 constraints in the syntax module. A repeat
-plan reuses all 117 entries. `StableProgramPublicGuard` exercises
+LiquidHaskell checks 281 constraints in the syntax module. Its
+dependency closure has 119 modules. `StableProgramPublicGuard` exercises
 the operations through their public import. The positive client passes
 and all eleven mutations fail at their own call sites. These include a
 step checked at a different package, a different middle action, a
@@ -3265,12 +3285,11 @@ need to be in place to begin a particular proof.
    together. [Kan extension](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/StableDataTransversal.hs) ·
    [Day generators](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/HorizontalSum.hs)
 
--  **Finish the Fubini comparison.** The preprint culminates in a
+-  **Check the Fubini comparison.** The preprint culminates in a
    symmetric monoidal category. The codebase also exposes commutative
-   monads and Kleisli syntax. The checked monad and its programs use
-   join after the mapped continuation. Connect the comparison on
-   horizontal sums to the same unit and join and check the remaining
-   [effect laws](#day-lookup-and-monadic-sequencing).
+   monads and Kleisli syntax. The [effect laws](#day-lookup-and-monadic-sequencing)
+   connect the comparison on horizontal sums to the same unit and join
+   used to evaluate the programs.
 
 The [public Atlas observations](#public-atlas-observations) cover the
 local implementations. Review re-exports with their defining workers.
@@ -3278,9 +3297,12 @@ local implementations. Review re-exports with their defining workers.
 ### Public implementations and re-exports
 
 The manifest includes the public `DatraOrdinal` workers and the checked
-`Consolidation.Internal` instances. The remaining 28 unlisted
-Haskell files under `src/DatraCore` expose re-exports. Review those exports
-against their defining modules at final integration.
+`Consolidation.Internal` instances. The 28 Haskell files under
+`src/DatraCore` outside the inventory define no separate operations.
+Following their re-exports reaches 38 distinct inventoried modules.
+In particular, `StableConfederalDataMonoidal` exposes operations from
+`HorizontalSum.Internal`, `StableConfederalData.Presheaf` and
+`StableConfederalDataMonoidal.Internal`.
 
 - The exposed `DatraOrdinal` module defines 11 public operations and seven
   private workers. Its full 89-constraint check and the public client pass,
@@ -4940,8 +4962,8 @@ alone cannot establish ownership of an arbitrary payload.
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
   clients. The default batch of 16 independent public cases schedules 852
-  compiler calls across 4,071 guards. Batches of 48 schedule 762 calls
-  and batches of eight schedule 1,073. These are fresh plan counts.
+  compiler calls across 4,073 guards. Batches of 48 schedule 762 calls
+  and batches of eight schedule 1,074. These are fresh plan counts.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -5455,27 +5477,11 @@ An unresolved choice about the written model limits the corresponding final clai
 
 ## Remaining module audit
 
-Read from the top across areas. Effort estimates include the missing
-prerequisites needed to meet the closure condition. Within each group,
-the row order breaks ties. Revise the estimate and move the row when
-new evidence changes the amount of work.
-
-- **Small** means a bounded check of an existing model, a public client,
-  or a local projection with a known proof pattern.
-- **Medium** means several connected laws, integration across constructors,
-  a larger declaration review, or a shared change with significant rechecking.
-- **Large** means a missing executable model, a change to a shared
-  representation, or a dependency on one of those changes. A downstream
-  wrapper can become small as soon as that dependency is resolved.
-
-P means proof or observation coverage. C means construction, contract or
-dependent interpretation work. R means an interface admits mathematically
-invalid data or representatives.
-The work code describes the obligation independently of its effort.
-
-| Module | Work | Effort | Closure condition |
-| --- | --- | --- | --- |
-| [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | P | Small | Check the exported monad constructor, the seven comparison laws and interchange with the positive Fubini client and all 24 rejection cases. |
+No module rows remain. `python3 scripts/audit_alignment.py --remaining`
+checks the inventory against this section. A reopened module needs a
+source link, the work required, an effort estimate and a closure
+condition. Order reopened rows by implementation effort across areas.
+The [closure criteria](#closure-criteria) also cover integration checks.
 
 ## DataTransformations implementation plans
 
@@ -5487,10 +5493,6 @@ The two chains share the checked confederal presheaf interface.
 | --- | --- | --- |
 | Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses the checked forgotten action and the Lean arrow construction. |
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
-
-Continue with the [horizontal sum comparison](#monad-and-horizontal-sum).
-Keep structural maps and their proofs independent of the package until
-their equations are checked. Run one compiler at a time.
 
 ### Singleton restriction
 

@@ -428,6 +428,29 @@ emptyMapPoint = identityAtlasConfederationHom
             (mapStableConfederalDataHom (A (horizontalSum r l) d g)
               (mapStableConfederalDataHom (C r l) (horizontalSumValueAt j i q p)))} @-}
 
+-- The constructor takes laws for one monad and one comparison.
+-- These aliases keep the component selectors local to the package.
+{-@ type ConfederalFubiniNatural t M C =
+      FubiniNatural t
+        (mapStableConfederalDataArrow (monadAction M)) C @-}
+{-@ type ConfederalFubiniPure M C =
+      FubiniPure (monadUnitAt M) C @-}
+{-@ type ConfederalFubiniJoin t M C =
+      FubiniJoin t (monadTarget M)
+        (mapStableConfederalDataArrow (monadAction M)) (monadJoinAt M) C @-}
+{-@ type ConfederalFubiniLeftUnit t M C =
+      FubiniLeftUnit t (monadTarget M)
+        (mapStableConfederalDataArrow (monadAction M)) (monadUnitAt M) C @-}
+{-@ type ConfederalFubiniRightUnit t M C =
+      FubiniRightUnit t (monadTarget M)
+        (mapStableConfederalDataArrow (monadAction M)) (monadUnitAt M) C @-}
+{-@ type ConfederalFubiniAssoc t M C =
+      FubiniAssoc t (monadTarget M)
+        (mapStableConfederalDataArrow (monadAction M)) C @-}
+{-@ type ConfederalFubiniBraid t M C =
+      FubiniBraid t (monadTarget M)
+        (mapStableConfederalDataArrow (monadAction M)) C @-}
+
 type DayComparison t = forall a b. StableConfederalData a -> StableConfederalData b
   -> StableConfederalDataHom (HorizontalSumValues (t a) (t b)) (t (HorizontalSumValues a b))
 
@@ -487,21 +510,13 @@ type role CommutativeStableConfederalDataMonad nominal
 {-@ data CommutativeStableConfederalDataMonad t = CommutativeStableConfederalDataMonad
       { underlyingMonad :: StableConfederalDataMonad t
       , compareDay :: ConfederalFubini t underlyingMonad
-      , compareNatural :: FubiniNatural t (mapStableConfederalDataArrow (monadAction underlyingMonad)) compareDay
-      , comparePure :: FubiniPure (monadUnitAt underlyingMonad) compareDay
-      , compareJoin :: FubiniJoin t (monadTarget underlyingMonad)
-          (mapStableConfederalDataArrow (monadAction underlyingMonad))
-          (monadJoinAt underlyingMonad) compareDay
-      , compareLeftUnit :: FubiniLeftUnit t (monadTarget underlyingMonad)
-          (mapStableConfederalDataArrow (monadAction underlyingMonad))
-          (monadUnitAt underlyingMonad) compareDay
-      , compareRightUnit :: FubiniRightUnit t (monadTarget underlyingMonad)
-          (mapStableConfederalDataArrow (monadAction underlyingMonad))
-          (monadUnitAt underlyingMonad) compareDay
-      , compareAssoc :: FubiniAssoc t (monadTarget underlyingMonad)
-          (mapStableConfederalDataArrow (monadAction underlyingMonad)) compareDay
-      , compareBraid :: FubiniBraid t (monadTarget underlyingMonad)
-          (mapStableConfederalDataArrow (monadAction underlyingMonad)) compareDay
+      , compareNatural :: ConfederalFubiniNatural t underlyingMonad compareDay
+      , comparePure :: ConfederalFubiniPure underlyingMonad compareDay
+      , compareJoin :: ConfederalFubiniJoin t underlyingMonad compareDay
+      , compareLeftUnit :: ConfederalFubiniLeftUnit t underlyingMonad compareDay
+      , compareRightUnit :: ConfederalFubiniRightUnit t underlyingMonad compareDay
+      , compareAssoc :: ConfederalFubiniAssoc t underlyingMonad compareDay
+      , compareBraid :: ConfederalFubiniBraid t underlyingMonad compareDay
       } @-}
 data CommutativeStableConfederalDataMonad (t :: Type -> Type) = CommutativeStableConfederalDataMonad
   (StableConfederalDataMonad t) (DayComparison t)
@@ -512,16 +527,13 @@ data CommutativeStableConfederalDataMonad (t :: Type -> Type) = CommutativeStabl
 {-@ reflect commutativeStableConfederalDataMonad @-}
 {-@ commutativeStableConfederalDataMonad :: base:StableConfederalDataMonad t
       -> c:ConfederalFubini t base
-      -> FubiniNatural t (mapStableConfederalDataArrow (monadAction base)) c
-      -> FubiniPure (monadUnitAt base) c
-      -> FubiniJoin t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
-           (monadJoinAt base) c
-      -> FubiniLeftUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
-           (monadUnitAt base) c
-      -> FubiniRightUnit t (monadTarget base) (mapStableConfederalDataArrow (monadAction base))
-           (monadUnitAt base) c
-      -> FubiniAssoc t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
-      -> FubiniBraid t (monadTarget base) (mapStableConfederalDataArrow (monadAction base)) c
+      -> ConfederalFubiniNatural t base c
+      -> ConfederalFubiniPure base c
+      -> ConfederalFubiniJoin t base c
+      -> ConfederalFubiniLeftUnit t base c
+      -> ConfederalFubiniRightUnit t base c
+      -> ConfederalFubiniAssoc t base c
+      -> ConfederalFubiniBraid t base c
       -> CommutativeStableConfederalDataMonad t @-}
 commutativeStableConfederalDataMonad :: StableConfederalDataMonad t -> DayComparison t
   -> DayNatural t -> DayPure -> DayJoin t

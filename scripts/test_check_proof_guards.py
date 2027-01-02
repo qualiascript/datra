@@ -688,16 +688,22 @@ class BatchedGuardTests(unittest.TestCase):
         source = guards.STABLE_FUBINI_PUBLIC_SOURCE
         cases = guards.STABLE_FUBINI_PUBLIC_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
-        self.assertEqual(len(batch.spans), 24)
+        self.assertEqual(len(batch.spans), 26)
         self.assertIn("import StableConfederalDataMonoidal\n", baseline.source)
         self.assertNotIn(".Internal", source)
-        self.assertIn("c:DayComparison t", cases["stable Fubini requires both comparison endpoints"])
+        self.assertIn("c:ConfederalFubini t other", cases["stable Fubini requires both comparison endpoints"])
+        for private in ("monadAction", "monadTarget", "monadUnitAt", "monadJoinAt"):
+            self.assertNotIn(private, source)
+        self.assertIn("ConfederalFubiniJoin t other c", cases["stable Fubini uses the selected monad"])
+        self.assertIn("ConfederalFubiniBraid t base extra", cases["stable Fubini uses the selected comparison"])
         for name, label in (("Natural", "naturality"), ("Pure", "return"), ("Join", "join"),
                             ("LeftUnit", "left unit"), ("RightUnit", "right unit"),
                             ("Assoc", "associativity"), ("Braid", "symmetry")):
             erased = cases["stable Fubini requires " + label]
-            self.assertNotIn("Fubini" + name + " ", erased)
-            self.assertIn("commutativeStableConfederalDataMonad base c natural unit join", erased)
+            self.assertIn("ConfederalFubini" + name + " ", erased)
+            self.assertIn("commutativeStableConfederalDataMonad base c", erased)
+            self.assertEqual(erased.count("(\\_ "), 1)
+            self.assertIn("-> ())", erased)
             conclusion = cases["stable Fubini checks " + label]
             self.assertEqual(conclusion.count(" /="), 1)
             if label in ("left unit", "right unit", "associativity", "symmetry"):
