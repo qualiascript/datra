@@ -71,7 +71,7 @@ retains each component and its identity path in both directions.
 Federation separation checks the two selected owners and retains the
 certificate for every pair of distinct ranks. All twelve `AtlasSequence`
 modules and all six `AtlasDerived` modules are aligned.
-`DataTransformations` has fourteen aligned and two partial modules.
+`DataTransformations` has fifteen aligned modules and one partial module.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) checks
 the observer at its selected action. The [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
 checks both singleton equations and both lookup paths at that action.
@@ -79,8 +79,8 @@ The [Atlas map federation](#atlas-map-federation) covers every semantic navigati
 The [Day tensor, monad and Kleisli models](#day-lookup-and-monadic-sequencing)
 verify the equations for lawful actions. The Day client checks the stored
 actions and the public eliminator. The Kleisli client checks the arrow
-laws for the selected monad. Finish the program syntax and the coherence
-of the Fubini comparison.
+laws for the selected monad. The [program client](#program-syntax) checks
+the middle action and execution order. Fubini coherence remains open.
 
 The owning coalition factory and Domanial producer have full proof and
 public observation checks. The combined hom boundary passes all 1,319
@@ -544,15 +544,14 @@ The inventory check passes with 2,311 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 290 inventoried modules have executable models. Of these, 288 are
-aligned and two are partial. Program syntax needs public client
-verification. The commutative monad needs Fubini coherence.
-The [module audit](#remaining-module-audit) gives the outstanding requirement
-for each one. Use the focused planner for the current fingerprints.
+All 290 inventoried modules have executable models. Of these, 289 are
+aligned. The [remaining module](#remaining-module-audit) needs Fubini
+coherence for the commutative monad. Use the focused planner for the
+current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
 The native audit resolves all 2,272 distinct qualified Lean names in the
-manifest and checks the axioms of 1,941 declarations. Its selection covers
+manifest and checks the axioms of 1,958 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -568,9 +567,10 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,941 roots and 657 other name checks. The
-shared run with 61 individual monad, Kleisli and syntax checks takes
-10.4 seconds including 2.5 seconds of cooling.
+Both modes select the same 1,958 roots and 657 other name checks. The
+shared run with 78 individual checks for Day convolution, the monad,
+Kleisli arrows and program syntax takes 14 seconds including 5.5 seconds
+of cooling.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -2290,7 +2290,24 @@ actions. Its target is the transform of the original sum. The projection
 `selectedMonad` lets LiquidHaskell compare both endpoints without
 expanding the encoding of either survey. The internal module checks
 144 constraints. The unit and join laws and both endpoints of the
-comparison pass the public checks. The Fubini diagrams remain open.
+comparison pass the public checks. The Haskell Fubini diagrams remain open.
+
+In [Lean](../../datra-lean/Executable/StableConfederalDataMonoidal.lean),
+`Effect.ComparisonLaws` checks seven equations on reports. These are
+naturality, the left and right unit diagrams, associativity, braiding
+and compatibility with return and join. `Effect.ofReports` constructs
+the commutative monad from those equations. `Effect.reports` recovers
+them for every such monad. The comparison at the tensor unit is return
+at the empty family. Its compatibility with multiplication follows
+from the monad right unit law.
+
+[Exchanging two reports](../../datra-lean/Executable/HorizontalSum/Native.lean)
+postcomposes their survey with the Atlas braider. `Raw.exchange_reindex`
+and `Raw.exchange_map` commute with lookup and component maps.
+`exchange_balanced` identifies the observations of equivalent surveys.
+[Model.exchange_observe](../../datra-lean/Executable/HorizontalSum/Coherence.lean)
+identifies the resulting quotient value with the symmetry used in the
+Fubini equation.
 
 The [Kleisli wrapper](../../datra-lean/Executable/StableConfederalDataKleisli.lean)
 retains the base arrow into the transformed target. For the selected
@@ -2354,8 +2371,12 @@ left unit of the monad give the desired equality.
 
 LiquidHaskell checks 281 constraints in the syntax module. A repeat
 plan reuses all 117 entries. `StableProgramPublicGuard` exercises
-the operations through their public import. Keep the syntax row open
-until the baseline and all eleven rejection cases pass.
+the operations through their public import. The positive client passes
+and all eleven mutations fail at their own call sites. These include a
+step checked at a different package, a different middle action, a
+different final target and both reversals of the intended order.
+The baseline and rejection batch take 671 seconds including 296 seconds
+of cooling. A repeat takes 0.3 seconds with zero compiler calls.
 
 The focused tests distinguish the two orders on 29. Incrementing and
 then doubling gives 60, while doubling first gives 59. Sequencing through
@@ -3206,13 +3227,12 @@ need to be in place to begin a particular proof.
    together. [Kan extension](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/StableDataTransversal.hs) ·
    [Day generators](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/HorizontalSum.hs)
 
--  **Finish the executable monad and Kleisli layer.** The preprint culminates
-   in a symmetric monoidal category. The codebase also exposes commutative
-   monads and Kleisli syntax. Check the Haskell endofunctor, unit, join
-   and Fubini maps against the [effect laws](#day-lookup-and-monadic-sequencing).
-   Verify run, return and sequence through the public operations using the
-   same monad and actual intermediate objects. Preserve the existing
-   join-after-fmap evaluation order.
+-  **Finish the Fubini comparison.** The preprint culminates in a
+   symmetric monoidal category. The codebase also exposes commutative
+   monads and Kleisli syntax. The checked monad and its programs use
+   join after the mapped continuation. Connect the comparison on
+   horizontal sums to the same unit and join and check the remaining
+   [effect laws](#day-lookup-and-monadic-sequencing).
 
 The [public Atlas observations](#public-atlas-observations) cover the
 local implementations. Review re-exports with their defining workers.
@@ -5411,7 +5431,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P | Medium | Verify the public client accepts the checked run equations and rejects mixing packages, changing a middle action, reporting the wrong target or reversing composition. |
 | [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R | Large | Check naturality, the two unit diagrams, associativity and braiding of the Fubini comparison. Check compatibility with the selected unit and join, derive interchange and verify the public client. |
 
 ## DataTransformations implementation plans
@@ -5425,10 +5444,9 @@ The two chains share the checked confederal presheaf interface.
 | Forgetting | [Singleton restriction](#singleton-restriction) | [Atlas map federation](#atlas-map-federation) uses the checked forgotten action and the Lean arrow construction. |
 | Effects | [Monad and horizontal sum](#monad-and-horizontal-sum) | [Kleisli arrows](#kleisli-arrows) use its bind law. [Program syntax](#program-syntax) uses the verified Kleisli operations. |
 
-Use the checked Kleisli operations in the syntax module first. Its focused
-plan reuses all 117 entries. Program proofs can proceed independently
-of the Fubini diagrams. Reassess the cheapest unblocked step after each
-check. Run one compiler at a time.
+Continue with the [horizontal sum comparison](#monad-and-horizontal-sum).
+Keep structural maps and their proofs independent of the package until
+their equations are checked. Run one compiler at a time.
 
 ### Singleton restriction
 

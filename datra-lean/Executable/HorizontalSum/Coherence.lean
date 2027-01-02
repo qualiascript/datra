@@ -138,6 +138,29 @@ theorem rightUnit_observe (v : Raw A (represented StableConfederalData.EmptyMap.
       p emptyReport p observe (𝟙 _) (𝟙 _) (𝟙 (view.obj X)) compareUnit.hom
       (fun _ => rfl) (fun x => (emptyReport_day x).symm) v).symm
 
+attribute [local instance] symmetric
+
+/-- The symmetry transported along the quotient comparison acts by
+exchanging the two stored reports and postcomposing their survey. -/
+theorem exchange_observe {B : Action.{2}} {Y : Model}
+    (q : Observation B (StaConfDaInc.obj (view.obj Y))) (v : Raw A B S) :
+    (StaConfDaInc.map (view.map (β_ X Y).hom)).app (op (interpretation.obj S))
+      (present p q v) = present q p v.exchange := by
+  have via : view.map (β_ X Y).hom ≫ (compare Y X).hom =
+      (compare X Y).hom ≫ (β_ (view.obj X) (view.obj Y)).hom := by
+    change view.map (view.preimage ((compare X Y).hom ≫
+      (β_ (view.obj X) (view.obj Y)).hom ≫ (compare Y X).inv)) ≫ _ = _
+    rw [view.map_preimage, Category.assoc, Category.assoc, Iso.inv_hom_id, Category.comp_id]
+  let e := ((interpretationIso (view.obj Y) (view.obj X)).app (op (interpretation.obj S))).toEquiv
+  apply e.injective
+  change (StaConfDaInc.map (compare Y X).hom).app _
+      ((StaConfDaInc.map (view.map (β_ X Y).hom)).app _ (present p q v)) =
+    (observation q p).read v.exchange
+  rw [Native.observe_exchange]
+  have h := congrArg StaConfDaInc.map via
+  rw [StaConfDaInc.map_comp, StaConfDaInc.map_comp] at h
+  exact congrFun (NatTrans.congr_app h (op (interpretation.obj S))) (present p q v)
+
 end Model
 end
 end Datra.Executable.HorizontalSum

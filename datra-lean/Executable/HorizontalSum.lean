@@ -104,6 +104,23 @@ restrict that value along the survey arrow. -/
 def Generator.interpret (g : Generator F G X) : (convolution F G).obj (op X) :=
   (convolution F G).map g.survey.op ((dayUnit F G).app (op g.left, op g.right) (g.first, g.second))
 
+/-- Swap the reports and postcompose the same survey with the symmetry. -/
+def Generator.exchange (g : Generator F G X) : Generator G F X :=
+  ⟨g.right, g.left, g.survey ≫ (β_ _ _).hom, g.second, g.first⟩
+
+theorem Generator.interpret_exchange (g : Generator F G X) :
+    g.exchange.interpret =
+      (StaConfDaInc.map (β_ F G).hom).app (op X) g.interpret := by
+  change _ = (StaConfDaInc.map (staConfDaBraiding F G).hom).app _ _
+  rw [staConfDaInc_map_braiding_hom]
+  have n := congrFun ((DayConvolution.braiding (StaConfDaInc.obj F) (StaConfDaInc.obj G)).hom.naturality
+    g.survey.op) ((dayUnit F G).app (op g.left, op g.right) (g.first, g.second))
+  have h := congrFun (DayConvolution.unit_app_braiding_hom_app
+    (StaConfDaInc.obj F) (StaConfDaInc.obj G) (op g.left) (op g.right)) (g.first, g.second)
+  simp only [types_comp_apply] at n h
+  simp only [Generator.interpret, Generator.exchange, op_comp, FunctorToTypes.map_comp_apply]
+  exact (congrArg ((convolution G F).map g.survey.op) h).symm.trans n.symm
+
 theorem Move.sound {p q : Generator F G X} (step : Move F G X p q) :
     p.interpret = q.interpret := by
   cases step with

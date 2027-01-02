@@ -19,14 +19,21 @@ abbrev Report (X : Model) (S : StableAtlasFamily) :=
 def evaluate (f : X ⟶ Y) {S : StableAtlasFamily} (x : Report X S) : Report Y S :=
   (StaConfDaInc.map (Model.view.map f)).app _ x
 
+/-- Compare both paths on every report, including non-identity surveys. -/
+def AgreeOnReports {A B : Model} (f g : A ⟶ B) : Prop :=
+  ∀ S (p : Report A S), evaluate f p = evaluate g p
+
 /-- A natural transformation is determined by its value on every report. -/
 theorem report_ext {f g : X ⟶ Y}
-    (h : ∀ (S : StableAtlasFamily) (x : Report X S), evaluate f x = evaluate g x) : f = g := by
+    (h : AgreeOnReports f g) : f = g := by
   apply Model.view.map_injective
   apply StaConfDaInc.map_injective
   apply NatTrans.ext
   funext S
   exact ConcreteCategory.hom_ext _ _ (h S.unop)
+
+theorem agreeOnReports_iff {f g : X ⟶ Y} : AgreeOnReports f g ↔ f = g :=
+  ⟨report_ext, fun e _ p => congrArg (fun h => evaluate h p) e⟩
 
 /-- The arrow action preserves identity and composition at each input. -/
 -- ALIGN: STACONFDA-MONAD-FUNCTOR.
@@ -131,6 +138,61 @@ end MonadPackage
 
 namespace Effect
 
+/-- The comparison consumes two computations and returns one computation
+of a Day value. Its source and target use the same object action. -/
+abbrev Comparison (m : MonadPackage T) :=
+  ∀ X Y : Model, m.monad.obj X ⊗ m.monad.obj Y ⟶ m.monad.obj (X ⊗ Y)
+
+/-- The unit comparison is fixed by return at the represented empty family.
+A single naturality square allows either argument to stay fixed. -/
+structure ComparisonLaws (m : MonadPackage T) (c : Comparison m) : Prop where
+  natural : ∀ {X Y Z W : Model} (f : X ⟶ Y) (g : Z ⟶ W),
+    AgreeOnReports ((m.fmap f ⊗ₘ m.fmap g) ≫ c Y W) (c X Z ≫ m.fmap (f ⊗ₘ g))
+  left : ∀ X, AgreeOnReports (λ_ (m.monad.obj X)).hom
+    (m.pure (𝟙_ Model) ▷ m.monad.obj X ≫ c (𝟙_ Model) X ≫ m.fmap (λ_ X).hom)
+  right : ∀ X, AgreeOnReports (ρ_ (m.monad.obj X)).hom
+    (m.monad.obj X ◁ m.pure (𝟙_ Model) ≫ c X (𝟙_ Model) ≫ m.fmap (ρ_ X).hom)
+  assoc : ∀ X Y Z, AgreeOnReports (c X Y ▷ m.monad.obj Z ≫ c (X ⊗ Y) Z ≫ m.fmap (α_ X Y Z).hom)
+    ((α_ (m.monad.obj X) (m.monad.obj Y) (m.monad.obj Z)).hom ≫
+      m.monad.obj X ◁ c Y Z ≫ c X (Y ⊗ Z))
+  braid : ∀ X Y, AgreeOnReports (c X Y ≫ m.fmap (β_ X Y).hom)
+    ((β_ (m.monad.obj X) (m.monad.obj Y)).hom ≫ c Y X)
+  unit : ∀ X Y, AgreeOnReports ((m.pure X ⊗ₘ m.pure Y) ≫ c X Y) (m.pure (X ⊗ Y))
+  join : ∀ X Y, AgreeOnReports ((m.join X ⊗ₘ m.join Y) ≫ c X Y)
+    (c (m.monad.obj X) (m.monad.obj Y) ≫ m.fmap (c X Y) ≫ m.join (X ⊗ Y))
+
+/-- Construct the lax braided functor on the selected monad. The equation
+for multiplication at the tensor unit follows from the monad right unit. -/
+def ofReports (m : MonadPackage T) (c : Comparison m) (laws : ComparisonLaws m c) :
+    Effect T := by
+  letI b : m.monad.toFunctor.LaxBraided := {
+    ε := m.pure (𝟙_ Model)
+    μ := c
+    μ_natural_left := fun {_ _} f Z => by
+      simpa only [m.fmap_identity, tensorHom_id] using
+        report_ext (laws.natural f (𝟙 Z))
+    μ_natural_right := fun {_ _} Z f => by
+      simpa only [m.fmap_identity, id_tensorHom] using
+        report_ext (laws.natural (𝟙 Z) f)
+    associativity := fun X Y Z => report_ext (laws.assoc X Y Z)
+    left_unitality := fun X => report_ext (laws.left X)
+    right_unitality := fun X => report_ext (laws.right X)
+    braided := fun X Y => report_ext (laws.braid X Y) }
+  exact { toMonadPackage := m
+          fubini := b
+          unit := {
+            unit := Category.id_comp _
+            tensor := fun X Y => (Category.id_comp _).trans (report_ext (laws.unit X Y)).symm }
+          multiplication := {
+            unit := by
+              change (m.pure (𝟙_ Model) ≫ m.fmap (m.pure (𝟙_ Model))) ≫ m.join (𝟙_ Model) = _
+              rw [Category.assoc, m.right_identity, Category.comp_id]
+              rfl
+            tensor := fun X Y => by
+              change (c (m.monad.obj X) (m.monad.obj Y) ≫ m.fmap (c X Y)) ≫ m.join (X ⊗ Y) = _
+              rw [Category.assoc]
+              exact (report_ext (laws.join X Y)).symm } }
+
 variable (m : Effect T)
 
 -- ALIGN: STACONFDA-MONAD-FUBINI.
@@ -173,6 +235,24 @@ theorem combine_join (X Y : Model) :
   rw [← Category.assoc]
   exact (m.multiplication.tensor X Y).symm
 
+/-- The monoidal unit axiom identifies the functor's unit with return.
+All seven diagrams can therefore be recovered on the given reports. -/
+theorem reports : ComparisonLaws m.toMonadPackage m.combine := by
+  have h : m.fubini.ε = m.pure (𝟙_ Model) := by
+    letI := m.fubini
+    exact m.unit.unit.symm.trans (Category.id_comp _)
+  exact {
+    natural := fun f g => agreeOnReports_iff.mpr (m.combine_natural f g)
+    left := fun X => agreeOnReports_iff.mpr (by
+      rw [← h]
+      exact m.fubini.left_unitality X)
+    right := fun X => agreeOnReports_iff.mpr (by
+      rw [← h]
+      exact m.fubini.right_unitality X)
+    assoc := fun X Y Z => agreeOnReports_iff.mpr (m.combine_assoc X Y Z)
+    braid := fun X Y => agreeOnReports_iff.mpr (m.commutativity X Y)
+    unit := fun X Y => agreeOnReports_iff.mpr (m.combine_pure X Y)
+    join := fun X Y => agreeOnReports_iff.mpr (m.combine_join X Y) }
 
 /-- Independent Kleisli computations can run in parallel before or
 after sequencing. Naturality moves the two continuations past Fubini,

@@ -288,6 +288,46 @@ theorem observe_lookup (survey : S ⟶ merged L R) (a : Path L L') (b : Path R R
       (observation p q).read (Raw.mk L R survey (A.map (Quiver.Hom.op (project a : L ⟶ L')) x) (B.map (Quiver.Hom.op (project b : R ⟶ R')) y)) :=
   (observe_iff p q _ _).mpr (present_lookup p q survey a b x y)
 
+def swapPath (L R : Object) : merged L R ⟶ merged R L :=
+  (AtlasHom.primitive (AtlasHorizontalSum.braider L.family R.family).hom.toHom :
+    Syntax (merged L R) (merged R L))
+
+def Raw.exchange (v : Raw A B S) : Raw B A S :=
+  ⟨v.right, v.left, v.survey ≫ swapPath v.left v.right, v.second, v.first⟩
+
+theorem Raw.exchange_reindex (f : T ⟶ S) (v : Raw A B S) :
+    (v.reindex f).exchange = v.exchange.reindex f := by
+  simp only [Raw.exchange, Raw.reindex, Category.assoc]
+
+theorem Raw.exchange_map (a : A ⟶ C) (b : B ⟶ D) (v : Raw A B S) :
+    (v.map a b).exchange = v.exchange.map b a := rfl
+
+theorem swapPath_interpret (L R : Object) :
+    interpretation.map (swapPath L R) ≫ eqToHom (merged_eq R L) =
+      eqToHom (merged_eq L R) ≫ (β_ (interpretation.obj L) (interpretation.obj R)).hom := by
+  apply across
+  exact AtlasHorizontalSum.interpret_braider _ _
+
+theorem realize_exchange (v : Raw A B S) :
+    realize q p v.exchange = (realize p q v).exchange := by
+  simp only [Raw.exchange, realize, Generator.exchange, interpretation.map_comp, Category.assoc,
+    swapPath_interpret]
+
+theorem observe_exchange (v : Raw A B S) :
+    (observation q p).read v.exchange =
+      (StaConfDaInc.map (β_ F G).hom).app (op (interpretation.obj S)) ((observation p q).read v) := by
+  change (realize q p v.exchange).interpret = _
+  rw [realize_exchange, Generator.interpret_exchange]
+  rfl
+
+/-- Balancing holds at the level of reports, even when the two resulting
+survey paths use distinct syntax. -/
+theorem exchange_balanced (S : Object) :
+    Raw.Balanced (fun v : Raw A B S => (observation q p).read v.exchange) := by
+  intro a b h
+  change (observation q p).read a.exchange = (observation q p).read b.exchange
+  rw [observe_exchange, observe_exchange, (observe_iff p q a b).mpr (present_balanced p q S h)]
+
 variable (r : Observation C (StaConfDaInc.obj H)) (s : Observation D (StaConfDaInc.obj K))
 
 -- ALIGN: HOR-SUM-OBSERVE-MAP.
