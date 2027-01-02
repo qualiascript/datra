@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/datra-haskell.yml"
       - "datra-haskell/**"
+      - "tools/loc-dashboard/record_tests.py"
       - "datra.lean"
       - "datra-lean/**"
       - "lakefile.toml"
@@ -16,6 +17,7 @@ on:
     paths:
       - ".github/workflows/datra-haskell.yml"
       - "datra-haskell/**"
+      - "tools/loc-dashboard/record_tests.py"
       - "datra.lean"
       - "datra-lean/**"
       - "lakefile.toml"
@@ -75,7 +77,9 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    outputs:
+      counts: ${{ steps.report.outputs.counts }}
     defaults:
       run:
         working-directory: datra-haskell
@@ -99,4 +103,62 @@ jobs:
         run: cabal check
 
       - name: Build and test with coverage
-        run: make coverage CABAL_PROJECT=cabal.docker.project
+        shell: bash
+        timeout-minutes: 35
+        run: |
+          set -o pipefail
+          make coverage CABAL_PROJECT=cabal.docker.project \
+            COVERAGE_FLAGS="--keep-going --test-option=--timeout=120s" \
+            2>&1 | tee "$RUNNER_TEMP/haskell-tests.log"
+
+      - name: Record test results
+        if: always()
+        id: report
+        run: python3 ../tools/loc-dashboard/record_tests.py "$RUNNER_TEMP/haskell-tests.log"
+
+      - name: Save per-suite results for this attempt
+        if: always() && steps.report.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: haskell-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/haskell-tests.json
+          if-no-files-found: error
+
+  # PRs test synthetic merge commits. Only publish exact push revisions.
+  # Keep the write token off the runner that checks out and tests source code.
+  publish-test-results:
+    needs: test
+    if: always() && github.event_name == 'push' && github.ref != 'refs/heads/ci-test-results'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Append this attempt to the dashboard history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COUNTS: ${{ needs.test.outputs.counts || '0,0,,unavailable' }}
+        shell: bash
+        run: |
+          [[ "$COUNTS" =~ ^[0-9]+,[0-9]+,[0-9.]*,(complete|partial|unavailable)$ ]] || exit 1
+          gh auth setup-git
+          git init -q -b ci-test-results
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          # Never force-push. A concurrent run may have appended its result first.
+          for attempt in 1 2 3 4 5; do
+            if [[ -n "$(git ls-remote --heads origin refs/heads/ci-test-results)" ]]; then
+              git fetch -q --depth=1 origin refs/heads/ci-test-results
+              git reset --soft FETCH_HEAD
+              git show HEAD:results.csv > results.csv
+            else
+              echo 'commit,passed,total,percentage,status,run_id,attempt' > results.csv
+            fi
+            echo "$GITHUB_SHA,$COUNTS,$GITHUB_RUN_ID,$GITHUB_RUN_ATTEMPT" >> results.csv
+            git add results.csv
+            git commit -qm "Record Haskell tests for $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+            git push origin HEAD:refs/heads/ci-test-results && exit 0
+            sleep "$attempt"
+          done
+          exit 1

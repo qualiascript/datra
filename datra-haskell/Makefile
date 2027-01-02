@@ -28,7 +28,7 @@ check-alignment:
 	$(RUNTIME_CABAL) test test:datra-core-test -f-liquid -j1 --test-show-details=direct $(if $(CORE_TEST_PATTERN),--test-option='--pattern=$(CORE_TEST_PATTERN)')
 
 coverage:
-	$(RUNTIME_CABAL) test all --enable-coverage -f-liquid -j1 --test-show-details=direct
+	$(RUNTIME_CABAL) test all --enable-coverage -f-liquid -j1 --test-show-details=direct $(COVERAGE_FLAGS)
 
 prepare-liquid-toolchain:
 	$(MAKE) -C .. prepare-liquid-toolchain
